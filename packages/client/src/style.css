@@ -3063,6 +3063,9 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .interaction-notice { position: absolute; z-index: 40; left: 50%; top: 24%; transform: translateX(-50%); max-width: min(440px, 85vw); padding: 14px 20px; color: #ffe4a1; background: #20291af2; border: 1px solid #b39458; border-radius: 6px; box-shadow: 0 5px 24px #0008; pointer-events: none; font-size: 14px; line-height: 1.6; }
 .interaction-notice .ui-icon { width: 32px; height: 32px; vertical-align: middle; margin-right: 10px; }
 @media (pointer: coarse) and (orientation: landscape) { .interaction-notice { top: 12%; font-size: 12px; padding: 8px 12px; } }
+/* 回城卷引导/中断/到达提示：透明底、无边框，只留带描影的金色文字，贴在画面顶部，不挡角色和法阵。 */
+.interaction-notice.plain { top: 6%; background: transparent; border-color: transparent; box-shadow: none; padding: 4px 12px; color: #ffe9b3; font-size: 16px; font-weight: 600; letter-spacing: 0.5px; text-align: center; text-shadow: 0 1px 2px #000f, 0 0 6px #000c, 0 0 12px #0008; }
+@media (pointer: coarse) and (orientation: landscape) { .interaction-notice.plain { top: 3%; padding: 2px 8px; font-size: 13px; } }
 
 /* 铁匠窗口独立于 HUD 缩放：固定操作区，只让配方与详情各自滚动。 */
 #hud:has(.forge-panel:not([hidden]))::before { z-index: 20; background: radial-gradient(ellipse at 50% 48%, #080d0933, #050b0877); }

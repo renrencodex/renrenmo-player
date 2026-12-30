@@ -422,6 +422,9 @@ export interface ThreatOwn {
 
 export type EquipErrorReason = 'busy' | 'dead' | 'unavailable';
 
+/** 使用物品被拒绝的原因。noTreasure 保留给寻宝卷轴，其余用于回城卷。 */
+export type UseErrorReason = 'noTreasure' | 'inCombat' | 'duel' | 'relic' | 'busy';
+
 export type ServerMsg =
   | { t: 'attributeState'; classId: CharacterClass; level: number; allocation: AttributeAllocation;
       total: AttributePoints; equipment?: AttributePoints; remaining: number; maxHp: number; maxMana: number;
@@ -537,8 +540,10 @@ export type ServerMsg =
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
   | { t: 'treasureHint'; x: number; z: number; until: number }
-  | { t: 'useError'; item: ItemId; reason: 'noTreasure' }
+  | { t: 'useError'; item: ItemId; reason: UseErrorReason }
   | { t: 'itemEffect'; item: ItemId; until: number }
+  /** 回城卷引导法阵：depart 在离场点开始引导（持续到 until），arrive 在到达点绽放，cancel 表示引导被打断。只驱动表现。 */
+  | { t: 'returnFx'; id: number; village: Faction; phase: 'depart' | 'arrive' | 'cancel'; x: number; z: number; until?: number; text?: string }
   /** 已穿戴的完整外观同步给视野内玩家，不随快照丢弃。 */
   | { t: 'equipment'; id: number; equipment: Equipment; equipmentEnhance?: EnhanceMap }
   /** 角色在己方新手村确认的新造型。和装备消息一样必须可靠投递。 */

@@ -52,6 +52,8 @@ const ITEM_LOOKS: Partial<Record<ItemId, ItemLook>> = {
   rations: quaterniusLook(2.2, COMMON_GLOW),
   concentrated_potion: quaterniusLook(2.8, FINE_GLOW),
   treasure_scroll: quaterniusLook(2.4, FINE_GLOW),
+  return_scroll_shixi: quaterniusLook(2.4, 0x9b6bff, 0.42),
+  return_scroll_chendu: quaterniusLook(2.4, 0x4aa8ff, 0.42),
   fire_resist_potion: quaterniusLook(2.8, FINE_GLOW),
   refined_iron: quaterniusLook(2, COMMON_GLOW),
   military_steel: { ...quaterniusLook(2, MILITARY_STEEL_COLOR), tint: [...MILITARY_STEEL_TINT] },

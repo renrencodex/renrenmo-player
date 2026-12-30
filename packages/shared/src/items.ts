@@ -1,4 +1,5 @@
 import { CLASS_INFO, type CharacterClass } from './classes';
+import type { Faction } from './villages';
 import type { AttributePoints } from './attributes';
 import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOLD_RANGE, CLIENT_PISTOL_RANGE,
   CLIENT_STAFF_HOLD_RANGE, CLIENT_STAFF_RANGE, ENHANCE_EARLY_MAX, ENHANCE_MAX, EQUIPMENT_DROP_TIERS, PISTOL_MAGAZINE_SIZE, PISTOL_RANGE, PISTOL_RELOAD_MS,
@@ -10,6 +11,8 @@ import { ARMOR_SERIES, CLASS_SERIES, SET_PIECE_SLOTS, WARRIOR_SERIES_IDS, setSta
 import { MILITARY_RANKS } from './militaryRanks';
 import type { SetId, ArmorSeriesId, MilitarySetId, SetPieceSlot } from './sets';
 
+/** 回城卷从使用到传送的原地引导时长；期间移动、受击或施放技能会中断。 */
+export const RETURN_SCROLL_CAST_MS = 3_000;
 export const BAG_SIZE = 40;
 export const EQUIP_SLOTS = ['head', 'shoulders', 'chest', 'hands', 'mainHand', 'offHand', 'belt', 'legs', 'feet'] as const;
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
@@ -100,6 +103,7 @@ export type ItemId =
   | 'cloth_hands_3' | 'leather_feet_3' | 'plate_head_3'
   | 'cloth_chest_4' | 'leather_chest_4' | 'plate_chest_4'
   | 'rations' | 'concentrated_potion' | 'treasure_scroll' | 'fire_resist_potion'
+  | 'return_scroll_shixi' | 'return_scroll_chendu'
   | 'refined_iron' | 'guard_bone' | 'rift_crystal' | 'dragon_ember' | 'teleport_sigil';
 
 /** 银狼卫的七件装备独立掉落，不占用军装套装。 */
@@ -174,7 +178,9 @@ export interface ItemDef {
   readonly heal?: number;
   readonly manaRestore?: number;
   readonly discardable?: boolean;
-  readonly useEffect?: 'rations' | 'treasure' | 'fireResist';
+  readonly useEffect?: 'rations' | 'treasure' | 'fireResist' | 'returnScroll';
+  /** 回城卷的目的地阵营村庄；只有 `useEffect: 'returnScroll'` 的物品使用。 */
+  readonly returnTo?: Faction;
   readonly description?: string;
   readonly buyPrice?: number;
   readonly sellPrice?: number;
@@ -558,6 +564,12 @@ function defineItems(): Record<ItemId, ItemDef> {
     description: '标记最近一处可开启的已刷新宝箱。没有目标时不会消耗。' });
   add('fire_resist_potion', '抗灼药剂', { quality: 'fine', useEffect: 'fireResist', buyPrice: 90, sellPrice: 22,
     description: '30 秒内降低高阶裂隙恶魔灼热伤害的 30%。' });
+  add('return_scroll_shixi', '回城卷·石溪村', { quality: 'fine', useEffect: 'returnScroll', returnTo: 'stonewatch',
+    buyPrice: 30, sellPrice: 8,
+    description: '使用后在原地开启紫色星芒法阵，引导 3 秒后传送回石溪村中心。引导期间需保持站立，移动、受击或施放技能会中断引导且卷轴不返还。需存活且脱战；切磋、携带物资或技能位移中无法使用。各地商人有售。' });
+  add('return_scroll_chendu', '回城卷·晨渡村', { quality: 'fine', useEffect: 'returnScroll', returnTo: 'tidebound',
+    buyPrice: 30, sellPrice: 8,
+    description: '使用后在原地开启蓝色水波法阵，引导 3 秒后传送回晨渡村中心。引导期间需保持站立，移动、受击或施放技能会中断引导且卷轴不返还。需存活且脱战；切磋、携带物资或技能位移中无法使用。各地商人有售。' });
   add('refined_iron', '精铁矿', { stackSize: 20, sellPrice: 8, description: '用钢制矿镐在铁心洲采集，也可从铁锁箱或巨龙奖励中获得。精雕符文每次需要 2 份。' });
   add('guard_bone', '守军骨片', { quality: 'fine', stackSize: 20, sellPrice: 12,
     description: '击败骷髅幽魂或参与巨龙挑战获得，精雕符文每次需要 2 份。' });

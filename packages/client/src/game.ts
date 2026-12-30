@@ -49,6 +49,7 @@ import {
   villagePvpProblem,
   serviceVillages,
   villagePositions,
+  VILLAGE_NAMES,
 } from '@mmo/shared';
 import type {
   ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, SkillId, SkillErrorReason, SkillBusyReason,
@@ -78,6 +79,7 @@ import { DropView } from './drops';
 import type { ItemAssets } from './drops';
 import { BossTelegraphs, FloatingTexts, TargetRing } from './effects';
 import { HitSparks } from './meleeEffects';
+import { ReturnScrollFx } from './returnScrollFx';
 import { FirearmEffects } from './firearmEffects';
 import { SkillEffects } from './skillEffects';
 import { disposeRenderer, isWebGPU, renderWorld, type GameRenderer } from './renderer';
@@ -283,6 +285,7 @@ export class Game {
   private readonly ring = new TargetRing();
   private readonly floating: FloatingTexts;
   private readonly sparks: HitSparks;
+  private readonly returnFx: ReturnScrollFx;
   private readonly firearmEffects: FirearmEffects;
   private readonly combatFeedback = new CombatFeedback();
   private readonly skillEffects: SkillEffects;
@@ -403,6 +406,7 @@ export class Game {
     this.world.scene.add(this.marker.mesh, this.ring.mesh);
     this.floating = new FloatingTexts(this.world.scene);
     this.sparks = new HitSparks(this.world.scene);
+    this.returnFx = new ReturnScrollFx(this.world.scene);
     this.firearmEffects = new FirearmEffects(this.world.scene);
     this.skillEffects = new SkillEffects(this.world.scene);
     this.mageEffects = new MageEffects(this.world.scene);
@@ -986,8 +990,35 @@ export class Game {
         this.interactions.notify('最近的可开启宝箱已在小地图上标出，60 秒内有效。', 'treasure_scroll');
         break;
       case 'useError':
-        this.interactions.notify('附近没有可开启的宝箱，卷轴没有消耗。', msg.item);
+        this.interactions.notify(msg.reason === 'noTreasure' ? '附近没有可开启的宝箱，卷轴没有消耗。'
+          : msg.reason === 'inCombat' ? '战斗中无法使用回城卷，请脱战 6 秒后再试。'
+          : msg.reason === 'duel' ? '切磋中无法使用回城卷。'
+          : msg.reason === 'relic' ? '携带或正在交接物资时无法使用回城卷。'
+          : '当前动作中无法使用回城卷。', msg.item);
         break;
+      case 'returnFx': {
+        const own = msg.id === this.selfId;
+        if (msg.phase === 'cancel') {
+          this.returnFx.cancel(msg.id);
+          if (own) this.interactions.notify(msg.text ?? '回城卷引导已中断。', undefined, true);
+          break;
+        }
+        // 传送完成时先收掉本人仍在播放的引导法阵：在目标村内使用时原地与到达点很近，避免同时出现两个法阵。
+        if (msg.phase === 'arrive') this.returnFx.cancel(msg.id);
+        this.returnFx.spawn({ x: msg.x, z: msg.z }, msg.village, msg.phase, this.quality.lowDetail, msg.id);
+        if (msg.phase === 'depart') {
+          this.playAt('spellCast', msg.x, msg.z, own);
+          if (own) {
+            this.potionReadyAt = performance.now() + POTION_COOLDOWN_MS;
+            this.hud.setPotionCooldown(this.potionReadyAt);
+            this.interactions.notify('正在引导回城卷，3 秒内请保持站立；移动、受击或施放技能会中断。', undefined, true);
+          }
+        } else {
+          this.playAt('respawn', msg.x, msg.z, own);
+          if (own) this.interactions.notify(`回城卷生效，已回到${VILLAGE_NAMES[msg.village]}。`, undefined, true);
+        }
+        break;
+      }
       case 'itemEffect':
         this.interactions.notify(msg.item === 'rations' ? '行军口粮生效：移动中恢复，受击后中断。' :
           `抗灼药剂生效：剩余 ${Math.ceil((msg.until - this.net.serverNow()) / 1000)} 秒。`, msg.item);
@@ -1281,6 +1312,7 @@ export class Game {
     this.hud.setPlayerPortrait(null);
     this.hud.setTargetPortrait(null);
     this.sparks.dispose();
+    this.returnFx.dispose();
     this.firearmEffects.dispose();
     this.skillEffects.dispose();
     this.mageEffects.dispose();
@@ -3284,6 +3316,7 @@ export class Game {
     this.ring.update(dt);
     this.floating.update(dt);
     this.sparks.update(dt);
+    this.returnFx.update(dt, this.quality.lowDetail);
     this.firearmEffects.update(dt);
     this.hud.setFirearm(this.firearm, this.net.serverNow());
     this.telegraphs.update(this.net.serverNow());
