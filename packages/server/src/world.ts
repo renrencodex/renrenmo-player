@@ -49,12 +49,12 @@ import {
   lifestealHeal, thornsDamage, THORNS_ARMOR_BREAK_MS,
   equipFromBag, equipmentDrop, FIELD_LOOT,
   putInBag, readAffixMap, readBag, readEquipment, sameAffixes, sortBag, swapBagSlots, takeFromBag, TREASURE_LOOT, unequipToBag,
-  portalById, portals, teleportCost, TELEPORT_COOLDOWN_MS, TELEPORT_ITEM, TELEPORT_SIGIL_COST,
+  portalById, portals, teleportCost, TELEPORT_COOLDOWN_MS, TELEPORT_ITEM, TELEPORT_SIGIL_COST, CAPITAL_PORTAL_ID,
   buyProblem,
   DISCARD_COOLDOWN_MS, prepareDiscard, readDiscardRequestId,
   levelDamage, levelForXp,
   DROP_LIFETIME_MS,
-  RETURN_SCROLL_CAST_MS,
+  RETURN_SCROLL_CAST_MS, RETURN_SCROLL_COOLDOWN_MS,
   DROP_PICKUP_DELAY_MS,
   DROP_SCATTER_RADIUS,
   FIELD_LOOT_ITEM_CHANCE, FIRE_LOOT_RADIUS, FIRE_TREASURE_LOOT_ITEM_CHANCE, TREASURE_LOOT_ITEM_CHANCE,
@@ -1291,7 +1291,7 @@ export class World {
     const reject = (reason: TeleportError) => { conn.send({ t: 'teleportError', reason, requestId }); return false; };
     if (p.dead || p.disconnectedUntil !== null) return reject('dead');
     if (p.lootWrites) return reject('busy');
-    if (p.motion || p.mageCast || p.profession.sequence || this.interactions.busy(id) ||
+    if (p.motion || p.mageCast || p.profession.sequence || p.returnCast || this.interactions.busy(id) ||
         this.relics.channeling(p) || this.keyboardSteps.has(p) || p.path || p.pathJobSeq !== null ||
         p.pendingTarget || p.firearm.reloadUntil !== null || this.duels.opponentId(id)) return reject('busy');
     if (p.teleportReadyAt !== undefined && now < p.teleportReadyAt) return reject('cooldown');
@@ -3135,17 +3135,26 @@ export class World {
   useItem(id: number, item: ItemId, now: number, index?: number): boolean {
     const p = this.players.get(id);
     const def = ITEMS[item];
-    if (!p || p.dead || p.lootWrites || !def.usable || now < p.nextPotionAt) return false;
+    if (!p || !def.usable) return false;
+    if (def.useEffect === 'returnScroll') {
+      // 回城卷绑定归桥城初火台传送阵：只在野外使用，避免在安全区原地消耗或用来逃离战斗、切磋和物资交接。
+      const blocked: UseErrorReason | null = p.dead ? 'dead'
+        : p.lootWrites ? 'busy'
+        : this.inSafeZone(p.x, p.z) ? 'safeZone'
+        : this.duels.opponentId(id) ? 'duel'
+        : this.relics.hasOrAcquiring(p) ? 'relic'
+        : now - p.lastCombatAt < REGEN_DELAY_MS || now - p.lastPvpAt < PVP_DISCONNECT_MS ? 'inCombat'
+        : p.returnCast || p.motion || p.mageCast || p.profession.sequence || this.interactions.busy(id) ||
+          p.firearm.reloadUntil !== null || p.path || p.moving || p.pendingTarget || p.pathJobSeq !== null ||
+          this.keyboardSteps.has(p) ? 'busy'
+        : now < p.nextPotionAt || now < (p.returnScrollReadyAt ?? -Infinity) ? 'cooldown'
+        : null;
+      if (blocked) { p.conn.send({ t: 'useError', item, reason: blocked }); return false; }
+    } else if (p.dead || p.lootWrites || now < p.nextPotionAt) return false;
     if (def.manaRestore && (p.classId !== 'mage' || p.mana >= maxMana(p.classId, p.level, p.activePoints))) return false;
     if ((def.heal || def.useEffect === 'rations') && p.hp >= p.maxHp) return false;
     if (item === 'bandage' && (p.path || p.pendingTarget || p.moving || now - p.lastCombatAt < REGEN_DELAY_MS)) return false;
     if (def.useEffect === 'rations' && now - p.lastCombatAt < REGEN_DELAY_MS) return false;
-    if (def.useEffect === 'returnScroll') {
-      // 回城卷不能在战斗、切磋、携带物资、技能位移或上一次引导中使用，避免用来脱离战斗或瞬移交物资。
-      const blocked: UseErrorReason | null = this.duels.opponentId(id) ? 'duel' : this.relics.hasOrAcquiring(p) ? 'relic'
-        : p.returnCast || p.motion ? 'busy' : now - p.lastCombatAt < REGEN_DELAY_MS ? 'inCombat' : null;
-      if (blocked) { p.conn.send({ t: 'useError', item, reason: blocked }); return false; }
-    }
     let treasure: Point | undefined;
     if (def.useEffect === 'treasure') {
       treasure = this.map.sites?.objects
@@ -3155,6 +3164,7 @@ export class World {
       if (!treasure) { p.conn.send({ t: 'useError', item, reason: 'noTreasure' }); return false; }
     }
     if (!takeFromBag(p.bag, item, 1, index)) return false;
+    if (p.returnCast) this.cancelReturnCast(p, '使用物品打断了回城卷引导。');
     this.cancelCast(p.id, now);
     this.interactions.cancel(p);
     this.relics.cancel(p);
@@ -3175,7 +3185,8 @@ export class World {
     } else if (def.useEffect === 'fireResist') {
       p.fireResistUntil = now + 30_000;
     } else if (def.useEffect === 'returnScroll') {
-      this.startReturnCast(p, def.returnTo ?? p.faction ?? 'stonewatch', now);
+      p.returnScrollReadyAt = now + RETURN_SCROLL_COOLDOWN_MS;
+      this.startReturnCast(p, now);
     }
     p.nextPotionAt = now + POTION_COOLDOWN_MS;
     if (treasure) this.transferLoot(p, { kind: 'inventory' }, now, () => {
@@ -5472,13 +5483,13 @@ export class World {
 
   /**
    * 回城卷开始原地引导：先停步、取消读条和交互，再广播持续 3 秒的离场法阵。
-   * 引导期间角色保持原地，到期由 tickReturnCast 传送；移动、受击、施放技能或离线会中断。
+   * 引导期间角色保持原地，到期由 tickReturnCast 传送到归桥城初火台传送阵旁。
    */
-  private startReturnCast(p: Player, village: Faction, now: number): void {
+  private startReturnCast(p: Player, now: number): void {
     this.stopPlayer(p);
     const until = now + RETURN_SCROLL_CAST_MS;
-    p.returnCast = { until, village };
-    this.messages.broadcastNear(p.id, { t: 'returnFx', id: p.id, village, phase: 'depart', x: p.x, z: p.z, until });
+    p.returnCast = { until };
+    this.messages.broadcastNear(p.id, { t: 'returnFx', id: p.id, phase: 'depart', x: p.x, z: p.z, until });
   }
 
   private tickReturnCast(p: Player, now: number): void {
@@ -5489,27 +5500,35 @@ export class World {
       this.cancelReturnCast(p, '移动打断了回城卷引导。');
       return;
     }
-    if (now >= cast.until) this.finishReturnCast(p, cast.village, now);
+    if (now >= cast.until) this.finishReturnCast(p, now);
   }
 
   private cancelReturnCast(p: Player, text?: string): void {
     const cast = p.returnCast;
     if (!cast) return;
     p.returnCast = undefined;
-    this.messages.broadcastNear(p.id, { t: 'returnFx', id: p.id, village: cast.village, phase: 'cancel', x: p.x, z: p.z, ...(text ? { text } : {}) });
+    this.messages.broadcastNear(p.id, { t: 'returnFx', id: p.id, phase: 'cancel', x: p.x, z: p.z, ...(text ? { text } : {}) });
   }
 
-  /** 引导完成：按“离开再进入”把玩家移到目标村庄的出生范围，再在到达点广播绽放法阵。 */
-  private finishReturnCast(p: Player, village: Faction, now: number): void {
+  /** 引导完成：按“离开再进入”把玩家放到归桥城初火台传送阵旁，再在到达点广播绽放法阵。 */
+  private finishReturnCast(p: Player, now: number): void {
     p.returnCast = undefined;
     this.stopPlayer(p);
+    this.forgetThreat(p.id);
+    this.interactions.cancel(p);
+    this.relics.cancel(p);
+    this.cancelReload(p);
     this.removeFromView(p, true);
-    const pos = this.randomSpawn(village);
+    const portal = portalById(this.map, CAPITAL_PORTAL_ID);
+    const pos = portal ? portal.at : (() => {
+      const home = villagePosition(this.map.size, 'stonewatch');
+      return { x: home.x + 0.5, z: home.z + 0.5 };
+    })();
     p.x = pos.x;
     p.z = pos.z;
     p.enteredWorldAt = now;
     this.view.addToView(p);
-    this.messages.broadcastNear(p.id, { t: 'returnFx', id: p.id, village, phase: 'arrive', x: p.x, z: p.z });
+    this.messages.broadcastNear(p.id, { t: 'returnFx', id: p.id, phase: 'arrive', x: p.x, z: p.z });
   }
 
   private rewardRegularMonster(monster: Monster, now: number): void {

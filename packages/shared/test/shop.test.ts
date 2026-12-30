@@ -53,22 +53,20 @@ describe('价格', () => {
     expect(SHOP_GOODS).not.toContain('gold');
   });
 
-  it('两村商人出售对应村庄的回城卷，说明写明传送目的地与使用限制', () => {
-    expect(SHOP_GOODS).toEqual(expect.arrayContaining(['return_scroll_shixi', 'return_scroll_chendu']));
+  it('商人出售融合到归桥城传送阵的回城卷，说明写明目的地与严格限制', () => {
+    expect(SHOP_GOODS).toEqual(expect.arrayContaining(['return_scroll_capital']));
     // 回城卷排在商品列表最前，打开商店不用翻到底就能看到。
-    expect(SHOP_GOODS.slice(0, 2)).toEqual(['return_scroll_shixi', 'return_scroll_chendu']);
-    expect(ITEMS.return_scroll_shixi).toMatchObject({ name: '回城卷·石溪村', useEffect: 'returnScroll', returnTo: 'stonewatch', buyPrice: 30, sellPrice: 8 });
-    expect(ITEMS.return_scroll_chendu).toMatchObject({ name: '回城卷·晨渡村', useEffect: 'returnScroll', returnTo: 'tidebound', buyPrice: 30, sellPrice: 8 });
-    expect(ITEMS.return_scroll_shixi.description).toContain('石溪村');
-    expect(ITEMS.return_scroll_shixi.description).toContain('紫色');
-    expect(ITEMS.return_scroll_shixi.description).toContain('脱战');
-    expect(ITEMS.return_scroll_chendu.description).toContain('晨渡村');
-    expect(ITEMS.return_scroll_chendu.description).toContain('蓝色');
-    for (const id of ['return_scroll_shixi', 'return_scroll_chendu'] as const) {
-      expect(buyProblem({ gold: 30 }, id, 1)).toBeNull();
-      expect(buyProblem({ gold: 29 }, id, 1)).toBe('gold');
-      expect(sellProblem({ [id]: 1 }, id, 1)).toBeNull();
-    }
+    expect(SHOP_GOODS.slice(0, 1)).toEqual(['return_scroll_capital']);
+    expect(ITEMS.return_scroll_capital).toMatchObject({
+      name: '回城卷·归桥城', useEffect: 'returnScroll', buyPrice: 30, sellPrice: 8,
+    });
+    expect(ITEMS.return_scroll_capital.description).toContain('初火台传送阵');
+    expect(ITEMS.return_scroll_capital.description).toContain('安全区外');
+    expect(ITEMS.return_scroll_capital.description).toContain('15 秒');
+    expect(ITEMS.return_scroll_capital.description).toContain('冷却 60 秒');
+    expect(buyProblem({ gold: 30 }, 'return_scroll_capital', 1)).toBeNull();
+    expect(buyProblem({ gold: 29 }, 'return_scroll_capital', 1)).toBe('gold');
+    expect(sellProblem({ return_scroll_capital: 1 }, 'return_scroll_capital', 1)).toBeNull();
   });
 
   it('两村只出售林卫手斧和荒牙月斧，买入荒牙月斧后仍需 10 级战士才能装备', () => {

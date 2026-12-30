@@ -1,18 +1,12 @@
 import * as THREE from 'three';
 import { RETURN_SCROLL_CAST_MS } from '@mmo/shared';
-import type { Faction } from '@mmo/shared';
 
 export type ReturnFxPhase = 'depart' | 'arrive';
 
 /**
- * 两座村庄的回城特效配色。主色保持紫/蓝区分，暖金只做纹饰描边，贴近村庄灯火与界面金边。
- * - 石溪村（紫）：星芒与符文；
- * - 晨渡村（蓝）：水波与潮纹。
+ * 归桥城回城卷的古朴符文阵配色：紫色星芒与符文，暖金描边，贴近界面金边。
  */
-export const RETURN_FX_LOOK: Record<Faction, { primary: number; deep: number; core: number; gold: number }> = {
-  stonewatch: { primary: 0x965fe2, deep: 0x371c69, core: 0xf1e6ff, gold: 0xd8ad55 },
-  tidebound: { primary: 0x4fa9d2, deep: 0x124366, core: 0xe3f6ff, gold: 0xd8ad55 },
-};
+export const RETURN_FX_LOOK = { primary: 0x965fe2, deep: 0x371c69, core: 0xf1e6ff, gold: 0xd8ad55 } as const;
 
 /** 离场是原地 3 秒引导，到达是短暂的绽放。 */
 export const RETURN_FX_DURATION: Record<ReturnFxPhase, number> = { depart: RETURN_SCROLL_CAST_MS / 1000, arrive: 1.7 };
@@ -129,7 +123,7 @@ const POINT_FRAG = `
   varying float vFade;
   varying float vTone;
   void main() {
-    // 符文暖光：柔和圆粒，金与紫/蓝交错。
+    // 符文暖光：柔和圆粒，金色与归桥城紫色交错。
     vec2 q = gl_PointCoord - vec2(0.5);
     float d = length(q);
     float core = pow(max(0.0, 1.0 - d * 2.0), 2.2);
@@ -157,7 +151,7 @@ const POINTS_FULL = 44;
 const POINTS_REDUCED = 16;
 const BEAM_WIDTH = 0.78;
 
-/** 回城卷传送法阵（古朴符文阵）：按村庄分紫/蓝，按阶段分 3 秒引导与到达绽放。 */
+/** 回城卷传送法阵（归桥城古朴符文阵）：按阶段分 3 秒引导与到达绽放。 */
 export class ReturnScrollFx {
   private readonly root = new THREE.Group();
   private readonly slots: Slot[] = [];
@@ -172,10 +166,10 @@ export class ReturnScrollFx {
     const tint = (hex: number) => new THREE.Color(hex);
     const uniforms = () => ({
       uT: { value: 0 }, uPhase: { value: 0 }, uVariant: { value: 0 },
-      uA: { value: tint(RETURN_FX_LOOK.stonewatch.primary) },
-      uB: { value: tint(RETURN_FX_LOOK.stonewatch.deep) },
-      uC: { value: tint(RETURN_FX_LOOK.stonewatch.core) },
-      uGold: { value: tint(RETURN_FX_LOOK.stonewatch.gold) },
+      uA: { value: tint(RETURN_FX_LOOK.primary) },
+      uB: { value: tint(RETURN_FX_LOOK.deep) },
+      uC: { value: tint(RETURN_FX_LOOK.core) },
+      uGold: { value: tint(RETURN_FX_LOOK.gold) },
     });
     const circleGeo = new THREE.PlaneGeometry(7.0, 7.0).rotateX(-Math.PI / 2);
     const circleMat = new THREE.ShaderMaterial({
@@ -220,8 +214,8 @@ export class ReturnScrollFx {
       geometries: [circleGeo, beamGeo], age: 0, duration: 1, active: false, phase: 'arrive', ownerId: 0 };
   }
 
-  /** 在 (x, z) 播放一次法阵。village 决定紫色/蓝色，phase 决定 3 秒引导或到达绽放。 */
-  spawn(at: { x: number; z: number }, village: Faction, phase: ReturnFxPhase, reduced = this.reduced, ownerId = 0): void {
+  /** 在 (x, z) 播放一次归桥城古朴符文法阵。phase 决定 3 秒引导或到达绽放。 */
+  spawn(at: { x: number; z: number }, phase: ReturnFxPhase, reduced = this.reduced, ownerId = 0): void {
     const slot = this.slots.find(s => !s.active) ?? this.slots.reduce((a, b) => (a.age >= b.age ? a : b));
     slot.active = true;
     slot.age = 0;
@@ -230,13 +224,12 @@ export class ReturnScrollFx {
     slot.duration = RETURN_FX_DURATION[phase];
     slot.root.position.set(at.x, 0, at.z);
     slot.root.visible = true;
-    const look = RETURN_FX_LOOK[village];
-    const variant = village === 'stonewatch' ? 0 : 1;
+    const look = RETURN_FX_LOOK;
     for (const material of slot.materials) {
       const u = material.uniforms;
       u.uT.value = 0;
       u.uPhase.value = phase === 'depart' ? 1 : 0;
-      u.uVariant.value = variant;
+      u.uVariant.value = 0;
       if (u.uA) u.uA.value.setHex(look.primary);
       if (u.uB) u.uB.value.setHex(look.deep);
       if (u.uC) u.uC.value.setHex(look.core);

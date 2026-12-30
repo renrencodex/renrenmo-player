@@ -6,6 +6,8 @@ import type { WorldObject } from './worldObjects';
 
 /** 传送一次消耗的符石与金币规则集中在这里，客户端报价和服务端结算共用。 */
 export const TELEPORT_ITEM = 'teleport_sigil';
+/** 归桥城城心初火台旁的传送阵 ID，回城卷以它为目标落点。 */
+export const CAPITAL_PORTAL_ID = 'portal_capital';
 export const TELEPORT_SIGIL_COST = 1;
 /** 距离价：基础价 + 每 100 米加价，封顶。 */
 export const TELEPORT_BASE_GOLD = 20;

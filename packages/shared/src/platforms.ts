@@ -713,8 +713,11 @@ export function validAllianceTag(value: unknown): value is string {
 }
 
 export function platformSystemGoods(): { id: ItemId; price: number }[] {
-  return ITEM_IDS.filter((id) => ITEMS[id].buyPrice !== undefined)
-    .map((id) => ({ id, price: ITEMS[id].buyPrice as number }));
+  const goods = ITEM_IDS.filter((id) => ITEMS[id].buyPrice !== undefined);
+  return [
+    ...goods.filter((id) => ITEMS[id].useEffect === 'returnScroll'),
+    ...goods.filter((id) => ITEMS[id].useEffect !== 'returnScroll'),
+  ].map((id) => ({ id, price: ITEMS[id].buyPrice as number }));
 }
 
 /**

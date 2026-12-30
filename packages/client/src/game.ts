@@ -49,7 +49,6 @@ import {
   villagePvpProblem,
   serviceVillages,
   villagePositions,
-  VILLAGE_NAMES,
 } from '@mmo/shared';
 import type {
   ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, SkillId, SkillErrorReason, SkillBusyReason,
@@ -990,11 +989,15 @@ export class Game {
         this.interactions.notify('最近的可开启宝箱已在小地图上标出，60 秒内有效。', 'treasure_scroll');
         break;
       case 'useError':
-        this.interactions.notify(msg.reason === 'noTreasure' ? '附近没有可开启的宝箱，卷轴没有消耗。'
-          : msg.reason === 'inCombat' ? '战斗中无法使用回城卷，请脱战 6 秒后再试。'
+        this.interactions.notify(
+          msg.reason === 'noTreasure' ? '附近没有可开启的宝箱，卷轴没有消耗。'
+          : msg.reason === 'dead' ? '倒地时不能使用回城卷。'
+          : msg.reason === 'safeZone' ? '安全区内不能使用回城卷，请到城外再使用。'
+          : msg.reason === 'inCombat' ? '战斗中或刚脱离战斗，暂时无法使用回城卷；需脱战 6 秒且 15 秒内未参与 PvP。'
           : msg.reason === 'duel' ? '切磋中无法使用回城卷。'
           : msg.reason === 'relic' ? '携带或正在交接物资时无法使用回城卷。'
-          : '当前动作中无法使用回城卷。', msg.item);
+          : msg.reason === 'cooldown' ? '回城卷冷却中，请稍后再试。'
+          : '当前动作中无法使用回城卷，请先站定并结束读条、交互或引导。', msg.item);
         break;
       case 'returnFx': {
         const own = msg.id === this.selfId;
@@ -1003,19 +1006,19 @@ export class Game {
           if (own) this.interactions.notify(msg.text ?? '回城卷引导已中断。', undefined, true);
           break;
         }
-        // 传送完成时先收掉本人仍在播放的引导法阵：在目标村内使用时原地与到达点很近，避免同时出现两个法阵。
+        // 传送完成时先收掉本人仍在播放的引导法阵，避免到达点与离场法阵重叠。
         if (msg.phase === 'arrive') this.returnFx.cancel(msg.id);
-        this.returnFx.spawn({ x: msg.x, z: msg.z }, msg.village, msg.phase, this.quality.lowDetail, msg.id);
+        this.returnFx.spawn({ x: msg.x, z: msg.z }, msg.phase, this.quality.lowDetail, msg.id);
         if (msg.phase === 'depart') {
           this.playAt('spellCast', msg.x, msg.z, own);
           if (own) {
             this.potionReadyAt = performance.now() + POTION_COOLDOWN_MS;
             this.hud.setPotionCooldown(this.potionReadyAt);
-            this.interactions.notify('正在引导回城卷，3 秒内请保持站立；移动、受击或施放技能会中断。', undefined, true);
+            this.interactions.notify('正在引导回城卷，3 秒内请保持站立；移动、出手、施法、交互、换装或受击会中断。', undefined, true);
           }
         } else {
           this.playAt('respawn', msg.x, msg.z, own);
-          if (own) this.interactions.notify(`回城卷生效，已回到${VILLAGE_NAMES[msg.village]}。`, undefined, true);
+          if (own) this.interactions.notify('回城卷生效，已回到归桥城初火台传送阵旁。', undefined, true);
         }
         break;
       }

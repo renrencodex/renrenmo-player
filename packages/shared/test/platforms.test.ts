@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALLIANCE_NAME_MAX, ALLIANCE_TAG_MAX, BOUNTY_DESC_MAX, BOUNTY_TITLE_MAX, MAIL_MAX_GOLD, MAIL_TEXT_MAX,
   cleanPlatformText, mailGoldFee, mailGoldNet, marketSellerIncome, marketTotalCost, readPlatformStack,
-  systemBuybackPrice, validAllianceName, validAllianceTag, validPlatformPrice,
+  platformSystemGoods, systemBuybackPrice, validAllianceName, validAllianceTag, validPlatformPrice,
 } from '../src/platforms';
 import { ITEM_IDS, ITEMS } from '../src/items';
 import { decodeClientMsg } from '../src/protocol';
@@ -16,6 +16,12 @@ describe('平台共享规则', () => {
     expect(marketSellerIncome(99)).toBe(94);
   });
 
+
+  it('平台系统补给把回城卷置顶，其余商品保持原顺序', () => {
+    const goods = platformSystemGoods();
+    expect(goods[0]).toEqual({ id: 'return_scroll_capital', price: 30 });
+    expect(goods.some((g) => g.id === 'potion')).toBe(true);
+  });
 
   it('系统回收沿用偏低的基础回收价，金币和未定价材料不回收', () => {
     expect(systemBuybackPrice('potion')).toBe(5);

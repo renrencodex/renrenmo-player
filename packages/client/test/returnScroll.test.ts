@@ -16,46 +16,43 @@ function pngInfo(file: string) {
   return { width: data.readUInt32BE(16), height: data.readUInt32BE(20), colorType: data[25] };
 }
 
-describe('回城卷图标与功能说明', () => {
-  it('两座村庄的回城卷各用一张 64×64 透明底 PNG 图标', () => {
-    for (const id of ['return_scroll_shixi', 'return_scroll_chendu'] as const) {
-      const icon = equipmentIcon(id);
-      expect(icon).toEqual({ file: `${id}.png` });
-      const info = pngInfo(path.join(publicDir, 'ui', icon!.file));
-      expect(info).toEqual({ width: 64, height: 64, colorType: 6 });
-    }
+describe('归桥城回城卷图标与功能说明', () => {
+  it('回城卷·归桥城使用 64×64 透明底 PNG 图标', () => {
+    const icon = equipmentIcon('return_scroll_capital');
+    expect(icon).toEqual({ file: 'return_scroll_capital.png' });
+    const info = pngInfo(path.join(publicDir, 'ui', icon!.file));
+    expect(info).toEqual({ width: 64, height: 64, colorType: 6 });
   });
 
-  it('物品说明写明传送目的地、法阵颜色与使用限制', () => {
-    const shixi = itemNote('return_scroll_shixi');
-    expect(shixi).toContain('传送');
-    expect(shixi).toContain('石溪村');
-    expect(shixi).toContain('紫色');
-    const chendu = itemNote('return_scroll_chendu');
-    expect(chendu).toContain('传送');
-    expect(chendu).toContain('晨渡村');
-    expect(chendu).toContain('蓝色');
-    expect(ITEMS.return_scroll_shixi.useEffect).toBe('returnScroll');
-    expect(ITEMS.return_scroll_chendu.useEffect).toBe('returnScroll');
+  it('物品说明写明传送目的地、使用限制与冷却', () => {
+    const note = itemNote('return_scroll_capital');
+    expect(note).toContain('初火台传送阵');
+    expect(note).toContain('安全区外');
+    expect(note).toContain('15 秒');
+    expect(note).toContain('冷却 60 秒');
+    expect(ITEMS.return_scroll_capital.useEffect).toBe('returnScroll');
+    expect(ITEMS.return_scroll_capital.buyPrice).toBe(30);
+    expect(ITEMS.return_scroll_capital.sellPrice).toBe(8);
   });
 });
 
 describe('回城法阵特效', () => {
-  it('石溪村用紫色星芒、晨渡村用蓝色水波，并区分离场与到达', () => {
-    expect(RETURN_FX_LOOK.stonewatch.primary).not.toBe(RETURN_FX_LOOK.tidebound.primary);
+  it('归桥城使用紫金古朴符文阵，并区分离场与到达', () => {
+    expect(RETURN_FX_LOOK.primary).not.toBe(RETURN_FX_LOOK.deep);
+    expect(RETURN_FX_LOOK.gold).not.toBe(RETURN_FX_LOOK.primary);
     const scene = new THREE.Scene();
     const fx = new ReturnScrollFx(scene);
-    fx.spawn({ x: 12, z: 34 }, 'stonewatch', 'arrive');
-    fx.spawn({ x: 56, z: 78 }, 'tidebound', 'depart');
+    fx.spawn({ x: 12, z: 34 }, 'arrive');
+    fx.spawn({ x: 56, z: 78 }, 'depart');
     expect(fx.activeCount).toBe(2);
-    const [purple, blue] = fx['slots'];
-    expect(purple!.root.position.toArray()).toEqual([12, 0, 34]);
-    expect(purple!.materials[0]!.uniforms.uVariant.value).toBe(0);
-    expect(purple!.materials[0]!.uniforms.uPhase.value).toBe(0);
-    expect(blue!.root.position.toArray()).toEqual([56, 0, 78]);
-    expect(blue!.materials[0]!.uniforms.uVariant.value).toBe(1);
-    expect(blue!.materials[0]!.uniforms.uPhase.value).toBe(1);
-    expect(blue!.materials[0]!.uniforms.uA.value.getHexString()).not.toBe(purple!.materials[0]!.uniforms.uA.value.getHexString());
+    const [arrive, depart] = fx['slots'];
+    expect(arrive!.root.position.toArray()).toEqual([12, 0, 34]);
+    expect(arrive!.materials[0]!.uniforms.uVariant.value).toBe(0);
+    expect(arrive!.materials[0]!.uniforms.uPhase.value).toBe(0);
+    expect(depart!.root.position.toArray()).toEqual([56, 0, 78]);
+    expect(depart!.materials[0]!.uniforms.uVariant.value).toBe(0);
+    expect(depart!.materials[0]!.uniforms.uPhase.value).toBe(1);
+    expect(depart!.materials[0]!.uniforms.uA.value.getHexString()).toBe(new THREE.Color(RETURN_FX_LOOK.primary).getHexString());
 
     fx.update(RETURN_FX_DURATION.arrive + 0.01);
     expect(RETURN_FX_DURATION.depart).toBe(3);
@@ -69,8 +66,8 @@ describe('回城法阵特效', () => {
   it('引导被打断时只停掉对应玩家的离场法阵', () => {
     const scene = new THREE.Scene();
     const fx = new ReturnScrollFx(scene);
-    fx.spawn({ x: 12, z: 34 }, 'stonewatch', 'depart', false, 7);
-    fx.spawn({ x: 56, z: 78 }, 'tidebound', 'depart', false, 9);
+    fx.spawn({ x: 12, z: 34 }, 'depart', false, 7);
+    fx.spawn({ x: 56, z: 78 }, 'depart', false, 9);
     expect(fx.cancel(7)).toBe(true);
     expect(fx.activeCount).toBe(1);
     expect(fx.cancel(7)).toBe(false);
@@ -79,13 +76,13 @@ describe('回城法阵特效', () => {
     fx.dispose();
   });
 
-  it('到达时先收掉本人的引导法阵，目标村内使用不会同时留下两个特效', () => {
+  it('到达时先收掉本人的引导法阵，目标附近不会同时留下两个特效', () => {
     const scene = new THREE.Scene();
     const fx = new ReturnScrollFx(scene);
-    fx.spawn({ x: 50.5, z: 52.5 }, 'stonewatch', 'depart', false, 7);
+    fx.spawn({ x: 50.5, z: 52.5 }, 'depart', false, 7);
     // 模拟 game.ts 收到 arrive 的处理：先取消本人离场法阵，再在到达点播放绽放。
     expect(fx.cancel(7)).toBe(true);
-    fx.spawn({ x: 52.1, z: 53.4 }, 'stonewatch', 'arrive', false, 7);
+    fx.spawn({ x: 52.1, z: 53.4 }, 'arrive', false, 7);
     expect(fx.activeCount).toBe(1);
     expect(fx['slots'].filter(slot => slot.active).map(slot => slot.phase)).toEqual(['arrive']);
     fx.dispose();
