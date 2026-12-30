@@ -233,6 +233,8 @@ export interface Player extends EntityBase {
   rationsUntil?: number;
   nextRationAt?: number;
   fireResistUntil?: number;
+  /** 回城卷原地引导：到期才传送，移动、受击、施放技能或离线会中断且不返还卷轴。 */
+  returnCast?: { until: number; village: Faction };
   /** 拾荒者 5 件的拾取计数；不足 5 件时不累计，重新登录后从零开始。 */
   scavengerPicks?: number;
 }

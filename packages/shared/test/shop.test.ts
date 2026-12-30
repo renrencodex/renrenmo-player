@@ -53,6 +53,24 @@ describe('价格', () => {
     expect(SHOP_GOODS).not.toContain('gold');
   });
 
+  it('两村商人出售对应村庄的回城卷，说明写明传送目的地与使用限制', () => {
+    expect(SHOP_GOODS).toEqual(expect.arrayContaining(['return_scroll_shixi', 'return_scroll_chendu']));
+    // 回城卷排在商品列表最前，打开商店不用翻到底就能看到。
+    expect(SHOP_GOODS.slice(0, 2)).toEqual(['return_scroll_shixi', 'return_scroll_chendu']);
+    expect(ITEMS.return_scroll_shixi).toMatchObject({ name: '回城卷·石溪村', useEffect: 'returnScroll', returnTo: 'stonewatch', buyPrice: 30, sellPrice: 8 });
+    expect(ITEMS.return_scroll_chendu).toMatchObject({ name: '回城卷·晨渡村', useEffect: 'returnScroll', returnTo: 'tidebound', buyPrice: 30, sellPrice: 8 });
+    expect(ITEMS.return_scroll_shixi.description).toContain('石溪村');
+    expect(ITEMS.return_scroll_shixi.description).toContain('紫色');
+    expect(ITEMS.return_scroll_shixi.description).toContain('脱战');
+    expect(ITEMS.return_scroll_chendu.description).toContain('晨渡村');
+    expect(ITEMS.return_scroll_chendu.description).toContain('蓝色');
+    for (const id of ['return_scroll_shixi', 'return_scroll_chendu'] as const) {
+      expect(buyProblem({ gold: 30 }, id, 1)).toBeNull();
+      expect(buyProblem({ gold: 29 }, id, 1)).toBe('gold');
+      expect(sellProblem({ [id]: 1 }, id, 1)).toBeNull();
+    }
+  });
+
   it('两村只出售林卫手斧和荒牙月斧，买入荒牙月斧后仍需 10 级战士才能装备', () => {
     expect(SHOP_GOODS.filter(id => ITEMS[id].weapon?.kind === 'axe')).toEqual(['axe_1', 'axe_3']);
     expect(ITEMS.axe_3).toMatchObject({ buyPrice: 240, sellPrice: 48 });

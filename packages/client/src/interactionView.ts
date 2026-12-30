@@ -861,7 +861,9 @@ export class InteractionView {
     }, 4000);
     this.bulletinTimers.add(timer);
   }
-  notify(text: string, item?: import('@mmo/shared').ItemId): void {
+  /** plain：只浮一行文字，不铺底板和描边，用于回城卷引导这类不能遮挡角色与特效的提示。 */
+  notify(text: string, item?: import('@mmo/shared').ItemId, plain = false): void {
+    this.notice.className = plain ? 'interaction-notice plain' : 'interaction-notice';
     this.notice.replaceChildren();
     if (item) this.notice.append(itemIcon(item));
     this.notice.append(document.createTextNode(text));
