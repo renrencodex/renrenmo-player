@@ -397,14 +397,14 @@ describe('南三桥巨龙挑战', () => {
     } }, 0, { x: boss.x + 14, z: boss.z }, undefined, {}, null, profile(1));
     expect(conn.messages.flatMap(m => m.t === 'enter' ? m.entities : []))
       .toContainEqual(expect.objectContaining({ id, hp: 110_000, maxHp: 110_000 }));
-    const values = [110_000, 65_560, 65_536, 65_535, 65_490];
+    const values = [110_000, 65_560, 65_531, 65_482];
     let time = 0;
     for (const hp of values) {
       if (hp < boss.hp) world['dealDamage'](world['players'].get(playerId)!, boss, boss.hp - hp, time);
       world.tick(time += TICK_MS);
       world.tick(time += TICK_MS);
     }
-    expect(received).toEqual(values);
+    expect(received).toEqual([110_000, 65_560, 65_525, 65_473]);
   });
 
   it('脱战满 30 秒才回满血，清空贡献并通知玩家移除狂暴倒计时', () => {

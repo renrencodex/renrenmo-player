@@ -456,6 +456,24 @@ input, select { font-weight: 400; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.target-traits, .target-cast, .target-state {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: #d7c9a5;
+  font: 500 11px/14px var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.target-traits { grid-row: 5; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.target-cast { grid-row: 6; color: #ffcf7a; }
+.target-state { grid-row: 7; color: #9fd7ff; }
+.game-menu .bestiary-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.bestiary-card { padding: 10px 12px; border: 1px solid #6f5a3a; border-radius: 5px; background: #1d241f; color: #f0e7d2; font: 400 12px/1.55 var(--font-ui); }
+.bestiary-card h3 { margin: 0 0 4px; color: #dfbc78; font: 700 15px/1.3 var(--font-display); }
+.bestiary-card .bestiary-role { color: #b9b4a1; }
+.bestiary-card ul { margin: 4px 0 0; padding-left: 18px; }
+.bestiary-skills { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #57492f; }
+.bestiary-skills div { margin: 2px 0; color: #d7c9a5; font-size: 11px; }
 .target-threat {
   container-type: inline-size;
   position: relative;

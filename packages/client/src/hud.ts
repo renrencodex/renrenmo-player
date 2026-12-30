@@ -1,6 +1,7 @@
 import type { ThreatMeter } from './threatMeter';
-import type { AttributeState, CharacterClass, CharacterInfo, MageCast, TalentStateMessage } from '@mmo/shared';
-import { isMageSpell, isPistol, SPARK_MAX_STACKS, TALENT_MIN_LEVEL } from '@mmo/shared';
+import type { AttributeState, CharacterClass, CharacterInfo, MageCast, MonsterAffixId, TalentStateMessage } from '@mmo/shared';
+import { isMageSpell, isPistol, SPARK_MAX_STACKS, TALENT_MIN_LEVEL ,
+  MONSTERS, MONSTER_AFFIXES, monsterLevelTitle, monsterResistances } from '@mmo/shared';
 import type { SkillEffectId } from '@mmo/shared';
 import { ActionBar } from './actionBar';
 import { TouchControls } from './touchControls';
@@ -60,7 +61,7 @@ export interface HudData {
 const UPDATE_MS = 500;
 const BANNER_NOTICE_MS = 4000;
 
-export type TargetIdentity = { kind: 'monster'; monsterKind?: MonsterKind }
+export type TargetIdentity = { kind: 'monster'; monsterKind?: MonsterKind; level?: number; affixes?: readonly MonsterAffixId[] }
   | { kind: 'player'; id: number; portrait: AvatarModel; faction?: Faction; hostile: boolean; duelling?: boolean };
 
 /** 自己和当前目标共用血条结构，生命值由快照决定。 */
@@ -229,6 +230,10 @@ export class Hud {
   private readonly targetAutoAttack = uiText('target-auto-attack', '自动攻击 · 地面移动可取消');
   /** 目标怪物正在打谁。 */
   private readonly targetAttacker = uiText('target-attacker', '');
+  /** 目标怪物的特点、优缺点、抗性与词缀。 */
+  private readonly targetTraits = uiText('target-traits', '');
+  private readonly targetCast = uiText('target-cast', '');
+  private readonly targetState = uiText('target-state', '');
   /** 自己在目标怪物仇恨里的占比条。 */
   private readonly threatBar = document.createElement('div');
   private readonly threatFill = document.createElement('span');
@@ -347,7 +352,7 @@ export class Hud {
     this.threatBar.setAttribute('aria-valuemax', '100');
     this.threatFill.className = 'target-threat-fill';
     this.threatBar.append(this.threatFill, this.threatValue);
-    this.target.details.append(this.targetFaction, this.targetHonor, this.targetAutoAttack, this.targetAttacker);
+    this.target.details.append(this.targetFaction, this.targetHonor, this.targetAutoAttack, this.targetAttacker, this.targetTraits, this.targetCast, this.targetState);
     this.target.element.append(this.threatBar);
     this.target.element.hidden = true;
     const frames = document.createElement('div');
@@ -806,6 +811,9 @@ export class Hud {
     this.target.element.classList.toggle('pvp-target', player?.hostile === true);
     this.target.element.classList.toggle('friendly', player?.hostile === false && !player.duelling);
     this.target.element.classList.toggle('duel-target', player?.duelling === true);
+    this.setTargetTraits(identity);
+    this.setTargetCast(null);
+    this.setTargetState(null);
     this.targetFaction.hidden = !player?.faction;
     this.targetAutoAttack.hidden = !automatic;
     if (player?.faction) this.targetFaction.replaceChildren(factionCrest(player.faction),
@@ -816,6 +824,42 @@ export class Hud {
 
   setTargetHp(hp: number, maxHp: number): void {
     this.target.setHp(hp, maxHp);
+  }
+
+  /** 目标怪物特点与弱点，玩家不用打开图鉴也能看出怎么针对。 */
+  private setTargetTraits(identity: TargetIdentity): void {
+    if (identity.kind !== 'monster' || !identity.monsterKind) { updateText(this.targetTraits, ''); this.targetTraits.hidden = true; return; }
+    const kind = identity.monsterKind;
+    if (kind === 'ancientDragon') {
+      updateText(this.targetTraits, `Lv.${identity.level ?? 20} 首领 · 火焰抗性 · 寒霜易伤 · 阶段转换有破绽`);
+      this.targetTraits.hidden = false;
+      return;
+    }
+    const def = MONSTERS[kind];
+    const level = identity.level ?? def.minLevel;
+    const affixNames = (identity.affixes ?? []).map(id => MONSTER_AFFIXES[id]?.name).filter(Boolean);
+    const res = monsterResistances(kind, level, (identity.affixes ?? []).map(id => MONSTER_AFFIXES[id]));
+    const tagNames: Record<string, string> = { melee: '近战', ranged: '远程', fire: '火焰', frost: '寒霜', arcane: '奥术', dot: '持续伤害' };
+    const weak = Object.entries(res).filter(([, v]) => (v ?? 0) > 0).map(([k]) => tagNames[k] ?? k);
+    const resist = Object.entries(res).filter(([, v]) => (v ?? 0) < 0).map(([k]) => tagNames[k] ?? k);
+    const parts = [`Lv.${level} ${monsterLevelTitle(level)} · ${def.role}`];
+    if (affixNames.length) parts.push(`词缀：${affixNames.join('、')}`);
+    parts.push(`优点：${def.strengths.join('、')}`, `缺点：${def.weaknesses.join('、')}`);
+    if (weak.length) parts.push(`易伤：${weak.join('、')}`);
+    if (resist.length) parts.push(`抗性：${resist.join('、')}`);
+    updateText(this.targetTraits, parts.join(' · '));
+    this.targetTraits.hidden = false;
+  }
+
+  /** 目标怪物正在蓄力的技能名与是否可打断。 */
+  setTargetCast(text: string | null): void {
+    updateText(this.targetCast, text ?? '');
+    updateHidden(this.targetCast, text === null || text === '');
+  }
+
+  setTargetState(text: string | null): void {
+    updateText(this.targetState, text ?? '');
+    updateHidden(this.targetState, text === null || text === '');
   }
 
   /** 目标怪物正在打谁；null 表示它没有目标或者当前看的不是怪物。 */
@@ -842,6 +886,9 @@ export class Hud {
     this.setTargetAttacker(null);
     this.setThreat(null);
     this.setTargetPortrait(null);
+    this.setTargetTraits({ kind: 'monster' });
+    this.setTargetCast(null);
+    this.setTargetState(null);
     delete this.target.portrait.dataset.monsterKind;
   }
 

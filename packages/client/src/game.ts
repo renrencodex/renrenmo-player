@@ -51,7 +51,7 @@ import {
   villagePositions,
 } from '@mmo/shared';
 import type {
-  ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, SkillId, SkillErrorReason, SkillBusyReason,
+  ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, MonsterAffixId, SkillId, SkillErrorReason, SkillBusyReason,
   DropInfo,
   EntityInfo,
   EntityState,
@@ -144,6 +144,7 @@ interface Remote {
   z: number;
   combatRadius: number;
   monsterKind?: MonsterKind;
+  monsterAffixes?: MonsterAffixId[];
 }
 
 interface Merchant {
@@ -1182,10 +1183,30 @@ export class Game {
         this.telegraphs.set(msg.id, msg.cast);
         if (msg.cast) {
           this.viewOf(msg.id)?.cast(msg.cast.yaw);
+          const cue: Cue = msg.cast.skill === 'breath' ? 'breath' : 'slam';
           if (msg.cast.resolvesAt > this.net.serverNow())
-            this.playAt(msg.cast.skill,msg.cast.x,msg.cast.z,false,'warning-' + msg.id);
+            this.playAt(cue,msg.cast.x,msg.cast.z,false,'warning-' + msg.id);
         } else this.sound.cancel('warning-' + msg.id);
         break;
+      case 'monsterCast':
+        this.telegraphs.set(msg.id, msg.cast);
+        if (msg.cast) this.viewOf(msg.id)?.cast(msg.cast.yaw);
+        if (msg.id === this.selectedId) {
+          this.hud.setTargetCast(msg.cast ? `${msg.cast.name}${msg.cast.interruptible ? ' · 可打断' : ''}` : null);
+        }
+        break;
+      case 'monsterZone':
+        this.telegraphs.setZone(msg.zone);
+        break;
+      case 'monsterState': {
+        if (msg.id === this.selectedId) {
+          const parts: string[] = [];
+          if (msg.shield && msg.shield > 0) parts.push(`护盾 ${msg.shield}`);
+          if ((msg.staggerUntil ?? 0) > this.net.serverNow()) parts.push('破绽');
+          this.hud.setTargetState(parts.length ? parts.join(' · ') : null);
+        }
+        break;
+      }
       case 'bossStatus':
         this.bossStatus = msg.status;
         if (msg.status.phase !== 'alive') this.soundtrack?.bossEnded(msg.status, cue => this.sound.play(cue));
@@ -1446,6 +1467,8 @@ export class Game {
       remote.view.setMilitary?.(info.military);
     }
     remote.combatTargetId = info.combatTargetId;
+    if (info.kind === 'monster') remote.monsterAffixes = info.monsterAffixes ? [...info.monsterAffixes] : undefined;
+    if (info.kind === 'monster' && info.monsterCast) this.telegraphs.set(info.id, info.monsterCast);
     this.showCarrier(info.id, info.relicUntil ?? 0);
     this.applyWork(info.id,remote.view,info.work);
     remote.restAt = info.restAt;
@@ -2790,7 +2813,7 @@ export class Game {
     this.hud.showTarget(remote.name, remote.hp, remote.maxHp, remote.kind === 'player' ? {
       kind: 'player', id, faction: remote.faction, portrait: remote.view.portrait, hostile: remote.faction !== this.selfFaction,
       duelling: this.duelSession.opponentId === id,
-    } : { kind: 'monster', monsterKind: remote.monsterKind }, automatic);
+    } : { kind: 'monster', monsterKind: remote.monsterKind, level: remote.view.characterLevel, affixes: remote.monsterAffixes }, automatic);
     this.targetHonor(remote);
     this.showTargetAttacker(remote);
     if (changed) {

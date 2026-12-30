@@ -1,7 +1,7 @@
 import type { AttributeAllocation, AttributePoints, CharacterClass, MageCast } from '@mmo/shared';
 import type {
   ActiveEffect, Appearance, Bag, BossCast, CHAT_VERSION, Equipment, Faction, ItemId,
-  MonsterKind, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
+  MonsterCastInfo, MonsterKind, MonsterSkillDef, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
   DiscardReceipt, CombatMotion, ThreatTable, WarehouseBagChange,
 } from '@mmo/shared';
 import type { Affix, AffixMap, RunePouch } from '@mmo/shared';
@@ -32,6 +32,11 @@ interface EntityBase extends Mover {
   stunnedUntil?: number;
   /** 割裂流血：按 nextAt 周期结算，until 到期后移除。 */
   bleed?: { from: number; until: number; nextAt: number; damage: number };
+  burn?: { fromId: number; until: number; nextAt: number; damage: number };
+  spore?: { fromId: number; until: number; nextAt: number; damage: number; stacks: number; maxStacks: number };
+  rootUntil?: number;
+  vulnerableUntil?: number;
+  curseUntil?: number;
   readonly id: number;
   /** 梗怪刷新位重生时换名，其余实体保持创建时的名字。 */
   name: string;
@@ -271,6 +276,35 @@ export interface MemeBurst {
   fx: { crit?: true };
 }
 
+export interface MonsterAction {
+  readonly skill: MonsterSkillDef;
+  readonly skillId: string;
+  readonly startAt: number;
+  nextHitAt: number;
+  hitsLeft: number;
+  readonly gapMs: number;
+  targetId: number;
+  centerX: number;
+  centerZ: number;
+  readonly yaw: number;
+  lunged: boolean;
+  readonly damage: number;
+  readonly fx: { crit?: true };
+  readonly castId: number;
+  readonly telegraphUntil: number;
+}
+
+export interface MonsterBuff {
+  readonly id: string;
+  readonly until: number;
+  readonly damageMult?: number;
+  readonly speedMult?: number;
+  readonly attackSpeedMult?: number;
+  readonly damageTakenMult?: number;
+  readonly controlImmune?: boolean;
+  readonly fatigueMs?: number;
+}
+
 export interface Monster extends EntityBase {
   readonly kind: 'monster';
   /** 联盟 Boss 所属联盟；只有该联盟成员可以索敌和造成伤害。 */
@@ -368,8 +402,8 @@ export interface Monster extends EntityBase {
   readonly monsterKind: MonsterKind;
   level: number;
   attackDamage: number;
-  readonly attackIntervalMs: number;
-  readonly moveSpeed: number;
+  attackIntervalMs: number;
+  moveSpeed: number;
   readonly combatRadius: number;
   readonly separationRadius: number;
   /** 脱战回复独立于返家路线，到达驻点后继续，重新交战即取消。 */
@@ -389,7 +423,26 @@ export interface Monster extends EntityBase {
   tauntBy: number | null;
   bossCast: BossCast | null;
   nextBossSkillAt: number;
-  nextBossSkill: 'breath' | 'slam';
+  nextBossSkill: import('@mmo/shared').BossSkill;
+  /** 通用怪物技能状态机：进行中的技能、冷却、护盾、破绽、阶段与精英词缀。 */
+  action?: MonsterAction;
+  castInfo?: MonsterCastInfo;
+  castSeq?: number;
+  skillReady?: Record<string, number>;
+  shield?: number;
+  shieldUntil?: number;
+  monsterBuffs?: MonsterBuff[];
+  passiveUsed?: Record<string, boolean>;
+  staggerUntil?: number;
+  staggerDamageMult?: number;
+  phase?: number;
+  affixes?: import('@mmo/shared').MonsterAffixId[];
+  /** 召唤物与分身：不复活、无经验与掉落，主人死亡或尸体消失后移除。 */
+  readonly minion?: true;
+  ownerId?: number;
+  /** 本轮受到玩家攻击的次数，用于骨甲等受击计数。 */
+  receivedHits?: number;
+  nextAffixAt?: number;
   ai: MonsterAiState;
   /** 是否在 AOI 里。死亡一段时间后尸体消失，到重生之前都不在。 */
   inWorld: boolean;
@@ -443,6 +496,12 @@ export function activeEffects(p: Character, now: number): ActiveEffect[] {
   if ((p.motion?.skill === 'dodge' || p.motion?.skill === 'jump') && p.motion.until > now) effects.push({ id: p.motion.skill, until: p.motion.until });
   if ((p.stunnedUntil ?? 0) > now) effects.push({ id: 'stunned', until: p.stunnedUntil! });
   if (p.bleed && p.bleed.until > now) effects.push({ id: 'bleed', until: p.bleed.until });
+  if (p.burn && p.burn.until > now) effects.push({ id: 'burn', until: p.burn.until });
+  if (p.spore && p.spore.until > now) effects.push({ id: 'spore', until: p.spore.until, amount: p.spore.stacks });
+  if ((p.rootUntil ?? 0) > now) effects.push({ id: 'root', until: p.rootUntil! });
+  if ((p.vulnerableUntil ?? 0) > now) effects.push({ id: 'vulnerable', until: p.vulnerableUntil! });
+  if ((p.curseUntil ?? 0) > now) effects.push({ id: 'curse', until: p.curseUntil! });
+  if (p.kind === 'monster' && (p.staggerUntil ?? 0) > now) effects.push({ id: 'stagger', until: p.staggerUntil! });
   if (p.kind !== 'player') return effects;
   const state = p.profession;
   if ((state.guard ?? 0) > now) effects.push({ id: 'holyGuard', until: state.guard! });

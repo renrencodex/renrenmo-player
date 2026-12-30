@@ -20,6 +20,7 @@ export * from './firearms';
 export * from './map';
 export * from './capital';
 export * from './monsters';
+export * from './monsterSkills';
 export * from './monsterSpawns';
 export * from './movement';
 export * from './pathfinding';

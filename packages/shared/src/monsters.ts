@@ -1,11 +1,44 @@
+import { MONSTER_SKILLS } from './monsterSkills';
+import type { DamageTag, MonsterSkillDef } from './monsterSkills';
+export type { DamageTag, MonsterSkillDef } from './monsterSkills';
 export const MONSTER_KINDS = [
   'wolf', 'slime', 'mushroom', 'bull', 'ghost', 'skullGhost', 'demon', 'ancientDragon',
 ] as const;
+/** 普通/精英/特殊怪物技能预警：形状与范围只驱动客户端表现，伤害由服务器判定。 */
+export interface MonsterCastInfo {
+  id: number;
+  castId: number;
+  skill: string;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
+  shape: 'circle' | 'cone' | 'line';
+  radius: number;
+  range: number;
+  halfAngle: number;
+  width: number;
+  resolvesAt: number;
+  windupMs: number;
+  interruptible: boolean;
+  staggerMs: number;
+  fx: string;
+}
+/** 怪物留下的持续地面区域，仅用于表现；实际伤害由服务器结算。 */
+export interface MonsterZoneInfo {
+  id: number;
+  fx: string;
+  x: number;
+  z: number;
+  radius: number;
+  until: number;
+}
 export type MonsterKind = (typeof MONSTER_KINDS)[number];
 export type RegularMonsterKind = Exclude<MonsterKind, 'ancientDragon'>;
 
 export interface MonsterDefinition {
   readonly name: string;
+  /** 旧地图与委托选怪使用的原始等级段；标准地图生态按 1–30 级重新生成。 */
   readonly minLevel: number;
   readonly maxLevel: number;
   /** 旧地图的配额决定原始等级比例和驻点顺序。 */
@@ -17,6 +50,20 @@ export interface MonsterDefinition {
   readonly speed: number;
   readonly separationRadius: number;
   readonly combatRadius: number;
+  /** 生态定位与优缺点说明，供图鉴和目标框展示。 */
+  readonly role: string;
+  readonly description: string;
+  readonly strengths: readonly string[];
+  readonly weaknesses: readonly string[];
+  /** 受到该标签伤害的修正：正数易伤，负数减伤。 */
+  readonly resistances: Partial<Record<DamageTag, number>>;
+  /** 控制时长缩减比例，1 表示免疫。 */
+  readonly controlResist?: number;
+  /** 正面减伤与背后易伤。 */
+  readonly frontArmor?: number;
+  readonly backWeakness?: number;
+  /** 1/5/10/15/20/25/30 级解锁的技能。 */
+  readonly skills: readonly MonsterSkillDef[];
 }
 
 export const HIGH_LEVEL_MONSTER_MULTIPLIER = 4;
@@ -27,13 +74,34 @@ function population(minLevel: number, maxLevel: number, baseCount: number) {
 }
 
 export const MONSTERS: Readonly<Record<RegularMonsterKind, MonsterDefinition>> = {
-  wolf: { name: '灰脊狼', ...population(1, 3, 24), hpMultiplier: 0.9, damageMultiplier: 0.9, speed: 3.5, separationRadius: 0.45, combatRadius: 0 },
-  slime: { name: '沼泽软泥', ...population(4, 6, 18), hpMultiplier: 1.15, damageMultiplier: 0.85, speed: 2.8, separationRadius: 0.45, combatRadius: 0 },
-  mushroom: { name: '孢子菇怪', ...population(7, 9, 16), hpMultiplier: 1, damageMultiplier: 1, speed: 3, separationRadius: 0.45, combatRadius: 0 },
-  bull: { name: '荒原蛮牛', ...population(10, 12, 16), hpMultiplier: 1.35, damageMultiplier: 1.1, speed: 3.2, separationRadius: 0.7, combatRadius: 0.25 },
-  ghost: { name: '游荡幽魂', ...population(13, 15, 16), hpMultiplier: 0.85, damageMultiplier: 1.2, speed: 3.8, separationRadius: 0.5, combatRadius: 0 },
-  skullGhost: { name: '骷髅幽魂', ...population(16, 18, 18), hpMultiplier: 1.1, damageMultiplier: 1.15, speed: 3.5, separationRadius: 0.55, combatRadius: 0.1 },
-  demon: { name: '裂隙恶魔', ...population(19, 20, 12), hpMultiplier: 1.3, damageMultiplier: 1.25, speed: 3.6, separationRadius: 0.65, combatRadius: 0.2 },
+  wolf: { name: '灰脊狼', ...population(1, 3, 24), hpMultiplier: 0.9, damageMultiplier: 0.9, speed: 3.5, separationRadius: 0.45, combatRadius: 0,
+    role: '高速猎手', description: '来去如风的猎群杀手，擅长扑咬、流血与追击残血目标。',
+    strengths: ['移速最快', '突进与流血', '残血追猎与狼嚎强化'], weaknesses: ['生命较低', '怕寒霜减速与硬控', '正面持续输出弱'],
+    resistances: { frost: .25 }, skills: MONSTER_SKILLS.wolf },
+  slime: { name: '沼泽软泥', ...population(4, 6, 18), hpMultiplier: 1.15, damageMultiplier: 0.85, speed: 2.8, separationRadius: 0.45, combatRadius: 0,
+    role: '分裂消耗', description: '行动迟缓的黏液怪，靠护壳、护盾、减速、毒液与分裂消磨对手。',
+    strengths: ['近战物理减伤', '护盾与分裂', '区域减速'], weaknesses: ['移速慢', '火焰易伤', '护盾与泥潭可打断'],
+    resistances: { melee: -.2, fire: .25, frost: -.15 }, controlResist: .4, skills: MONSTER_SKILLS.slime },
+  mushroom: { name: '孢子菇怪', ...population(7, 9, 16), hpMultiplier: 1, damageMultiplier: 1, speed: 3, separationRadius: 0.45, combatRadius: 0,
+    role: '阵地控制', description: '中距离散布孢子与毒雾，还会召唤菇群封锁道路。',
+    strengths: ['远程孢子', '毒伤叠层', '地雷与定身', '召唤菇群'], weaknesses: ['近身极弱', '移速较慢', '火焰易伤', '引导可打断'],
+    resistances: { fire: .3, frost: -.1 }, controlResist: .5, skills: MONSTER_SKILLS.mushroom },
+  bull: { name: '荒原蛮牛', ...population(10, 12, 16), hpMultiplier: 1.35, damageMultiplier: 1.1, speed: 3.2, separationRadius: 0.7, combatRadius: 0.25,
+    role: '重装冲锋', description: '披着厚甲的荒原巨兽，冲锋与震地凶猛，但转身笨重。',
+    strengths: ['高生命高伤害', '冲锋与范围击退', '控制抗性与霸体'], weaknesses: ['转身慢', '背后易伤', '蓄力与霸体可打断'],
+    resistances: { melee: -.25, dot: .1 }, controlResist: .4, frontArmor: .15, backWeakness: .25, skills: MONSTER_SKILLS.bull },
+  ghost: { name: '游荡幽魂', ...population(13, 15, 16), hpMultiplier: 0.85, damageMultiplier: 1.2, speed: 3.8, separationRadius: 0.5, combatRadius: 0,
+    role: '吸血游走', description: '飘忽不定的幽影，靠吸血、诅咒和相位拖延战斗。',
+    strengths: ['移速快', '吸血与诅咒', '相位减伤'], weaknesses: ['生命最低', '火焰易伤', '引导技能可打断'],
+    resistances: { melee: -.15, fire: .25 }, skills: MONSTER_SKILLS.ghost },
+  skullGhost: { name: '骷髅幽魂', ...population(16, 18, 18), hpMultiplier: 1.1, damageMultiplier: 1.15, speed: 3.5, separationRadius: 0.55, combatRadius: 0.1,
+    role: '骨兵召唤', description: '持骨刃的亡灵战士，会用骨盾、骨矛和骸骨兵围困对手。',
+    strengths: ['三连爪与横扫', '骨矛远程', '骨盾与召唤骸骨兵'], weaknesses: ['火焰易伤', '骨盾可打破', '召唤引导可打断'],
+    resistances: { ranged: -.2, fire: .25 }, skills: MONSTER_SKILLS.skullGhost },
+  demon: { name: '裂隙恶魔', ...population(19, 20, 12), hpMultiplier: 1.3, damageMultiplier: 1.25, speed: 3.6, separationRadius: 0.65, combatRadius: 0.2,
+    role: '熔岩爆发', description: '来自裂隙的恶魔，熔岩与火焰范围伤害极高，但前摇长、破绽大。',
+    strengths: ['火焰抗性', '熔岩区域', '召唤小恶魔', '残血第二阶段'], weaknesses: ['出手间隔长', '寒霜易伤', '蓄力可打断并陷入破绽'],
+    resistances: { fire: -.4, frost: .25 }, controlResist: .2, skills: MONSTER_SKILLS.demon },
 };
 
 export const REGULAR_MONSTER_KINDS = Object.keys(MONSTERS) as RegularMonsterKind[];
@@ -415,6 +483,10 @@ export const ANCIENT_DRAGON = {
   resetMs: 30_000,
   breath: { warningMs: 1_200, range: 14, halfAngle: Math.PI / 6 },
   slam: { warningMs: 1_500, radius: 4 },
+  /** 二阶段熔岩喷发、尾扫与三阶段龙吼的预警参数；伤害沿用吐息/砸地档位。 */
+  lava: { warningMs: 1_400, radius: 3 },
+  tail: { warningMs: 900, radius: 4 },
+  roar: { warningMs: 1_200, radius: 6 },
   reward: {
     contributionRatio: 0.01, xp: 250, goldMin: 100, goldMax: 160, sigils: 6,
     embers: 1, privateDropMs: 120_000,
@@ -452,7 +524,7 @@ export function monsterXpMilli(level: number, elite: boolean, playerLevel: numbe
     * Math.max(0, Math.min(1, contribution)) * (1 + partyBonus));
 }
 
-export type BossSkill = 'breath' | 'slam';
+export type BossSkill = 'breath' | 'slam' | 'lava' | 'tail' | 'roar';
 export interface BossCast {
   skill: BossSkill;
   x: number;
@@ -586,3 +658,27 @@ export const AMBIENT_PATH_BUDGET = 2;
 export const AMBIENT_PATH_EXPANSIONS = 500;
 export const AMBIENT_PATH_TIMEOUT = 15_000;
 export const AMBIENT_CANDIDATES = 6;
+
+
+/** 等级称号，只用于图鉴与目标框展示，不改变实体名字。 */
+export function monsterLevelTitle(level: number): string {
+  return level <= 9 ? '幼体' : level <= 19 ? '成熟' : level <= 29 ? '变异' : '领主';
+}
+
+/** 该物种在指定等级已解锁的技能与当前抗性汇总，供图鉴和伤害结算共用。 */
+export function monsterResistances(kind: RegularMonsterKind, level: number,
+  extra?: readonly { resist?: Partial<Record<DamageTag, number>> }[]): Partial<Record<DamageTag, number>> {
+  const result: Partial<Record<DamageTag, number>> = { ...MONSTERS[kind].resistances };
+  if (MPassiveLevel(kind, 'colossus', level)) result.melee = (result.melee ?? 0) - .05;
+  if (MPassiveLevel(kind, 'motherMushroom', level)) result.fire = (result.fire ?? 0) - .05;
+  for (const entry of extra ?? []) for (const [tag, value] of Object.entries(entry.resist ?? {})) {
+    const key = tag as DamageTag;
+    result[key] = (result[key] ?? 0) + value;
+  }
+  for (const key of Object.keys(result) as DamageTag[]) if (!result[key]) delete result[key];
+  return result;
+}
+
+function MPassiveLevel(kind: RegularMonsterKind, passive: string, level: number): boolean {
+  return MONSTERS[kind].skills.some(skill => skill.passive === passive && level >= skill.unlockLevel);
+}

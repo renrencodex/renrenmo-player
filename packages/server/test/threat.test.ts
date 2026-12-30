@@ -334,7 +334,7 @@ describe('掉落与奖励', () => {
       { send() {} }, 0, { x: 101, z: 100.5 }, undefined, {}, null, { characterId: id, classId: role,
         xp: totalXpForLevel(25), faction: 'stonewatch', appearance: defaultAppearance('male') }))!;
     const lead = join(1, classId), other = join(2, 'mage');
-    hit(world, lead, m, Math.floor(m.hp * .6), 1000);
+    hit(world, lead, m, Math.floor(m.hp * .95), 1000);
     hit(world, other, m, 1, 1000);
     if (state !== '在线') {
       world.disconnect(lead.id, 1020);
@@ -342,7 +342,7 @@ describe('掉落与奖励', () => {
     }
     if (state === '重登') join(1, classId);
     world.tick(1050);
-    hit(world, other, m, m.hp, 1100);
+    hit(world, other, m, m.hp * 10, 1100);
     const gear = [...world['drops'].values()].find(d => d.item !== 'gold');
     expect(gear).toMatchObject({ item, partyEligibleIds: [1, 2] });
   });
@@ -350,10 +350,10 @@ describe('掉落与奖励', () => {
   it('精锐最后一点血时旁人仅嘲讽不进名单', () => {
     const { world, players: [a, b], sim } = setup(2, 1);
     const m = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
-    hit(world, a, m, m.hp - 1, sim.now);
+    hit(world, a, m, Math.floor(m.hp * .95), sim.now);
     world.setTarget(b.id, m.id);
     expect(world.useSkill(b.id, 'taunt', sim.now)).toBe(true);
-    hit(world, a, m, 1, sim.now);
+    hit(world, a, m, m.hp * 10, sim.now);
     const gold = [...world['drops'].values()].find(d => d.item === 'gold')!;
     expect(gold.partyEligibleIds).toEqual([a.characterId]);
   });
@@ -372,9 +372,9 @@ describe('掉落与奖励', () => {
     const kill = (): void => {
       const monster = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
       const hp = monster.maxHp;
-      hit(world, a, monster, Math.ceil(hp * .4), 1000);
+      hit(world, a, monster, Math.ceil(hp * .6), 1000);
       hit(world, c, monster, Math.ceil(hp * .3), 1000);
-      hit(world, d, monster, monster.hp, 1000);
+      hit(world, d, monster, monster.hp * 10, 1000);
     };
     const gold = (): { partyEligibleIds?: readonly number[]; reservedFor?: { characterId: number; until: number } } =>
       [...world['drops'].values()].filter(drop => drop.item === 'gold').at(-1)!;
@@ -383,8 +383,12 @@ describe('掉落与奖励', () => {
     expect(gold().partyEligibleIds).toEqual([a.characterId, b.characterId, c.characterId, d.characterId]);
     // 归属队伍是贡献合计约 60% 的那一队，按它的随机分配抽归属人。
     expect(gold().reservedFor).toEqual({ characterId: c.characterId, until: 1000 + LOOT_RESERVE_MS });
-    world.party(c.id, { t: 'lootMode', mode: 'free' }, 0);
-    kill();
+    world.party(c.id, { t: 'lootMode', mode: 'free' }, 1000);
+    const freeMonster = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
+    const freeHp = freeMonster.maxHp;
+    hit(world, a, freeMonster, Math.ceil(freeHp * .1), 1000);
+    hit(world, c, freeMonster, Math.ceil(freeHp * .05), 1000);
+    hit(world, d, freeMonster, freeMonster.hp * 10, 1000);
     expect(gold().reservedFor).toBeUndefined();
   });
 
@@ -417,7 +421,7 @@ describe('掉落与奖励', () => {
     a.dodgeUntil = 5000;
     hit(world, m, a, 10, sim.now);
     expect(m.rewards!.freeze(m.maxHp, sim.now).total).toBe(25);
-    hit(world, b, m, m.hp, sim.now);
+    hit(world, b, m, m.hp * 10, sim.now);
     expect([...world['drops'].values()].find(d => d.item === 'gold')!.partyEligibleIds)
       .toEqual([b.characterId, a.characterId]);
     expect(m.rewards!.freeze(m.maxHp, sim.now).total).toBe(0);

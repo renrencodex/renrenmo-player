@@ -7,7 +7,7 @@ import { militarySupplyItems, type BagStack, type MilitaryRequest } from '@mmo/s
 import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
 import { equipmentAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
-import type { CampRequest, GemId, Pickaxe, ChestState, SmithRequest, MemeMonsterSpawn, MonsterQuadrantId, RareMonsterSpawn } from '@mmo/shared';
+import type { CampRequest, GemId, Pickaxe, ChestState, SmithRequest, MemeMonsterSpawn, MonsterQuadrantId, RareMonsterSpawn, MonsterSkillDef, MonsterSummonSpec, MonsterZoneSpec, MonsterZoneInfo, MonsterAffixId, DamageTag } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell, TeleportError } from '@mmo/shared';
 import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
   SPARK_MAX_STACKS, SPARK_LIFETIME_MS, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
@@ -34,6 +34,7 @@ import { dragonDropKey, dragonMageDropKey } from './dragonChallenge';
 import type { DragonBattle, DragonCycle, DragonReward } from './dragonChallenge';
 import { discardPosition } from './discard';
 import { MonsterHabitatPlanner } from './monsterSpawns';
+import { monsterDamageTakenMultiplier } from './monsterAi';
 import type { MonsterHabitat, MonsterSpawn } from './monsterSpawns';
 import {
   ANCIENT_DRAGON, bridgeById, dragonLevelFor, dragonStats, dragonWindowStart, nextDragonSpawnAt,
@@ -62,7 +63,8 @@ import {
   GOLD_DROP_MIN,
   QUEST_INTERACTION_RANGE,
   AFK_HUNTER,
-  MONSTER_RARE_SPAWNS, MONSTER_RARE_GOLD_MULTIPLIER, MEME_MONSTER_ATTACKS, MEME_MONSTER_TUNING, MONSTER_ATTACKS, memeMonsterPool, RIFT_SURGE, nextRiftSurgeAt, mulberry32,
+  MONSTER_RARE_SPAWNS, MONSTER_RARE_GOLD_MULTIPLIER, MEME_MONSTER_ATTACKS, MEME_MONSTER_TUNING, memeMonsterPool, RIFT_SURGE, nextRiftSurgeAt, mulberry32,
+  unlockedMonsterSkills, MONSTER_AFFIXES, monsterResistances,
   isValidMoveTarget,
   isWalkable,
   ITEMS,
@@ -367,6 +369,14 @@ export class World {
   private memeRandom: () => number = Math.random;
   /** 复读机分裂出的分身：不复活，尸体消失后要移除，避免长局不断堆积。 */
   private readonly memeClones = new Set<number>();
+  /** 普通怪技能留下的地面区域；只存内存，按 tick 结算。 */
+  private readonly monsterZones = new Map<number, {
+    id: number; ownerId: number; fx: string; x: number; z: number; radius: number; until: number;
+    nextTick: number; tickMs: number; damage: number; slowMs: number; dot?: import('@mmo/shared').MonsterDotSpec;
+  }>();
+  private nextZoneId = 1;
+  /** 精英词缀抽签用的独立随机源，不消耗掉落随机数。 */
+  private affixRandom: () => number = Math.random;
   /** 裂隙涌动：调度由启动入口开启，测试和单世界对局不调用就不会触发。 */
   private riftSurgeNextAt = 0;
   private riftSurgeWarned = false;
@@ -627,21 +637,6 @@ export class World {
         p.frostUntil = until;
         this.broadcastEffects(p, now);
       },
-      // 范围出手：孢子云、横扫和裂地打到落点周围的玩家，安全区里和墙后的不受伤。
-      areaDamage: (m, center, radius, damage, now, fx, slowMs) => {
-        for (const p of this.playersNear(m)) {
-          if (p.dead || p.disconnectedUntil !== null || this.inSafeZone(p.x, p.z)) continue;
-          if (Math.hypot(p.x - center.x, p.z - center.z) > radius) continue;
-          if (!this.monsterPathfinder.lineOfSight(center.x, center.z, p.x, p.z)) continue;
-          const dealt = this.dealDamage(m, p, damage, now, undefined, fx ?? {});
-          if (typeof dealt === 'number' && dealt > 0 && slowMs > 0) {
-            if (now + slowMs > (p.frostUntil ?? 0)) {
-              p.frostUntil = now + slowMs;
-              this.broadcastEffects(p, now);
-            }
-          }
-        }
-      },
       moved: (m) => this.view.afterMove(m),
       hide: (m) => {
         this.removeFromView(m, false);
@@ -670,9 +665,18 @@ export class World {
       memeFled: (m) => this.tellNear(m, `「${m.name}」血量见底，掉头就跑！`),
       memeStrike: (m, text) => this.memeStrike(m, text),
       memeReroll: (m) => this.dressMemeSlot(m),
+      onSkillHit: (m, p, skill, now) => this.applyMonsterSkillEffects(m, p, skill, now),
+      cast: (m, cast) => this.messages.broadcastNear(m.id, { t: 'monsterCast', id: m.id, cast }),
+      monsterState: (m) => this.messages.broadcastNear(m.id, { t: 'monsterState', id: m.id,
+        shield: m.shield, shieldUntil: m.shieldUntil, phase: m.phase, staggerUntil: m.staggerUntil }),
+      createZone: (m, spec, x, z, now) => this.createMonsterZone(m, spec, x, z, now),
+      spawnMinion: (m, spec, now) => this.spawnMonsterMinions(m, spec, now),
+      buffNearby: (m, buff, now) => this.buffNearbyMonsters(m, buff, now),
+      effectsChanged: (target, now) => { if (target.kind === 'player') this.broadcastEffects(target, now); },
     };
     this.ai = new MonsterAi(host, map.seed);
     this.memeRandom = mulberry32(map.seed ^ 0x51ed270b);
+    this.affixRandom = mulberry32(map.seed ^ 0x0a771ce5);
     this.interactions = new WorldInteractions({
       seed: map.seed,
       blocked: p => !!this.duels.opponentId(p.id) || this.keyboardSteps.has(p) || this.relics.channeling(p) || !!p.returnCast,
@@ -2566,14 +2570,22 @@ export class World {
       return;
     }
     if (now < bleed.nextAt) return;
-    const attacker = this.players.get(bleed.from);
-    if (!attacker || attacker.dead || attacker.disconnectedUntil !== null) {
+    const playerAttacker = this.players.get(bleed.from);
+    const monsterAttacker = playerAttacker ? undefined : this.monstersById.get(bleed.from);
+    if (playerAttacker && (playerAttacker.dead || playerAttacker.disconnectedUntil !== null)) {
       target.bleed = undefined;
       this.broadcastEffects(target, now);
       return;
     }
-    bleed.nextAt += REND_TICK_MS;
-    this.dealDamage(attacker, target, bleed.damage, now, undefined, { bleed: true }, 'melee');
+    if (!playerAttacker && !monsterAttacker) {
+      target.bleed = undefined;
+      this.broadcastEffects(target, now);
+      return;
+    }
+    bleed.nextAt += monsterAttacker ? 1000 : REND_TICK_MS;
+    const source: Character = playerAttacker ?? monsterAttacker!;
+    this.dealDamage(source, target, bleed.damage, now, undefined,
+      monsterAttacker ? { bleed: true, monsterDot: 'bleed' } : { bleed: true }, 'melee');
     if (target.dead || bleed.nextAt >= bleed.until) {
       target.bleed = undefined;
       this.broadcastEffects(target, now);
@@ -3517,9 +3529,22 @@ export class World {
   }
 
   /** 手动放置时建立局部固定栖息地；世界初始化传入共享的生态区候选表。 */
+  /** 精锐词缀抽取：独立随机源，不消耗掉落随机数。10 级起 1 条，25 级起 2 条。 */
+  private rollEliteAffixes(level: number): MonsterAffixId[] {
+    if (level < 10) return [];
+    const pool: MonsterAffixId[] = ['berserk', 'armored', 'swift', 'elemental', 'shielded', 'summoner', 'thorns', 'vampiric'];
+    const result: MonsterAffixId[] = [];
+    const count = level >= 25 ? 2 : 1;
+    while (result.length < count && pool.length) {
+      const index = Math.min(pool.length - 1, Math.floor(this.affixRandom() * pool.length));
+      result.push(...pool.splice(index, 1));
+    }
+    return result;
+  }
+
   spawnMonster(x: number, z: number, monsterKind: RegularMonsterKind = 'wolf', level = 1,
     habitat?: MonsterHabitat | null, elite = false, relicGuard = false,
-    special?: { rare?: boolean; rareId?: string; memeSlot?: MonsterQuadrantId; surge?: boolean; hunter?: boolean; clone?: boolean; cloneOf?: string; allianceBoss?: number; bossHp?: number }): number {
+    special?: { rare?: boolean; rareId?: string; memeSlot?: MonsterQuadrantId; surge?: boolean; hunter?: boolean; clone?: boolean; cloneOf?: string; ownerId?: number; cloneHpRatio?: number; cloneDamageRatio?: number; allianceBoss?: number; bossHp?: number }): number {
     const id = this.nextId++;
     const definition = MONSTERS[monsterKind];
     const rare = special?.rare === true, surge = special?.surge === true, hunter = special?.hunter === true;
@@ -3527,25 +3552,32 @@ export class World {
     // 梗怪刷新位每次入场都随机抽一只：物种由刷新位定下，名字、机制和等级随抽到的名册走。
     const rareSpawn = rare ? (special?.rareId ? MONSTER_RARE_SPAWNS.find(entry => entry.id === special.rareId)
       : special?.memeSlot ? this.drawMemeSlot(special.memeSlot, monsterKind) : undefined) : undefined;
-    const safeLevel = Math.max(definition.minLevel, Math.min(30, Math.floor(rareSpawn?.level ?? level)));
-    const maxHp = monsterMaxHp(monsterKind, safeLevel);
+    const safeLevel = Math.max(1, Math.min(30, Math.floor(rareSpawn?.level ?? level)));
+    const maxHpBase = monsterMaxHp(monsterKind, safeLevel);
     const meme = rareSpawn?.meme;
     const ranged = meme === 'ranged';
     // 键盘侠和蓝瘦香菇都能隔着一段距离出手，停步距离要跟着放宽，不能贴到近战位才停。
     const memeReach = meme ? Math.max(MEME_MONSTER_ATTACKS[meme].reach ?? 0, ranged ? MEME_MONSTER_TUNING.ranged.reach : 0) : 0;
-    // 普通怪按物种轮换招式，停步距离取轮换里最长的一段射程，免得只有远程那一下够得着。
-    const reach = meme ? memeReach : Math.max(...MONSTER_ATTACKS[monsterKind].map(step => step.reach ?? 0));
-    // 稀有精英沿用精锐的奖励与掉落路径，生命和伤害再高一档；涌动怪保持普通数值。
+    // 普通怪按已解锁的等级技能计算最长近战衔接距离；远程直线与地面技能不把怪物拉远。
+    const normalReach = meme ? 0 : Math.max(0, ...unlockedMonsterSkills(monsterKind, safeLevel).map(skill => skill.reach ?? 0));
+    const reach = meme ? memeReach : normalReach;
+    const affixes: MonsterAffixId[] = elite && !rare && !relicGuard ? this.rollEliteAffixes(safeLevel) : [];
+    const affixHp = affixes.reduce((value, id) => value * (MONSTER_AFFIXES[id].hpMult ?? 1), 1);
+    const affixDamage = affixes.reduce((value, id) => value * (MONSTER_AFFIXES[id].damageMult ?? 1), 1);
+    const affixSpeed = affixes.reduce((value, id) => value * (MONSTER_AFFIXES[id].speedMult ?? 1), 1);
+    // 稀有感沿用精锐奖励路径，生命和伤害再高一档；涌动怪保持普通数值。
     const hpScale = rare ? 1.6 : hunter ? AFK_HUNTER.hpMultiplier : elite ? 1.35 : 1;
-    const damageScale = (rare ? 1.25 : hunter ? AFK_HUNTER.damageMultiplier : elite ? 1.2 : 1) *
+    const colossus = !meme && unlockedMonsterSkills(monsterKind, safeLevel).some(skill => skill.passive === 'colossus');
+    const damageScale = (rare ? 1.25 : hunter ? AFK_HUNTER.damageMultiplier : elite ? 1.2 : 1) * affixDamage *
       (ranged ? MEME_MONSTER_TUNING.ranged.damageMultiplier : 1) *
       (meme === 'boast' ? MEME_MONSTER_TUNING.boast.damageMultiplier : 1);
     // 显眼包的满血加成不算进基础伤害，挨一下后按 baseDamage 恢复。
     const boast = meme === 'boast' ? MEME_MONSTER_TUNING.boast.damageMultiplier : 1;
-    // 复读机分身按原怪的同级数值打折，重生、公告和独特机制都不继承。
-    const cloneHp = clone ? MEME_MONSTER_TUNING.split.hpRatio : 1;
-    const cloneDamage = clone ? MEME_MONSTER_TUNING.split.damageRatio : 1;
-    const hp = special?.bossHp ? Math.max(1, Math.floor(special.bossHp)) : Math.round(maxHp * hpScale * cloneHp);
+    // 分身与召唤物按原怪同级数值打折，重生、公告和独特机制都不继承。
+    const cloneHp = clone ? (special?.cloneHpRatio ?? MEME_MONSTER_TUNING.split.hpRatio) : 1;
+    const cloneDamage = clone ? (special?.cloneDamageRatio ?? MEME_MONSTER_TUNING.split.damageRatio) : 1;
+    const hp = special?.bossHp ? Math.max(1, Math.floor(special.bossHp))
+      : Math.round(maxHpBase * hpScale * cloneHp * affixHp * (colossus ? 1.15 : 1));
     const damage = Math.round(monsterDamage(monsterKind, safeLevel) * damageScale * cloneDamage);
     const monster: Monster = {
       kind: 'monster',
@@ -3564,7 +3596,13 @@ export class World {
         : clone ? `${special?.cloneOf ?? '复读机'}·分身`
         : rare ? `${rareSpawn?.meme ? '梗怪' : '稀有'}·${rareSpawn?.name ?? definition.name}`
         : hunter ? AFK_HUNTER.name
-        : elite ? `精锐·${definition.name}` : definition.name,
+        : elite ? `精锐·${affixes.length ? affixes.map(id => MONSTER_AFFIXES[id].name).join('') + '·' : ''}${definition.name}` : definition.name,
+      ...(affixes.length ? { affixes } : {}),
+      ...(special?.ownerId !== undefined ? { ownerId: special.ownerId } : {}),
+      ...(clone ? { minion: true as const } : {}),
+      skillReady: {},
+      monsterBuffs: [],
+      passiveUsed: {},
       monsterKind,
       level: safeLevel,
       ...(elite || rare ? { elite: true, rewards: new BattleContributions() } : {}),
@@ -3577,7 +3615,7 @@ export class World {
       attackDamage: damage,
       baseDamage: Math.round(damage / boast),
       attackIntervalMs: MONSTER_ATTACK_INTERVAL_MS,
-      moveSpeed: hunter ? AFK_HUNTER.speed : definition.speed,
+      moveSpeed: (hunter ? AFK_HUNTER.speed : definition.speed) * affixSpeed,
       aggroRadius: hunter ? AFK_HUNTER.aggroRadius : meme === 'ambush' ? MEME_MONSTER_TUNING.ambush.aggroRadius : MONSTER_AGGRO_RADIUS,
       // 键盘侠的射程同时作用于停步距离，免得它贴到近战位才出手。
       stopDistance: MONSTER_STOP_DISTANCE + definition.combatRadius + reach,
@@ -3732,6 +3770,13 @@ export class World {
     const amount = boss.maxHp - boss.hp;
     boss.hp = boss.maxHp;
     boss.targetId = 0;
+    boss.phase = 1;
+    boss.staggerUntil = undefined;
+    boss.staggerDamageMult = undefined;
+    boss.bossCast = null;
+    boss.nextBossSkill = 'breath';
+    boss.nextBossSkillAt = 0;
+    this.messages.broadcastNear(boss.id, { t: 'bossCast', id: boss.id, cast: null });
     clearThreat(boss);
     this.dragonLastEngagedAt = null;
     if (this.dragon.reset()) this.messages.broadcastAll({ t: 'bossStatus', status: this.dragon.status });
@@ -4151,6 +4196,7 @@ export class World {
     this.updateMemeClones(now);
     this.updateBosses(now);
     this.ai.update(this.monsters, now);
+    this.tickMonsterZones(now);
     if (this.tickCount % 10 === 0) { this.pruneThreat(); this.sendThreatStates(now); }
     const monstersDone = performance.now();
     this.dropGrid.publishDue(now);
@@ -4163,7 +4209,7 @@ export class World {
       if (p.disconnectedUntil === null && this.tickCount % TICK_RATE === p.id % TICK_RATE)
         this.growth.sample(p, !p.dead && (!!p.path || !!p.motion || p.moving || now - p.lastCombatAt < 5000));
       this.expireEffects(p, now);
-      if (!p.dead) this.tickBleed(p, now);
+      if (!p.dead) { this.tickBleed(p, now); this.tickPlayerMonsterStatuses(p, now); }
       this.tickMage(p, now);
       this.tickProfession(p, now);
       if (p.dead) {
@@ -4328,6 +4374,7 @@ export class World {
 
   /** 坐骑只乘在移速倍率上，不改变任何战斗属性、伤害、回复、掉落或经验。 */
   private playerSpeedFactor(p: Player, now: number): number {
+    if ((p.rootUntil ?? 0) > now || (p.stunnedUntil ?? 0) > now) return 0;
     return (p.relicId ? RELIC.speed : 1) * (p.mount ? MOUNT_SPEED_FACTOR : 1) * frostSpeedFactor(true, p.frostUntil, now) * playerSpeed(p, now);
   }
 
@@ -4524,9 +4571,32 @@ export class World {
 
   // ---- 战斗 ----
 
+  /** 巨龙阶段：按生命比例 70% / 40% 切换，等级越高解锁越多技能。 */
+  private dragonPhase(boss: Monster): 1 | 2 | 3 {
+    const ratio = boss.hp / boss.maxHp;
+    return ratio <= .4 ? 3 : ratio <= .7 ? 2 : 1;
+  }
+
+  private dragonSkillRotation(boss: Monster, phase: number): import('@mmo/shared').BossSkill[] {
+    const skills: import('@mmo/shared').BossSkill[] = ['breath', 'slam'];
+    if (boss.level >= 24 && phase >= 2) skills.push('lava');
+    if (boss.level >= 27 && phase >= 2) skills.push('tail');
+    if (boss.level >= 30 && phase >= 3) skills.push('roar');
+    return skills;
+  }
+
   private updateBosses(now: number): void {
     const boss = this.boss;
     if (!boss || boss.dead || !boss.inWorld) return;
+    const phase = this.dragonPhase(boss);
+    if ((boss.phase ?? 1) !== phase) {
+      boss.phase = phase;
+      // 转阶段给近战与远程 1 秒破绽窗口，同时推迟下一次技能。
+      boss.staggerUntil = Math.max(boss.staggerUntil ?? 0, now + 1000);
+      boss.staggerDamageMult = 1.2;
+      boss.nextBossSkillAt = Math.max(boss.nextBossSkillAt, now + 1500);
+      this.messages.broadcastNear(boss.id, { t: 'monsterState', id: boss.id, phase, staggerUntil: boss.staggerUntil });
+    }
     const scale = this.dragonEnraged(now) ? ANCIENT_DRAGON.enrageMultiplier : 1;
     if (boss.bossCast && now >= boss.bossCast.resolvesAt) {
       this.resolveBossCast(boss, boss.bossCast, now, scale);
@@ -4534,8 +4604,11 @@ export class World {
       boss.nextBossSkillAt = now + ANCIENT_DRAGON.skillIntervalMs;
       this.messages.broadcastNear(boss.id, { t: 'bossCast', id: boss.id, cast: null });
     }
+    const rotation = this.dragonSkillRotation(boss, phase);
+    if (!rotation.includes(boss.nextBossSkill)) boss.nextBossSkill = rotation[0]!;
     const ready = !boss.bossCast && now >= boss.nextBossSkillAt;
-    const { engaged, melee: target, breath } = this.bossTargets(boss, now, ready && boss.nextBossSkill === 'breath');
+    const aimingBreath = ready && boss.nextBossSkill === 'breath';
+    const { engaged, melee: target, breath } = this.bossTargets(boss, now, aimingBreath);
     if ((target?.id ?? 0) !== boss.targetId) {
       const previous = boss.targetId;
       boss.targetId = target?.id ?? 0;
@@ -4549,17 +4622,30 @@ export class World {
       return;
     }
     this.dragonLastEngagedAt = now;
-    if (ready && (boss.nextBossSkill === 'slam' || breath)) {
-      // 吐息只在预警开始时决定朝向。之后玩家可以离开扇形。
-      const aim = breath ?? target;
-      const yaw = aim ? Math.atan2(aim.x - boss.x, aim.z - boss.z) : 0;
-      const delay = boss.nextBossSkill === 'breath'
-        ? ANCIENT_DRAGON.breath.warningMs
-        : ANCIENT_DRAGON.slam.warningMs;
-      boss.bossCast = { skill: boss.nextBossSkill, x: boss.x, z: boss.z, yaw, resolvesAt: now + delay };
-      boss.nextBossSkill = boss.nextBossSkill === 'breath' ? 'slam' : 'breath';
-      this.messages.broadcastNear(boss.id, { t: 'bossCast', id: boss.id, cast: boss.bossCast });
-      return;
+    if ((boss.staggerUntil ?? 0) > now) return;
+    if (ready) {
+      const skill = boss.nextBossSkill;
+      let cast = true;
+      let aim: Player | undefined = target;
+      let x = boss.x, z = boss.z;
+      if (skill === 'breath') aim = breath ?? target;
+      else if (skill === 'lava') {
+        // 熔岩落在当前目标脚下，预警期间目标可以走开。
+        if (target) { x = target.x; z = target.z; } else cast = false;
+      } else if (skill === 'roar') aim = target;
+      if (cast && (aim || skill !== 'breath')) {
+        const yaw = aim ? Math.atan2(aim.x - boss.x, aim.z - boss.z) : 0;
+        const delay = skill === 'breath' ? ANCIENT_DRAGON.breath.warningMs
+          : skill === 'slam' ? ANCIENT_DRAGON.slam.warningMs
+          : skill === 'lava' ? ANCIENT_DRAGON.lava.warningMs
+          : skill === 'tail' ? ANCIENT_DRAGON.tail.warningMs : ANCIENT_DRAGON.roar.warningMs;
+        boss.bossCast = { skill, x: skill === 'lava' ? x : boss.x, z: skill === 'lava' ? z : boss.z,
+          yaw, resolvesAt: now + delay };
+        const index = rotation.indexOf(skill);
+        boss.nextBossSkill = rotation[(index + 1) % rotation.length]!;
+        this.messages.broadcastNear(boss.id, { t: 'bossCast', id: boss.id, cast: boss.bossCast });
+        return;
+      }
     }
     if (!target || boss.bossCast || now < boss.nextAttackAt) return;
     boss.nextAttackAt = now + boss.attackIntervalMs;
@@ -4614,14 +4700,29 @@ export class World {
   }
 
   private resolveBossCast(boss: Monster, cast: NonNullable<Monster['bossCast']>, now: number, scale = 1): void {
-    const damage = Math.round(dragonStats(boss.level)[cast.skill] * scale);
+    const statKey = cast.skill === 'lava' ? 'breath' : cast.skill === 'tail' || cast.skill === 'roar' ? 'slam' : cast.skill;
+    const damage = Math.round(dragonStats(boss.level)[statKey] * scale);
     for (const p of this.playersNear(boss)) {
       if (p.disconnectedUntil !== null || this.inSafeZone(p.x, p.z)) continue;
       const dx = p.x - cast.x, dz = p.z - cast.z;
       const distance = Math.hypot(dx, dz);
-      if (cast.skill === 'slam') {
-        if (distance <= ANCIENT_DRAGON.slam.radius) {
-          this.dealDamage(boss, p, damage, now, undefined, {}, 'ground');
+      if (cast.skill === 'slam' || cast.skill === 'tail') {
+        const radius = cast.skill === 'tail' ? ANCIENT_DRAGON.tail.radius : ANCIENT_DRAGON.slam.radius;
+        if (distance <= radius) this.dealDamage(boss, p, damage, now, undefined, {}, 'ground');
+        continue;
+      }
+      if (cast.skill === 'lava') {
+        if (distance <= ANCIENT_DRAGON.lava.radius) this.dealDamage(boss, p, Math.round(damage * .6), now, undefined, {}, 'ground');
+        continue;
+      }
+      if (cast.skill === 'roar') {
+        if (distance <= ANCIENT_DRAGON.roar.radius) {
+          const landed = this.dealDamage(boss, p, Math.round(damage * .5), now, undefined, {}, 'ground');
+          if (landed !== false) {
+            p.stunnedUntil = Math.max(p.stunnedUntil ?? 0, now + 600);
+            this.stopPlayer(p, 'input');
+            this.broadcastEffects(p, now);
+          }
         }
         continue;
       }
@@ -4632,6 +4733,13 @@ export class World {
         this.pathfinder.lineOfSight(cast.x, cast.z, p.x, p.z)) {
         this.dealDamage(boss, p, damage, now, undefined, {}, 'breath');
       }
+    }
+    if (cast.skill === 'lava') {
+      this.createMonsterZone(boss, { radius: ANCIENT_DRAGON.lava.radius, durationMs: 3000, tickMs: 1000,
+        damageScale: 1.4, fx: 'lava', at: 'self' }, cast.x, cast.z, now);
+    }
+    if (cast.skill === 'roar' && boss.level >= 30 && (this.dragonPhase(boss) === 3)) {
+      this.spawnMonsterMinions(boss, { kind: 'demon', count: 2, hpRatio: .22, damageRatio: .3, fx: 'summon' }, now);
     }
   }
 
@@ -5050,6 +5158,180 @@ export class World {
     this.stats.threatSyncMaxMs = Math.max(this.stats.threatSyncMs, this.stats.threatSyncMaxMs);
   }
 
+  /** 怪物技能命中后的状态与持续伤害。 */
+  private applyMonsterSkillEffects(m: Monster, p: Player, skill: MonsterSkillDef, now: number): void {
+    let changed = false;
+    if (skill.slowMs) {
+      const until = now + skill.slowMs;
+      if (until > (p.frostUntil ?? 0)) { p.frostUntil = until; changed = true; }
+    }
+    if (skill.rootMs) {
+      p.rootUntil = Math.max(p.rootUntil ?? 0, now + skill.rootMs);
+      this.stopPlayer(p, 'input');
+      changed = true;
+    }
+    if (skill.stunMs) {
+      p.stunnedUntil = Math.max(p.stunnedUntil ?? 0, now + skill.stunMs);
+      this.stopPlayer(p, 'input');
+      changed = true;
+    }
+    if (skill.armorBreakMs) {
+      p.brokenArmorUntil = Math.max(p.brokenArmorUntil ?? 0, now + skill.armorBreakMs);
+      changed = true;
+    }
+    if (skill.debuff?.kind === 'curse') {
+      p.curseUntil = Math.max(p.curseUntil ?? 0, now + skill.debuff.durationMs); changed = true;
+    } else if (skill.debuff?.kind === 'vulnerable') {
+      p.vulnerableUntil = Math.max(p.vulnerableUntil ?? 0, now + skill.debuff.durationMs); changed = true;
+    }
+    if (skill.dot) this.applyMonsterDot(m, p, skill.dot, now);
+    if (changed) this.broadcastEffects(p, now);
+  }
+
+  private applyMonsterDot(m: Monster, p: Player, dot: import('@mmo/shared').MonsterDotSpec, now: number): void {
+    const damage = Math.max(1, Math.round(m.attackDamage * dot.tickScale));
+    if (dot.kind === 'bleed') {
+      const existing = p.bleed;
+      const active = existing && existing.until > now;
+      p.bleed = { from: m.id, until: Math.max(active ? existing!.until : 0, now + dot.durationMs),
+        nextAt: active ? existing!.nextAt : now + 1000, damage: Math.max(active ? existing!.damage : 0, damage) };
+    } else if (dot.kind === 'burn') {
+      const existing = p.burn;
+      const active = existing && existing.until > now;
+      p.burn = { fromId: m.id, until: Math.max(active ? existing!.until : 0, now + dot.durationMs),
+        nextAt: active ? existing!.nextAt : now + 1000, damage: Math.max(active ? existing!.damage : 0, damage) };
+    } else {
+      const existing = p.spore;
+      const active = existing && existing.until > now;
+      const maxStacks = dot.maxStacks ?? 1;
+      const stacks = Math.min(maxStacks, (active ? existing!.stacks : 0) + 1);
+      p.spore = { fromId: m.id, until: Math.max(active ? existing!.until : 0, now + dot.durationMs),
+        nextAt: active ? existing!.nextAt : now + 1000, damage: Math.max(active ? existing!.damage : 0, damage),
+        stacks, maxStacks };
+    }
+    this.broadcastEffects(p, now);
+  }
+
+  private tickPlayerMonsterStatuses(p: Player, now: number): void {
+    if (p.dead) return;
+    const clearIf = (until: number | undefined, clear: () => void): boolean => {
+      if (until !== undefined && until > 0 && until <= now) { clear(); return true; }
+      return false;
+    };
+    let changed = false;
+    if (clearIf(p.burn?.until, () => { p.burn = undefined; })) changed = true;
+    if (clearIf(p.spore?.until, () => { p.spore = undefined; })) changed = true;
+    if (clearIf(p.rootUntil, () => { p.rootUntil = undefined; })) changed = true;
+    if (clearIf(p.vulnerableUntil, () => { p.vulnerableUntil = undefined; })) changed = true;
+    if (clearIf(p.curseUntil, () => { p.curseUntil = undefined; })) changed = true;
+    if (p.burn && now >= p.burn.nextAt) {
+      const source = this.monstersById.get(p.burn.fromId);
+      p.burn.nextAt += 1000;
+      if (source) this.dealDamage(source, p, p.burn.damage, now, undefined, { monsterDot: 'burn' }, 'ground');
+    }
+    if (p.spore && now >= p.spore.nextAt && !p.dead) {
+      const source = this.monstersById.get(p.spore.fromId);
+      p.spore.nextAt += 1000;
+      if (source) this.dealDamage(source, p, Math.max(1, p.spore.damage * p.spore.stacks), now, undefined, { monsterDot: 'spore' }, 'ground');
+    }
+    if (changed) this.broadcastEffects(p, now);
+  }
+
+  private createMonsterZone(m: Monster, spec: MonsterZoneSpec, x: number, z: number, now: number): void {
+    if (this.monsterZones.size >= 128) this.monsterZones.delete(this.monsterZones.keys().next().value!);
+    const id = this.nextZoneId++;
+    const damage = Math.max(1, Math.round(m.attackDamage * spec.damageScale));
+    this.monsterZones.set(id, {
+      id, ownerId: m.id, fx: spec.fx, x, z, radius: spec.radius, until: now + spec.durationMs,
+      nextTick: now + Math.max(200, spec.tickMs), tickMs: Math.max(200, spec.tickMs), damage,
+      slowMs: spec.slowMs ?? 0, dot: spec.dot,
+    });
+    const info: MonsterZoneInfo = { id, fx: spec.fx, x, z, radius: spec.radius, until: now + spec.durationMs };
+    this.messages.broadcastNear(m.id, { t: 'monsterZone', zone: info });
+  }
+
+  private tickMonsterZones(now: number): void {
+    if (!this.monsterZones.size) return;
+    for (const [id, zone] of [...this.monsterZones]) {
+      if (now >= zone.until) {
+        this.monsterZones.delete(id);
+        this.messages.broadcastNear(zone.ownerId, { t: 'monsterZone', zone: null });
+        continue;
+      }
+      if (now < zone.nextTick) continue;
+      zone.nextTick += zone.tickMs;
+      const owner = this.monstersById.get(zone.ownerId);
+      if (!owner) continue;
+      for (const p of this.players.values()) {
+        if (p.dead || p.disconnectedUntil !== null || this.inSafeZone(p.x, p.z)) continue;
+        if (Math.hypot(p.x - zone.x, p.z - zone.z) > zone.radius) continue;
+        if (!this.monsterPathfinder.lineOfSight(zone.x, zone.z, p.x, p.z)) continue;
+        const dealt = this.dealDamage(owner, p, zone.damage, now, undefined, { monsterSkill: 'zone' }, 'ground');
+        if (dealt === false || p.dead) continue;
+        let changed = false;
+        if (zone.slowMs > 0) {
+          p.frostUntil = Math.max(p.frostUntil ?? 0, now + zone.slowMs); changed = true;
+        }
+        if (zone.dot) this.applyMonsterDot(owner, p, zone.dot, now);
+        if (changed) this.broadcastEffects(p, now);
+      }
+    }
+  }
+
+  private spawnMonsterMinions(m: Monster, spec: MonsterSummonSpec, now: number): void {
+    void now;
+    const owned = this.monsters.filter(other => other.ownerId === m.id && !other.dead).length;
+    const room = Math.max(0, 4 - owned);
+    const total = Math.min(spec.count, room);
+    for (let i = 0; i < total; i++) {
+      const angle = (i / Math.max(1, total)) * Math.PI * 2 + (m.id % 7) * .37;
+      const radius = spec.radius ?? 1.6;
+      const x = m.x + Math.cos(angle) * radius, z = m.z + Math.sin(angle) * radius;
+      if (!isWalkable(this.map, x, z) || this.inSafeZone(x, z)) continue;
+      if (!this.pathfinder.lineOfSight(m.x, m.z, x, z)) continue;
+      if (this.monsters.some(other => !other.dead && Math.hypot(other.x - x, other.z - z) < 1)) continue;
+      const id = this.spawnMonster(x, z, spec.kind, m.level, null, false, false,
+        { clone: true, cloneOf: m.name, ownerId: m.id, cloneHpRatio: spec.hpRatio, cloneDamageRatio: spec.damageRatio });
+      this.memeClones.add(id);
+      this.messages.broadcastNear(m.id, { t: 'monsterCast', id: m.id, cast: null });
+    }
+  }
+
+  private buffNearbyMonsters(m: Monster, buff: import('@mmo/shared').MonsterBuffSpec, now: number): void {
+    const radius = buff.auraRadius ?? 0;
+    if (radius <= 0) return;
+    for (const other of this.monsters) {
+      if (other === m || other.dead || other.kind !== 'monster') continue;
+      if (buff.auraKinds && !buff.auraKinds.includes(other.monsterKind as RegularMonsterKind)) continue;
+      if (Math.hypot(other.x - m.x, other.z - m.z) > radius) continue;
+      this.ai.applyBuff(other, buff, now);
+    }
+  }
+
+  private reflectAffixThorns(m: Monster, attacker: Player, raw: number, now: number): void {
+    const damage = thornsDamage(raw, .15, attacker.maxHp, false, false);
+    if (damage <= 0 || attacker.dead || this.inSafeZone(attacker.x, attacker.z)) return;
+    attacker.hp = Math.max(0, attacker.hp - damage);
+    attacker.lastAttacker = m.id;
+    attacker.attackedAt = attacker.lastCombatAt = now;
+    this.stats.hits++;
+    this.messages.broadcastNear(attacker.id, { t: 'hit', from: m.id, to: attacker.id, damage, skillFx: { thorns: true } });
+    if (attacker.hp === 0) this.kill(attacker, m, now);
+  }
+
+  private dismissMinions(ownerId: number, now: number): void {
+    for (const child of this.monsters) {
+      if (child.ownerId !== ownerId || child.dead) continue;
+      child.hp = 0;
+      child.dead = true;
+      child.hideAt = Math.min(child.hideAt || now + 1000, now + 1000);
+      child.action = undefined;
+      child.castInfo = undefined;
+      child.path = null;
+      child.moving = false;
+    }
+  }
+
   /** 未命中返回 false，命中返回本次实际扣血量（含 0），在切磋恢复血量前结算。 */
   private dealDamage(attacker: Character, target: Character, amount: number, now: number,
     shot?: Extract<ServerMsg, { t: 'hit' }>['shot'],
@@ -5085,6 +5367,29 @@ export class World {
       return false;
     }
     if (target.kind === 'monster' && (target.brokenArmorUntil ?? 0) > now) amount = Math.round(amount * ARMOR_BREAK_MONSTER_MULTIPLIER);
+    // 怪物抗性与易伤、正面/背后、破绽和技能减伤。
+    if (target.kind === 'monster') {
+      if (attacker.kind === 'player' && target.monsterKind !== 'ancientDragon') {
+        let tag: DamageTag = 'melee';
+        if (skillFx.bleed || skillFx.monsterDot) tag = 'dot';
+        else if (skillFx.spell === 'fireBolt') tag = 'fire';
+        else if (skillFx.spell === 'frostBolt' || skillFx.spell === 'frostStorm') tag = 'frost';
+        else if (skillFx.spell === 'arcaneBurst' || skillFx.spell === 'starfall' || skillFx.technique === 'holyShock') tag = 'arcane';
+        else if (damageKind === 'ranged') tag = 'ranged';
+        const extra = target.affixes?.map(id => MONSTER_AFFIXES[id]);
+        const resist = monsterResistances(target.monsterKind as RegularMonsterKind, target.level, extra)[tag] ?? 0;
+        if (resist) amount = Math.max(1, Math.round(amount * (1 + resist)));
+        const def = MONSTERS[target.monsterKind as RegularMonsterKind];
+        if (def.frontArmor && attacker.id === target.targetId) amount = Math.max(1, Math.round(amount * (1 - def.frontArmor)));
+        if (def.backWeakness && target.targetId && attacker.id !== target.targetId) amount = Math.max(1, Math.round(amount * (1 + def.backWeakness)));
+      }
+      const takenMult = monsterDamageTakenMultiplier(target, now);
+      if (takenMult !== 1) amount = Math.max(1, Math.round(amount * takenMult));
+    }
+    if (target.kind === 'player') {
+      if ((target.curseUntil ?? 0) > now) amount = Math.max(1, Math.round(amount * 1.1));
+      if ((target.vulnerableUntil ?? 0) > now) amount = Math.max(1, Math.round(amount * 1.2));
+    }
     // 绝绝子：濒死硬气的 1.5 秒内完全不吃伤害。
     if (target.kind === 'monster' && (target.laststandUntil ?? 0) > now) return 0;
     if (target.kind === 'player') {
@@ -5146,6 +5451,16 @@ export class World {
       target.profession.survival = now + 2000;
       amount = target.hp - 1;
     }
+    // 怪物技能护盾先吸收伤害，破盾时通知附近玩家。
+    if (target.kind === 'monster' && (target.shield ?? 0) > 0 && amount > 0) {
+      const absorbed = Math.min(target.shield!, amount);
+      target.shield! -= absorbed;
+      amount -= absorbed;
+      if (target.shield === 0) {
+        target.shieldUntil = undefined;
+        this.messages.broadcastNear(target.id, { t: 'monsterState', id: target.id, phase: target.phase, staggerUntil: target.staggerUntil });
+      }
+    }
     // 两种护盾都先吸收，余下仍致命时才触发不屈誓约或月幕回生。
     if (target.kind === 'player' && this.setActive(target, 'moonveil', 5) && !duel &&
       this.duels.opponentId(target.id) === 0 && attacker.kind === 'monster' && amount >= target.hp &&
@@ -5189,6 +5504,18 @@ export class World {
         this.memeStrike(target, `「${target.name}」装傻：尊嘟假嘟，这一下没完全打到。`);
       }
     }
+    // 打断：可打断技能在预警期内受到足量伤害或硬控会中止并进入破绽。
+    if (target.kind === 'monster' && attacker.kind === 'player' && amount > 0 && target.hp > 0) {
+      this.ai.interruptCast(target, now, (target.stunnedUntil ?? 0) > now, amount, skillFx.crit ? { crit: true } : undefined);
+      if (target === this.boss && target.bossCast?.skill === 'roar' && amount >= target.maxHp * .01) {
+        target.bossCast = null;
+        target.nextBossSkillAt = now + ANCIENT_DRAGON.skillIntervalMs;
+        target.staggerUntil = Math.max(target.staggerUntil ?? 0, now + 1500);
+        target.staggerDamageMult = 1.2;
+        this.messages.broadcastNear(target.id, { t: 'bossCast', id: target.id, cast: null });
+        this.messages.broadcastNear(target.id, { t: 'monsterState', id: target.id, phase: target.phase, staggerUntil: target.staggerUntil });
+      }
+    }
     amount = Math.min(duel ? Math.max(0, target.hp - 1) : target.hp, amount);
     target.hp = Math.max(0, target.hp - amount);
     if (target.kind === 'monster') {
@@ -5229,6 +5556,8 @@ export class World {
       // 杠精：近战反伤，走独立的 hit，不再递归触发反甲。
       if (target.meme === 'thorns' && amount > 0 && damageKind === 'melee' && target.hp > 0)
         this.reflectMemeThorns(target, attacker, raw, now);
+      if (target.affixes?.includes('thorns') && amount > 0 && damageKind === 'melee' && target.hp > 0)
+        this.reflectAffixThorns(target, attacker, raw, now);
     } else if (attacker.kind === 'monster' && target.kind === 'player') {
       // 命中就记时刻，治疗仇恨靠它判断「正被这只怪攻击」。
       attacker.lastAttacked.set(target.id, now);
@@ -5392,7 +5721,8 @@ export class World {
     e.path = null;
     e.moving = false;
     e.frostUntil = e.stunnedUntil = undefined;
-    e.bleed = undefined;
+    e.bleed = undefined; e.burn = undefined; e.spore = undefined;
+    e.rootUntil = undefined; e.vulnerableUntil = undefined; e.curseUntil = undefined;
     if (e.kind === 'player') {
       this.cancelReturnCast(e);
       this.cancelCast(e.id, now);
@@ -5449,8 +5779,22 @@ export class World {
         this.settleDragon(e, now);
       } else {
         this.memeDeath(e, now);
-        this.rewardRegularMonster(e, now);
-        this.dropLoot(e, now);
+        this.ai.triggerDeathSkills(e, now);
+        if (e.clone) {
+          // 召唤物与分身没有经验与掉落；母菇的召唤物死亡时为主人回血。
+          if (e.ownerId !== undefined) {
+            const owner = this.monstersById.get(e.ownerId);
+            if (owner && !owner.dead && owner.monsterKind !== 'ancientDragon' &&
+              unlockedMonsterSkills(owner.monsterKind as RegularMonsterKind, owner.level).some(skill => skill.passive === 'motherMushroom')) {
+              const heal = Math.min(owner.maxHp - owner.hp, Math.round(owner.maxHp * .08));
+              if (heal > 0) { owner.hp += heal; this.messages.broadcastNear(owner.id, { t: 'heal', id: owner.id, amount: heal }); }
+            }
+          }
+        } else {
+          this.dismissMinions(e.id, now);
+          this.rewardRegularMonster(e, now);
+          this.dropLoot(e, now);
+        }
         e.rewards?.clear();
         e.contributions.clear();
       }

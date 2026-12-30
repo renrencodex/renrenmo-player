@@ -220,7 +220,8 @@ export const ARMOR_BREAK_MONSTER_MULTIPLIER = 1.15;
 export const REPEL_RANGE = 2.8;
 export const REPEL_DISTANCE = 3;
 export const REPEL_DAMAGE_MULTIPLIER = 0.8;
-export type SkillEffectId = SkillId | 'pursuit' | 'stunned' | 'armorBroken' | 'frostSlow' | 'counterReady' | 'bleed' | 'blessing' | 'haste';
+export type SkillEffectId = SkillId | 'pursuit' | 'stunned' | 'armorBroken' | 'frostSlow' | 'counterReady' | 'bleed' | 'blessing' | 'haste'
+  | 'burn' | 'spore' | 'root' | 'vulnerable' | 'curse' | 'stagger';
 export type SynergyId =
   | 'chargeShout' | 'shoutShieldBash' | 'rendBleed' | 'rendWhirlwind'
   | 'blessing' | 'holyShockStun' | 'frostFire' | 'rangerControlled' | 'hasteControlled';
