@@ -21,8 +21,12 @@ export function nearMerchant(mapSize: number, x: number, z: number, range: numbe
   return Math.hypot(x - m.x, z - m.z) <= range;
 }
 
-/** 商人卖的东西，按 ITEMS 里的顺序。 */
-export const SHOP_GOODS: readonly ItemId[] = ITEM_IDS.filter((id) => ITEMS[id].buyPrice !== undefined);
+/** 商人卖的东西：回城卷排在最前方便一眼看到，其余按 ITEMS 里的顺序。 */
+const SELLABLE_GOODS = ITEM_IDS.filter((id) => ITEMS[id].buyPrice !== undefined);
+export const SHOP_GOODS: readonly ItemId[] = [
+  ...SELLABLE_GOODS.filter((id) => ITEMS[id].useEffect === 'returnScroll'),
+  ...SELLABLE_GOODS.filter((id) => ITEMS[id].useEffect !== 'returnScroll'),
+];
 
 /** 一笔买卖做不成的原因。 */
 export type TradeProblem =

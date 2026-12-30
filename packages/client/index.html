@@ -56,6 +56,7 @@
         <button type="button" id="menu-account-tab" role="tab" aria-controls="menu-account" aria-selected="true"><svg class="ui-icon" viewBox="0 0 64 64" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#crest"></use></svg>账号</button>
         <button type="button" id="menu-system-tab" role="tab" aria-controls="menu-system" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#settings"></use></svg>系统设置</button>
         <button type="button" id="menu-guide-tab" role="tab" aria-controls="menu-guide" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#guide"></use></svg>操作指南</button>
+        <button type="button" id="menu-bestiary-tab" role="tab" aria-controls="menu-bestiary" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#target"></use></svg>怪物图鉴</button>
         <button type="button" id="menu-about-tab" role="tab" aria-controls="menu-about" aria-selected="false" tabindex="-1"><svg class="ui-icon" viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#info"></use></svg>关于</button>
       </div>
       <div class="menu-pages">
@@ -171,6 +172,10 @@
               <p>右下按键普攻、闪避与技能，底栏或「更多」里打开背包、菜单、邮箱、悬赏、市场和联盟。</p>
             </article>
           </div>
+        </section>
+        <section id="menu-bestiary" role="tabpanel" aria-labelledby="menu-bestiary-tab" hidden>
+          <p class="menu-account-note">怪物随生态出现在 1–30 级，等级越高解锁越多技能。目标框会显示当前怪物的优缺点、抗性与可打断技能。</p>
+          <div id="menu-bestiary-content" class="bestiary-grid"></div>
         </section>
         <section id="menu-about" role="tabpanel" aria-labelledby="menu-about-tab" hidden>
           <div class="menu-about-card">

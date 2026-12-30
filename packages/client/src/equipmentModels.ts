@@ -99,6 +99,8 @@ export function itemModelRef(id: ItemId): ItemModelRef {
   if (id === 'teleport_sigil') return { file: 'item_rift_crystal.glb' };
   if (id === 'military_steel') return { file: 'item_refined_iron.glb' };
   if (id === 'bandage') return { file: 'item_scroll.glb' };
+  // 回城卷没有单独的落地模型，复用寻宝卷轴同款的卷轴模型并加紫色古朴光晕。
+  if (id === 'return_scroll_capital') return { file: 'item_treasure_scroll.glb' };
   return { file: `item_${id}.glb` };
 }
 

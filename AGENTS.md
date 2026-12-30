@@ -153,6 +153,14 @@ pnpm capacity --count 1000 --suite   # 独立测试服常规验收 Tick P95/P99 
 - 服务端 `castTechnique` 在通用游侠目标分支前处理这两个技能：需要瞄准方向内至少有一个可攻击目标，否则返回 `target` 且不扣专注、冷却和弹药；把归一化方向存入 `Sequence.direction`，`tickTechnique` 用 `techniqueShapeTargets` 从 `nearbyTargets` 候选中按扇形半角或直线半宽筛选，逐个 `mageTarget` 和视线检查，扇形按距离、直线按沿方向距离排序后取最多 6 个；伤害继续走 `techniqueDamage` 和 `dealDamage`，不能用客户端上报命中。
 - 客户端表现：`BOW_SHOTS` 增加 `volleyShot`/`piercingShot` 的松弦时长；`MageEffects` 复用现有 `SkillParticles` 批次绘制扇形多箭和直线光束/地面指示，不能每次释放新建几何体、材质或灯光；持弓走 `performTechnique`、范围特效和 `bowString`，持枪仍走 `rangerShot` 再叠加范围特效；`onHit` 不为这两个技能额外补弓箭。改动后跑 `packages/server/test/rangerAoe.test.ts`、`packages/client/test/mageTarget.test.ts`、`pnpm typecheck`、`pnpm build`、`pnpm fonts:check` 和相关文档同步。
 
+**怪物等级、技能与抗性（v1.63.0，协议 55）**
+
+- 七种普通野怪的等级技能、抗性与优缺点集中在 `shared/src/monsterSkills.ts` 与 `shared/src/monsters.ts`：每个物种在 1/5/10/15/20/25/30 级解锁技能或被动，按伤害标签（近战/远程/火焰/寒霜/奥术/持续伤害）计算抗性，牛类另有正面减伤与背后易伤。
+- `server/src/monsterAi.ts` 的状态机处理蓄力预警、连击、范围/直线/扇形、扑咬、瞬移、召唤、地面区域与可打断技能；打断后进入破绽并提高受到的伤害。`world.ts` 负责抗性/护盾/状态结算、持续伤害、召唤物清理与 `monsterCast`、`monsterZone`、`monsterState` 广播。召唤物和分身没有经验与掉落。
+- 精英怪物 10 级起带 1 条词缀、25 级起带 2 条；标准图生态按 1–9 级练级道、10–20 级田野与 21–30 级四角混生，常驻总数保持 446，稀有精英和梗怪按原有刷新位与等级名册生效。26 只梗怪保留原有机制名册，`MEME_MONSTER_TUNING` 继续生效；旧 `MONSTER_ATTACKS` 仅供兼容导出，不再驱动普通怪。
+- 远古巨龙按 70%/40% 生命分三阶段，24/27/30 级解锁熔岩、尾扫与可打断龙吼；普通攻击起手后再穿插特殊技能，避免开局被长前摇卡住。
+- 客户端 `effects.ts` 根据通用 `MonsterCastInfo` 绘制圆形/扇形/直线预警和持续区域；目标框与游戏菜单「怪物图鉴」页展示优缺点、抗性、词缀与等级技能。协议 55 不改变快照 13 字节结构，无需数据库迁移。
+
 **怪物和玩家是同一种实体**
 
 - 怪物和玩家共用 id 空间、AOI、`enter`、`leave` 和快照。实体进出视野统一走 `VisibilityManager` 的 `addToView`、`removeFromView`，玩家复活、怪物尸体消失和重生都是用它们实现的“离开再进入”，没有专门的消息。

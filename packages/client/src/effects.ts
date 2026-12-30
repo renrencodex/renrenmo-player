@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WorldLabel } from './worldLabels';
 import { ANCIENT_DRAGON } from '@mmo/shared';
-import type { BossCast } from '@mmo/shared';
+import type { BossCast, BossSkill, MonsterCastInfo, MonsterZoneInfo } from '@mmo/shared';
 
 const FLOAT_SECONDS = 0.8;
 const FLOAT_RISE = 1.1;
@@ -84,62 +84,150 @@ export class FloatingTexts {
 interface Telegraph {
   mesh: THREE.Mesh;
   outline: THREE.LineLoop;
-  pulse?: THREE.Mesh;
-  pulseMat?: THREE.MeshBasicMaterial;
   resolvesAt: number;
   warningMs: number;
 }
 
-/** 世界首领技能的地面预警。它只解释服务端下发的范围，不参与伤害判定。 */
+const BOSS_WARNING: Record<BossSkill, number> = {
+  breath: ANCIENT_DRAGON.breath.warningMs, slam: ANCIENT_DRAGON.slam.warningMs,
+  lava: ANCIENT_DRAGON.lava.warningMs, tail: ANCIENT_DRAGON.tail.warningMs, roar: ANCIENT_DRAGON.roar.warningMs,
+};
+const BOSS_RADIUS: Partial<Record<BossSkill, number>> = {
+  slam: ANCIENT_DRAGON.slam.radius, lava: ANCIENT_DRAGON.lava.radius,
+  tail: ANCIENT_DRAGON.tail.radius, roar: ANCIENT_DRAGON.roar.radius,
+};
+
+interface CastShape {
+  shape: 'circle' | 'cone' | 'line';
+  x: number; z: number; yaw: number;
+  radius: number; range: number; halfAngle: number; width: number;
+  resolvesAt: number; warningMs: number; fx: string;
+}
+
+function castShape(cast: BossCast | MonsterCastInfo): CastShape {
+  if ('shape' in cast) {
+    return { shape: cast.shape, x: cast.x, z: cast.z, yaw: cast.yaw, radius: cast.radius, range: cast.range,
+      halfAngle: cast.halfAngle, width: cast.width, resolvesAt: cast.resolvesAt, warningMs: cast.windupMs, fx: cast.fx };
+  }
+  const circle = cast.skill !== 'breath';
+  return { shape: circle ? 'circle' : 'cone', x: cast.x, z: cast.z, yaw: cast.yaw,
+    radius: BOSS_RADIUS[cast.skill] ?? ANCIENT_DRAGON.slam.radius,
+    range: ANCIENT_DRAGON.breath.range, halfAngle: ANCIENT_DRAGON.breath.halfAngle, width: 1,
+    resolvesAt: cast.resolvesAt, warningMs: BOSS_WARNING[cast.skill] ?? 1200, fx: cast.skill };
+}
+
+function fxColor(fx: string): number {
+  if (fx === 'frost' || fx === 'phase') return 0x5fc8ff;
+  if (fx === 'spore' || fx === 'acid' || fx === 'root') return 0x8fd45a;
+  if (fx === 'curse' || fx === 'portal' || fx === 'leech') return 0xb37bff;
+  if (fx === 'howl' || fx === 'shell' || fx === 'bone' || fx === 'roar') return 0xe7c26a;
+  return 0xe33b24;
+}
+
+function shapeGeometry(shape: CastShape, outline: boolean): THREE.BufferGeometry {
+  if (shape.shape === 'circle') {
+    const radius = Math.max(.3, shape.radius);
+    if (!outline) { const geometry = new THREE.RingGeometry(0, radius, 48); geometry.rotateX(-Math.PI / 2); return geometry; }
+    const pts: number[] = [];
+    for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; pts.push(Math.sin(a) * radius, 0, Math.cos(a) * radius); }
+    const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return geometry;
+  }
+  if (shape.shape === 'cone') {
+    const range = Math.max(.5, shape.range), halfAngle = shape.halfAngle, segments = 24;
+    if (outline) {
+      const pts: number[] = [0, 0, 0];
+      for (let i = 0; i <= segments; i++) { const a = -halfAngle + i / segments * halfAngle * 2; pts.push(Math.sin(a) * range, 0, Math.cos(a) * range); }
+      const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return geometry;
+    }
+    const vertices: number[] = [0, 0, 0];
+    for (let i = 0; i <= segments; i++) { const a = -halfAngle + i / segments * halfAngle * 2; vertices.push(Math.sin(a) * range, 0, Math.cos(a) * range); }
+    const indices: number[] = [];
+    for (let i = 1; i <= segments; i++) indices.push(0, i, i + 1);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    geometry.setIndex(indices); geometry.computeVertexNormals(); return geometry;
+  }
+  const range = Math.max(.5, shape.range), half = Math.max(.1, shape.width / 2);
+  if (outline) {
+    const pts = [-half, 0, 0, half, 0, 0, half, 0, range, -half, 0, range];
+    const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); return geometry;
+  }
+  const vertices = [-half, 0, 0, half, 0, 0, half, 0, range, -half, 0, range];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex([0, 2, 1, 0, 3, 2]); geometry.computeVertexNormals(); return geometry;
+}
+
+/** 通用怪物与首领技能预警及持续地面区域。只解释服务端下发的范围，不参与伤害判定。 */
 export class BossTelegraphs {
   private readonly active = new Map<number, Telegraph>();
+  private readonly zones = new Map<number, { mesh: THREE.Mesh; outline: THREE.LineLoop; until: number }>();
 
   constructor(private readonly scene: THREE.Scene) {}
 
-  set(id: number, cast: BossCast | null): void {
+  set(id: number, cast: BossCast | MonsterCastInfo | null): void {
     this.remove(id);
     if (!cast) return;
-    const geometry = cast.skill === 'slam' ? slamGeometry() : breathGeometry();
+    const shape = castShape(cast);
+    const geometry = shapeGeometry(shape, false);
     const material = new THREE.MeshBasicMaterial({
-      color: cast.skill === 'slam' ? 0xe32618 : 0xd92418,
-      transparent: true,
-      opacity: .2,
-      depthWrite: false,
-      side: THREE.DoubleSide,
+      color: fxColor(shape.fx), transparent: true, opacity: .2, depthWrite: false, side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(cast.x, .065, cast.z);
-    mesh.rotation.y = cast.yaw;
-    // 危险预警统一用高对比赤红填充 + 亮橙描边，不再和圣骑士/战士的金色技能混淆。
-    const outline = new THREE.LineLoop(outlineGeometry(cast.skill), new THREE.LineBasicMaterial({
-      color: 0xff9c66, transparent: true, opacity: .9, depthWrite: false,
+    mesh.position.set(shape.x, .065, shape.z);
+    mesh.rotation.y = shape.yaw;
+    const outline = new THREE.LineLoop(shapeGeometry(shape, true), new THREE.LineBasicMaterial({
+      color: 0xffb27a, transparent: true, opacity: .9, depthWrite: false,
     }));
-    outline.position.y = .014;
+    if (shape.shape === 'line') {
+      // LineLoop 首尾自动闭合，矩形只需四个角。
+      outline.position.y = .014;
+    } else outline.position.y = .014;
     mesh.add(outline);
-    let pulse: THREE.Mesh | undefined, pulseMat: THREE.MeshBasicMaterial | undefined;
-    if (cast.skill === 'breath') {
-      pulseMat = new THREE.MeshBasicMaterial({
-        color: 0xff4a2a, transparent: true, opacity: .18, depthWrite: false, side: THREE.DoubleSide,
-      });
-      pulse = new THREE.Mesh(breathGeometry(), pulseMat);
-      pulse.position.y = .02;
-      mesh.add(pulse);
-    }
     this.scene.add(mesh);
-    this.active.set(id, { mesh, outline, pulse, pulseMat, resolvesAt: cast.resolvesAt, warningMs: ANCIENT_DRAGON[cast.skill].warningMs });
+    this.active.set(id, { mesh, outline, resolvesAt: shape.resolvesAt, warningMs: Math.max(100, shape.warningMs) });
+  }
+
+  setZone(zone: MonsterZoneInfo | null): void {
+    if (!zone) return;
+    this.removeZone(zone.id);
+    const shape: CastShape = { shape: 'circle', x: zone.x, z: zone.z, yaw: 0, radius: zone.radius, range: 0,
+      halfAngle: 0, width: 0, resolvesAt: zone.until, warningMs: 1, fx: zone.fx };
+    const mesh = new THREE.Mesh(shapeGeometry(shape, false), new THREE.MeshBasicMaterial({
+      color: fxColor(zone.fx), transparent: true, opacity: .12, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    mesh.position.set(zone.x, .055, zone.z);
+    const outline = new THREE.LineLoop(shapeGeometry(shape, true), new THREE.LineBasicMaterial({
+      color: fxColor(zone.fx), transparent: true, opacity: .5, depthWrite: false,
+    }));
+    outline.position.y = .01;
+    mesh.add(outline);
+    this.scene.add(mesh);
+    this.zones.set(zone.id, { mesh, outline, until: zone.until });
+  }
+
+  removeZone(id: number): void {
+    const zone = this.zones.get(id);
+    if (!zone) return;
+    zone.mesh.removeFromParent();
+    zone.outline.geometry.dispose();
+    (zone.outline.material as THREE.LineBasicMaterial).dispose();
+    zone.mesh.geometry.dispose();
+    (zone.mesh.material as THREE.Material).dispose();
+    this.zones.delete(id);
   }
 
   update(serverNow: number): void {
-    for (const { mesh, outline, pulse, pulseMat, resolvesAt, warningMs } of this.active.values()) {
+    for (const { mesh, outline, resolvesAt, warningMs } of this.active.values()) {
       const left = Math.max(0, resolvesAt - serverNow);
       const progress = 1 - Math.min(1, left / warningMs);
-      (mesh.material as THREE.MeshBasicMaterial).opacity = .15 + .15 * progress + .04 * Math.sin(serverNow / 85);
+      (mesh.material as THREE.MeshBasicMaterial).opacity = .14 + .16 * progress + .04 * Math.sin(serverNow / 85);
       (outline.material as THREE.LineBasicMaterial).opacity = .58 + .34 * progress;
       mesh.visible = Math.floor(left / 110) % 2 === 0 || left > 420;
-      if (pulse && pulseMat) {
-        pulse.scale.setScalar(.12 + .88 * progress);
-        pulseMat.opacity = .08 + .22 * (1 - progress);
-      }
+    }
+    for (const [id, zone] of [...this.zones]) {
+      if (serverNow >= zone.until) { this.removeZone(id); continue; }
+      (zone.mesh.material as THREE.MeshBasicMaterial).opacity = .09 + .04 * Math.sin(serverNow / 240);
     }
   }
 
@@ -149,8 +237,6 @@ export class BossTelegraphs {
     telegraph.mesh.removeFromParent();
     telegraph.outline.geometry.dispose();
     (telegraph.outline.material as THREE.LineBasicMaterial).dispose();
-    telegraph.pulse?.geometry.dispose();
-    telegraph.pulseMat?.dispose();
     telegraph.mesh.geometry.dispose();
     (telegraph.mesh.material as THREE.Material).dispose();
     this.active.delete(id);
@@ -158,49 +244,6 @@ export class BossTelegraphs {
 
   dispose(): void {
     for (const id of [...this.active.keys()]) this.remove(id);
+    for (const id of [...this.zones.keys()]) this.removeZone(id);
   }
-}
-
-function outlineGeometry(skill: BossCast['skill']): THREE.BufferGeometry {
-  const points: number[] = [];
-  if (skill === 'slam') {
-    const radius = ANCIENT_DRAGON.slam.radius, segments = 64;
-    for (let i = 0; i < segments; i++) {
-      const angle = i / segments * Math.PI * 2;
-      points.push(Math.sin(angle) * radius, 0, Math.cos(angle) * radius);
-    }
-  } else {
-    const { range, halfAngle } = ANCIENT_DRAGON.breath, segments = 24;
-    points.push(0, 0, 0);
-    for (let i = 0; i <= segments; i++) {
-      const angle = -halfAngle + (i / segments) * halfAngle * 2;
-      points.push(Math.sin(angle) * range, 0, Math.cos(angle) * range);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  return geometry;
-}
-
-function slamGeometry(): THREE.RingGeometry {
-  const geometry = new THREE.RingGeometry(0, ANCIENT_DRAGON.slam.radius, 64);
-  geometry.rotateX(-Math.PI / 2);
-  return geometry;
-}
-
-function breathGeometry(): THREE.BufferGeometry {
-  const vertices: number[] = [0, 0, 0];
-  const segments = 24;
-  const { range, halfAngle } = ANCIENT_DRAGON.breath;
-  for (let i = 0; i <= segments; i++) {
-    const angle = -halfAngle + (i / segments) * halfAngle * 2;
-    vertices.push(Math.sin(angle) * range, 0, Math.cos(angle) * range);
-  }
-  const indices: number[] = [];
-  for (let i = 1; i <= segments; i++) indices.push(0, i, i + 1);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
 }

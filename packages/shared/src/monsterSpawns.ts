@@ -1,7 +1,7 @@
 import { MONSTER_AGGRO_RADIUS, SAFE_ZONE_RADIUS } from './constants';
 import { inStarterRegion, isWalkable, mulberry32, riverBank, Terrain, type GameMap, type HouseObstacle } from './map';
 import {
-  ELITE_MONSTER_COUNT, MEME_MONSTER_SLOTS, MONSTER_AMBIENT, MONSTER_APRON_BANDS, MONSTER_CORNER, MONSTER_FIELD_BANDS,
+  ELITE_MONSTER_COUNT, MEME_MONSTER_SLOTS, MONSTER_AMBIENT, MONSTER_CORNER,
   MONSTERS, MONSTER_HABITAT_RADIUS, MONSTER_SPAWN_OBJECT_MARGIN, MONSTER_SPAWN_SAFE_MARGIN, MONSTER_SPAWN_SPACING,
   RARE_ELITE_SPAWNS, REGULAR_MONSTER_KINDS, STARTER_DISTANCE_BAND, STARTER_HIGH_LEVEL_MARGIN, STARTER_MONSTERS,
   STARTER_SECTOR_OFFSET, WILD_MONSTER_COUNT,
@@ -60,8 +60,6 @@ function splitQuota(total: number, parts: number): number[] {
 
 /** 单个栖息地保留的候选点数：重生随机取点足够，也避免几十个分区各存几万个格子。 */
 const HABITAT_POINTS = 2400;
-/** 距离带两侧的兜底余量，带里挤不下时允许稍微外溢。 */
-const widen = ([min, max]: readonly [number, number], margin = 8): [number, number] => [min - margin, max + margin];
 
 /** 固定候选区域不随驻点移动，避免连续重生后逐渐漂出生态区。 */
 export interface MonsterHabitat {
@@ -461,31 +459,50 @@ export class MonsterHabitatPlanner {
       return r >= min && r <= max;
     };
 
-    for (const [index, gate] of MONSTER_GATES.entries()) {
+    // 四门练级道：1–9 级混生三种城郊物种，同一等级在不同城门会遇到不同物种。
+    const apronPool: readonly RegularMonsterKind[] = ['wolf', 'slime', 'mushroom'];
+    const apronTotal = APRON_QUOTAS.reduce((sum, c) => sum + c.total, 0);
+    const starterPerGate = splitQuota(APRON_QUOTAS.reduce((sum, c) => sum + c.starter, 0), MONSTER_GATES.length);
+    for (const [gateIndex, gate] of MONSTER_GATES.entries()) {
       const points = byGate.get(gate.id) ?? [];
-      for (const config of APRON_QUOTAS) {
-        const quota = splitQuota(config.total, MONSTER_GATES.length)[index]!;
-        let starters = splitQuota(config.starter, MONSTER_GATES.length)[index]!;
-        placeZone(`apron:${gate.id}:${config.kind}`, points.filter(p => band(p, widen(MONSTER_APRON_BANDS[config.kind]))),
-          config.levels.map(level => ({ kind: config.kind, level })), quota, spawn => {
-            if (starters <= 0) return;
-            starters--;
-            spawn.starterVillage = riverBank(this.map, spawn.x, spawn.z) === 'east' ? 'tidebound' : 'stonewatch';
-          }, point => band(point, MONSTER_APRON_BANDS[config.kind]));
-      }
+      const quota = splitQuota(apronTotal, MONSTER_GATES.length)[gateIndex]!;
+      const roster = Array.from({ length: quota }, (_, i) => {
+        const level = 1 + (i % 9);
+        const pool = apronPool.filter(kind => {
+          const levels = APRON_QUOTAS.find(config => config.kind === kind)?.levels;
+          return !!levels && level >= levels[0]! - 1 && level <= levels[2]! + 1;
+        });
+        const kind = (pool.length ? pool : apronPool)[(level + Math.floor(i / 9) * 2 + gateIndex) % (pool.length || apronPool.length)]!;
+        return { kind, level };
+      });
+      let starters = starterPerGate[gateIndex]!;
+      placeZone(`apron:${gate.id}:mix`, points.filter(p => band(p, [50, 100])), roster, quota, spawn => {
+        if (starters <= 0) return;
+        starters--;
+        spawn.starterVillage = riverBank(this.map, spawn.x, spawn.z) === 'east' ? 'tidebound' : 'stonewatch';
+      }, point => band(point, [50, 100]));
     }
 
-    for (const quadrant of MONSTER_QUADRANTS) {
+    // 四片田野：10–20 级按地形混生全部物种，常用物种随群落气质变化。
+    const fieldPools: Readonly<Record<MonsterQuadrantId, readonly RegularMonsterKind[]>> = {
+      nw: ['wolf', 'mushroom', 'bull', 'slime'],
+      ne: ['ghost', 'skullGhost', 'mushroom', 'demon'],
+      sw: ['slime', 'skullGhost', 'ghost', 'bull'],
+      se: ['demon', 'skullGhost', 'ghost', 'slime'],
+    };
+    const fieldTotal = FIELD_QUOTAS.reduce((sum, c) => sum + c.perQuadrant, 0);
+    for (const [quadrantIndex, quadrant] of MONSTER_QUADRANTS.entries()) {
       const points = byQuadrant.get(quadrant.id) ?? [];
-      for (const config of FIELD_QUOTAS) {
-        // 田野里属于稀有精英和梗怪刷新位的格子都在下面单独放置，按实际数量扣减配额。
-        const rare = RARE_ELITE_SPAWNS.filter(entry => entry.quadrant === quadrant.id && entry.kind === config.kind).length +
-          MEME_MONSTER_SLOTS[quadrant.id].filter(kind => kind === config.kind).length;
-        const [min, max] = MONSTER_FIELD_BANDS[config.kind];
-        placeZone(`field:${quadrant.id}:${config.kind}`, points.filter(p => band(p, widen([min, max]))),
-          config.levels.map(level => ({ kind: config.kind, level })), config.perQuadrant - rare,
-          undefined, point => band(point, [min, max]));
-      }
+      const pool = fieldPools[quadrant.id];
+      const rare = RARE_ELITE_SPAWNS.filter(entry => entry.quadrant === quadrant.id).length +
+        MEME_MONSTER_SLOTS[quadrant.id].length;
+      const quota = fieldTotal - rare;
+      const roster = Array.from({ length: quota }, (_, i) => ({
+        kind: pool[(10 + (i % 11) + Math.floor(i / 11) + quadrantIndex) % pool.length]!,
+        level: 10 + (i % 11),
+      }));
+      placeZone(`field:${quadrant.id}:mix`, points.filter(p => band(p, [100, 270])), roster, quota, undefined,
+        point => band(point, [104, 262]));
     }
 
     for (const rare of RARE_ELITE_SPAWNS) {
@@ -518,10 +535,11 @@ export class MonsterHabitatPlanner {
         x + MONSTER_CORNER.radius, z + MONSTER_CORNER.radius)
         .filter(p => Math.hypot(p.x - x, p.z - z) <= MONSTER_CORNER.radius));
     }
+    const cornerKinds = REGULAR_MONSTER_KINDS;
     for (let level = 21; level <= 30; level++) {
-      const kind: RegularMonsterKind = level <= 25 ? (level % 2 ? 'ghost' : 'skullGhost') : (level % 2 ? 'skullGhost' : 'demon');
       const ids = level <= 25 ? ['nw', 'ne'] : ['sw', 'se'];
       for (let copy = 0; copy < copies; copy++) {
+        const kind = cornerKinds[(level * 3 + copy * 2) % cornerKinds.length]!;
         const elite = eliteRandom() < 0.1;
         const id = ids[copy % 2]!;
         placeZone(`corner:${id}:${level <= 25 ? 25 : 30}`, corners.get(id) ?? [], [{ kind, level }], 1,

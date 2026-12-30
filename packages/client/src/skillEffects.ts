@@ -14,7 +14,8 @@ export interface SkillActor {
 }
 
 type VisualEffectId = 'chargedStrike' | 'guard' | 'battleFury' | 'armorBreak' | 'armorBroken' | 'repel'
-  | 'battleShout' | 'block' | 'charge' | 'counter';
+  | 'battleShout' | 'block' | 'charge' | 'counter'
+  | 'burn' | 'spore' | 'root' | 'vulnerable' | 'curse' | 'stagger';
 type BurstEffectId = VisualEffectId | 'rangerFinish' | 'rangerHit' | 'bleedHit'
   | 'mageFireHit' | 'mageFrostHit' | 'mageArcaneHit' | 'mageFinish' | 'knightHit' | 'knightFinish' | 'warriorHit';
 
@@ -50,6 +51,7 @@ interface Particle {
 const COLORS: Record<VisualEffectId, number> = {
   chargedStrike: 0xffcc52, guard: 0x58c6ff, battleFury: 0xff6928, armorBreak: 0xf9b15a, armorBroken: 0xd68a60, repel: 0xe9d7ab,
   battleShout: 0xff4b2e, block: 0x74cbff, charge: 0xff5a2a, counter: 0xff3044,
+  burn: 0xff7a36, spore: 0x9bd45a, root: 0x5ccf7a, vulnerable: 0xffc24a, curse: 0xb27cff, stagger: 0xff8a4a,
 };
 const RANGER_FINISH_COLOR = 0x7dffb2;
 const MAGE_FINISH_COLOR = 0xffd86b;
@@ -303,11 +305,13 @@ export class SkillEffects {
 
   private aura(actor: SkillActor, skill: VisualEffectId, until: number, now: number, full: boolean): void {
     const time = now / 1000;
-    const fade = Math.min(1, (until - now) / 250, Math.max(0, (now - until + (skill === 'armorBroken' ? ARMOR_BREAK_MS : SKILLS[skill].durationMs)) / 150));
+    const duration = skill === 'armorBroken' ? ARMOR_BREAK_MS
+      : (SKILLS as Record<string, { durationMs: number }>)[skill]?.durationMs ?? 500;
+    const fade = Math.min(1, (until - now) / 250, Math.max(0, (now - until + duration) / 150));
     const pulse = .75 + .25 * Math.sin(time * (skill === 'battleFury' || skill === 'battleShout' ? 7 : 4));
     const color = COLORS[skill];
     const shieldSkill = skill === 'guard' || skill === 'block';
-    const layer = (skill === 'armorBroken' ? SKILL_IDS.length : SKILL_IDS.indexOf(skill));
+    const layer = skill === 'armorBroken' ? SKILL_IDS.length : Math.max(0, SKILL_IDS.indexOf(skill as never));
     // 地面法阵标出水平位置，武器与身体上的光效跟随腾空的模型。
     this.point.copy(actor.root.position).setY(.055 + layer * .018);
     const size = (skill === 'battleShout' ? 2.3 : shieldSkill ? 1.95 : skill === 'battleFury' ? 1.55 : 1.2) * Math.max(.8, actor.height / 1.8);

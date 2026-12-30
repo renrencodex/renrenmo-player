@@ -73,6 +73,9 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
   } else {
     out.monsterKind = e.monsterKind;
     if (e.bossCast) out.cast = e.bossCast;
+    if (e.castInfo) out.monsterCast = { ...e.castInfo };
+    if (e.affixes?.length) out.monsterAffixes = [...e.affixes];
+    if (e.shield && (e.shieldUntil ?? 0) > 0) { out.monsterShield = e.shield; out.monsterShieldUntil = e.shieldUntil; }
     // 中途进入视野时也要知道它正在打谁，不必等下一次目标变化。
     if (e.targetId) out.combatTargetId = e.targetId;
   }

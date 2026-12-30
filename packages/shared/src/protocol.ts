@@ -29,7 +29,8 @@ import type { EnhanceProblem } from './enhance';
 import type { Affix } from './affixes';
 import { isSkillId, MAX_LEVEL } from './progression';
 import type { ActiveEffect, SkillId, SkillState, CombatMotion, SkillErrorReason, SkillBusyReason } from './progression';
-import type { BossCast, BossStatus, MonsterKind } from './monsters';
+import type { BossCast, BossStatus, MonsterCastInfo, MonsterKind, MonsterZoneInfo } from './monsters';
+import type { MonsterAffixId } from './monsterSkills';
 import { MAX_CONTRACT_OFFER_ID, STORY_CHAPTERS } from './quests';
 import type { QuestSnapshot } from './quests';
 import { MAX_WEEKLY_OFFER_ID } from './weekly';
@@ -122,6 +123,11 @@ export interface SkillHitFx {
   absorbed?: number;
   /** 套装追加伤害或特殊命中，用来选择飘字与音效。 */
   set?: SetFxKind;
+  /** 怪物技能命中、被打断或触发破绽，仅用于表现。 */
+  monsterSkill?: string;
+  interrupted?: true;
+  vulnerable?: true;
+  monsterDot?: 'burn' | 'spore' | 'bleed';
 }
 
 /** 玩家或怪物进入视野时下发的完整信息。 */
@@ -155,6 +161,11 @@ export interface CharacterInfo {
   effects?: ActiveEffect[];
   /** 中途进入视野时也能看到已经开始的首领预警。 */
   cast?: BossCast;
+  /** 中途进入视野时恢复普通怪技能预警和词缀。 */
+  monsterCast?: MonsterCastInfo;
+  monsterAffixes?: readonly MonsterAffixId[];
+  monsterShield?: number;
+  monsterShieldUntil?: number;
   /** 玩家建角时确认的阵营和造型。 */
   faction?: Faction;
   appearance?: Appearance;
@@ -422,6 +433,9 @@ export interface ThreatOwn {
 
 export type EquipErrorReason = 'busy' | 'dead' | 'unavailable';
 
+/** 使用物品被拒绝的原因。noTreasure 保留给寻宝卷轴，其余用于回城卷。 */
+export type UseErrorReason = 'noTreasure' | 'dead' | 'safeZone' | 'inCombat' | 'duel' | 'relic' | 'busy' | 'cooldown';
+
 export type ServerMsg =
   | { t: 'attributeState'; classId: CharacterClass; level: number; allocation: AttributeAllocation;
       total: AttributePoints; equipment?: AttributePoints; remaining: number; maxHp: number; maxMana: number;
@@ -513,6 +527,9 @@ export type ServerMsg =
   | { t: 'setState'; id: number; shield?: number; effects: { set: SetId; effect: SetFxKind; until: number }[] }
   | { t: 'bossStatus'; status: BossStatus; notice?: SystemNotice }
   | { t: 'bossCast'; id: number; cast: BossCast | null }
+  | { t: 'monsterCast'; id: number; cast: MonsterCastInfo | null }
+  | { t: 'monsterZone'; zone: MonsterZoneInfo | null }
+  | { t: 'monsterState'; id: number; shield?: number; shieldUntil?: number; phase?: number; staggerUntil?: number }
   | { t: 'enter'; entities: EntityInfo[] }
   | { t: 'leave'; ids: number[] }
   | { t: 'snap'; time: number; entities: SnapEntity[] }
@@ -537,8 +554,10 @@ export type ServerMsg =
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
   | { t: 'treasureHint'; x: number; z: number; until: number }
-  | { t: 'useError'; item: ItemId; reason: 'noTreasure' }
+  | { t: 'useError'; item: ItemId; reason: UseErrorReason }
   | { t: 'itemEffect'; item: ItemId; until: number }
+  /** 回城卷引导法阵：depart 在离场点开始引导（持续到 until），arrive 在到达点绽放，cancel 表示引导被打断。只驱动表现。 */
+  | { t: 'returnFx'; id: number; phase: 'depart' | 'arrive' | 'cancel'; x: number; z: number; until?: number; text?: string }
   /** 已穿戴的完整外观同步给视野内玩家，不随快照丢弃。 */
   | { t: 'equipment'; id: number; equipment: Equipment; equipmentEnhance?: EnhanceMap }
   /** 角色在己方新手村确认的新造型。和装备消息一样必须可靠投递。 */

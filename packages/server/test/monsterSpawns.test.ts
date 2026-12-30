@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultAppearance, ELITE_MONSTER_COUNT, emptyMap, generateMap, isWalkable, MONSTER_COUNT,
-  MONSTER_AGGRO_RADIUS, MONSTER_AMBIENT, MONSTER_APRON_BANDS, MONSTER_FIELD_BANDS, MONSTER_GATES,
+  MONSTER_AGGRO_RADIUS, MONSTER_AMBIENT, MONSTER_GATES,
   MONSTER_QUADRANTS, MONSTER_RARE_RESPAWN_MAX_MS, MONSTER_RARE_RESPAWN_MIN_MS, MONSTER_RARE_SPAWNS,
   MEME_MONSTER_SLOTS, MEME_MONSTER_SPAWNS, RARE_ELITE_SPAWNS,
   MONSTER_RESPAWN_MIN_MS, MONSTER_RESPAWN_MAX_MS, monsterGate, monsterMaxHp, monsterPopulation,
@@ -41,13 +41,12 @@ describe('归桥城城郊怪物规划', () => {
       expect(spawns.filter(s => s.kind === kind).length, `${kind} 数量`).toBeGreaterThan(10);
     }
 
-    // 新手怪只出现在城郊练级道的 1–6 级段。
+    // 新手怪分布在 1–9 级城郊练级道，三个城郊物种按等级混生。
     const starters = spawns.filter(s => s.starterVillage);
     expect(starters).toHaveLength(60);
-    expect(starters.every(s => s.level <= 6)).toBe(true);
-    expect(starters.filter(s => s.kind === 'wolf').every(s => s.level >= 1 && s.level <= 3)).toBe(true);
-    expect(starters.filter(s => s.kind === 'slime').every(s => s.level >= 4 && s.level <= 6)).toBe(true);
-    expect(starters.some(s => s.level === 6)).toBe(true);
+    expect(starters.every(s => s.level >= 1 && s.level <= 9)).toBe(true);
+    for (const kind of apronKinds) expect(starters.filter(s => s.kind === kind).length, `${kind} 新手数量`).toBeGreaterThan(0);
+    expect(starters.some(s => s.level === 9)).toBe(true);
 
     // 稀有精英：每片田野最外侧一只，固定 20 级；梗怪刷新位只定物种，每格一只，具体哪只在入场时随机抽。
     const rare = spawns.filter(s => s.rare);
@@ -87,32 +86,34 @@ describe('归桥城城郊怪物规划', () => {
     expect(high.every(s => s.level <= 30 && villages.every(v => Math.hypot(s.x - v.x, s.z - v.z) >= 130))).toBe(true);
     expect(high.filter(s => !s.elite).length).toBeGreaterThan(60);
 
-    // 等级随离城距离递增：练级道 → 田野四种 → 边角。
-    const byKind = (kind: string) => spawns.filter(s => s.kind === kind && !s.rare);
-    const order = [...apronKinds, 'bull', 'ghost', 'skullGhost', 'demon'] as const;
-    for (let i = 1; i < order.length; i++) {
-      expect(avg(byKind(order[i]!)), `${order[i]} 应比 ${order[i - 1]} 更远`).toBeGreaterThan(avg(byKind(order[i - 1]!)));
+    // 等级随离城距离递增：练级道 → 田野 → 边角；物种可在 1–30 级任意出现。
+    const byLevelBand = (lo: number, hi: number) => spawns.filter(s => !s.rare && s.level >= lo && s.level <= hi);
+    expect(avg(byLevelBand(1, 9))).toBeLessThan(avg(byLevelBand(10, 20)));
+    expect(avg(byLevelBand(10, 20))).toBeLessThan(avg(byLevelBand(21, 30)));
+    for (const kind of REGULAR_MONSTER_KINDS) {
+      const levels = new Set(spawns.filter(s => s.kind === kind && !s.rare).map(s => s.level));
+      expect(levels.size, `${kind} 出现等级数`).toBeGreaterThanOrEqual(3);
     }
-    expect(avg(high)).toBeGreaterThan(avg(byKind('demon')));
-    for (const [kind, [min, max]] of Object.entries(MONSTER_APRON_BANDS) as [typeof apronKinds[number], readonly [number, number]][]) {
-      expect(byKind(kind).every(s => distance(s) >= min && distance(s) <= max), `${kind} 距离带`).toBe(true);
-    }
-    for (const [kind, [min, max]] of Object.entries(MONSTER_FIELD_BANDS) as [string, readonly [number, number]][]) {
-      const own = spawns.filter(s => s.kind === kind && s.level >= 10 && s.level <= 20 && !s.rare);
-      expect(own.every(s => distance(s) >= min && distance(s) <= max), `${kind} 距离带`).toBe(true);
+    for (const config of [
+      { kind: 'wolf', levels: [1, 2, 3] }, { kind: 'slime', levels: [4, 5, 6] }, { kind: 'mushroom', levels: [7, 8, 9] },
+    ]) {
+      and: for (const level of config.levels) {
+        expect(spawns.some(s => s.level === level && apronKinds.includes(s.kind as typeof apronKinds[number])), `练级道 ${level} 级`).toBe(true);
+      }
     }
 
-    // 四道城门各有一条完整的 1–9 级练级道，等级越高的种类越靠外。
+    // 四道城门各有一条完整的 1–9 级练级道，三种城郊物种都能遇到。
     for (const gate of MONSTER_GATES) {
-      const own = spawns.filter(s => monsterGate(s.x, s.z, home) === gate.id && s.level <= 9);
-      for (const kind of apronKinds) expect(own.filter(s => s.kind === kind).length, `${gate.id} ${kind}`).toBeGreaterThanOrEqual(3);
-      expect(avg(own.filter(s => s.kind === 'mushroom'))).toBeGreaterThan(avg(own.filter(s => s.kind === 'wolf')));
+      const own = spawns.filter(s => monsterGate(s.x, s.z, home) === gate.id && s.level <= 9 && !s.rare);
+      for (const kind of apronKinds) expect(own.filter(s => s.kind === kind).length, `${gate.id} ${kind}`).toBeGreaterThanOrEqual(1);
+      for (const level of [1, 5, 9]) expect(own.some(s => s.level === level), `${gate.id} ${level} 级`).toBe(true);
     }
 
-    // 四片田野都能从 10 级一路打到 20 级。
+    // 四片田野都能从 10 级一路打到 20 级，并混生多种物种。
     for (const quadrant of MONSTER_QUADRANTS) {
       const own = spawns.filter(s => monsterQuadrant(s.x, s.z, home) === quadrant.id && s.level >= 10 && s.level <= 20);
       for (const level of [10, 13, 16, 19, 20]) expect(own.some(s => s.level === level), `${quadrant.id} ${level} 级`).toBe(true);
+      expect(new Set(own.filter(s => !s.rare).map(s => s.kind)).size, `${quadrant.id} 物种数`).toBeGreaterThanOrEqual(3);
     }
 
     for (const [i, point] of spawns.entries()) {
@@ -243,7 +244,7 @@ describe('归桥城城郊怪物规划', () => {
       monstersById: Map<number, Monster>; players: Map<number, Player>;
     };
     const killed = internals.monstersById.get(monsterId)!;
-    internals.dealDamage(internals.players.get(player)!, killed, killed.hp, 0);
+    internals.dealDamage(internals.players.get(player)!, killed, killed.maxHp * 4, 0);
     world.tick(TICK_MS);
     expect(world.getMonster(monsterId)!.dead).toBe(true);
     const deadline = world.getMonster(monsterId)!.respawnAt;

@@ -378,12 +378,14 @@ describe('怪物脱战回复', () => {
     const observer = new FakeConn();
     world.join('山后玩家', observer, 0, { x: 653.5, z: 123.5 });
     const a = world.join('攻击者', new FakeConn(), 0, { x: monster.x, z: monster.z });
+    const beforeDamage = monster.hp;
     world['dealDamage'](world['players'].get(a)!, monster, 12, sim.now);
+    const dealt = beforeDamage - monster.hp;
     world.leave(a);
     sim.tick();
     observer.take();
     sim.runMs(5000 - TICK_MS);
-    expect(monster.hp).toBe(monster.maxHp - 12);
+    expect(monster.hp).toBe(monster.maxHp - dealt);
     expect(monster.contributions.size).toBe(1);
     sim.tick();
     expect(monster.hp).toBe(monster.maxHp);
@@ -391,7 +393,7 @@ describe('怪物脱战回复', () => {
     expect(monster.rewards!.freeze(monster.maxHp, sim.now).total).toBe(0);
     sim.runMs(25_000);
     expect(observer.messages.filter(msg => msg.t === 'heal' && msg.id === id))
-      .toEqual([{ t: 'heal', id, amount: 12 }]);
+      .toEqual([{ t: 'heal', id, amount: dealt }]);
     expect(observer.messages.some(msg => msg.t === 'monsterTarget' && msg.id === id)).toBe(false);
     expect(monster.threat.size).toBe(0);
   });

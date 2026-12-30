@@ -1,4 +1,5 @@
-import { AVATAR_HAIRSTYLES, BODY_TYPE_NAMES, FACTION_NAMES, FRAME_NAMES, MODEL_NAMES, MOUNT_NAMES, PVP_DISCONNECT_MS, SKIN_TONES, TITLE_NAMES, skinToneFor, VILLAGE_NAMES } from '@mmo/shared';
+import { ANCIENT_DRAGON, AVATAR_HAIRSTYLES, BODY_TYPE_NAMES, FACTION_NAMES, FRAME_NAMES, MODEL_NAMES, MOUNT_NAMES, MONSTERS, MONSTER_AFFIXES, PVP_DISCONNECT_MS, REGULAR_MONSTER_KINDS, SKIN_TONES, TITLE_NAMES, monsterLevelTitle, monsterResistances, skinToneFor, VILLAGE_NAMES } from '@mmo/shared';
+import type { DamageTag, MonsterAffixId } from '@mmo/shared';
 import type { CharacterProfile, FrameId, MountId, TitleId } from '@mmo/shared';
 import type { CameraRig } from './camera';
 import { DEFAULT_SETTINGS, VOLUME_KEYS, VOLUME_LABELS } from './settings';
@@ -9,7 +10,7 @@ import { PasswordForm } from './passwordForm';
 
 const CAMERA_STEP = 5;
 const ZOOM_STEP_METRES = 2;
-type MenuPage = 'account' | 'system' | 'guide' | 'about' | 'confirm' | 'password';
+type MenuPage = 'account' | 'system' | 'guide' | 'bestiary' | 'about' | 'confirm' | 'password';
 
 export interface MenuStyleSummary {
   frame: FrameId | null;
@@ -61,6 +62,7 @@ export class GameMenu {
     this.frameOverlay = element.querySelector('#menu-portrait-frame')!;
     this.titlePreview = element.querySelector('#menu-title-preview')!;
     this.renderStyle();
+    this.renderBestiary();
     element.addEventListener('close', () => { if (!element.open) this.password.reset(); });
     element.querySelector('#menu-title')!.prepend(uiIcon('settings'));
     const close = element.querySelector<HTMLButtonElement>('.panel-close')!;
@@ -293,6 +295,49 @@ export class GameMenu {
     this.styleNote = note;
     fragment.append(note);
     this.styleRoot.replaceChildren(fragment);
+  }
+
+  /** 怪物图鉴：直接从共享数据生成，显示各等级技能、优缺点与抗性。 */
+  private renderBestiary(): void {
+    const root = this.element.querySelector<HTMLElement>('#menu-bestiary-content');
+    if (!root) return;
+    const tagName: Record<DamageTag, string> = { melee: '近战', ranged: '远程', fire: '火焰', frost: '寒霜', arcane: '奥术', dot: '持续伤害' };
+    const fragment = document.createDocumentFragment();
+    const makeCard = (title: string, subtitle: string, body: string, extra: HTMLElement[] = []) => {
+      const card = document.createElement('article');
+      card.className = 'bestiary-card';
+      const h = document.createElement('h3'); h.textContent = title;
+      const p = document.createElement('div'); p.className = 'bestiary-role'; p.textContent = subtitle;
+      const text = document.createElement('p'); text.textContent = body;
+      card.append(h, p, text, ...extra);
+      fragment.append(card);
+    };
+    for (const kind of REGULAR_MONSTER_KINDS) {
+      const def = MONSTERS[kind];
+      const res = monsterResistances(kind, 30);
+      const resistText = Object.entries(res).map(([tag, value]) => `${tagName[tag as DamageTag] ?? tag}${(value ?? 0) > 0 ? '易伤' : '抗性'}`).join('、');
+      const skills = document.createElement('div');
+      skills.className = 'bestiary-skills';
+      for (const skill of def.skills) {
+        const row = document.createElement('div');
+        row.textContent = `Lv.${skill.unlockLevel} ${skill.name}：${skill.description}`;
+        skills.append(row);
+      }
+      makeCard(def.name, `Lv.1–30 可出现 · ${def.role} · 等级称号：${monsterLevelTitle(1)} / ${monsterLevelTitle(10)} / ${monsterLevelTitle(20)} / ${monsterLevelTitle(30)}`,
+        `优点：${def.strengths.join('、')}。缺点：${def.weaknesses.join('、')}。${def.description}${resistText ? ` 抗性：${resistText}。` : ''}`,
+        [skills]);
+    }
+    const affixExtra = document.createElement('div');
+    affixExtra.className = 'bestiary-skills';
+    for (const id of Object.keys(MONSTER_AFFIXES) as MonsterAffixId[]) {
+      const row = document.createElement('div');
+      row.textContent = `${MONSTER_AFFIXES[id].name}：优点 ${MONSTER_AFFIXES[id].strengths.join('、')}；缺点 ${MONSTER_AFFIXES[id].weaknesses.join('、')}`;
+      affixExtra.append(row);
+    }
+    makeCard('精锐词缀', '10 级起 1 条，25 级起 2 条', '精锐怪物会叠加词缀，每个词缀同时带来优点和可针对的缺点。', [affixExtra]);
+    makeCard(ANCIENT_DRAGON.name, `Lv.${ANCIENT_DRAGON.level}–${ANCIENT_DRAGON.lastLevel} 世界首领`,
+      '固定钟点刷新并全图公告；按生命分三阶段，等级越高解锁越多技能。火焰抗性、寒霜易伤；阶段转换和龙吼可打断并出现破绽。');
+    root.replaceChildren(fragment);
   }
 
   private styleRow(kind: string, name: string, equipped: boolean, owned: boolean, action: string, label: string, onClick: () => void, equippedLabel = '佩戴中'): HTMLElement {

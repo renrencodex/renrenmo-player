@@ -69,7 +69,7 @@ describe('法师的权威战斗与资源', () => {
     expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(true);
     expect(s.p.mana).toBe(before - 15); expect(s.p.firearm.rounds).toBe(0);
     expect(s.p.nextAttackAt).toBe(1500);
-    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6) });
+    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6) * .6) });
     expect(s.world.useSkill(s.id, 'frostBolt', 799)).toBe(false);
     expect(s.world.useSkill(s.id, 'frostBolt', 800)).toBe(true);
   });
@@ -78,7 +78,7 @@ describe('法师的权威战斗与资源', () => {
     s.p.moving = true;
     expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(true);
     expect(s.p.firearm.reloadUntil).toBeNull();
-    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6 * .8) });
+    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6 * .8) * .6) });
     expect(s.p.skillCooldowns.fireBolt).toBe(6000);
   });
   it('职业、等级、法力、武器和安全区均由服务端校验', () => {

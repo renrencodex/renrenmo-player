@@ -10,6 +10,12 @@ import { ARMOR_SERIES, CLASS_SERIES, SET_PIECE_SLOTS, WARRIOR_SERIES_IDS, setSta
 import { MILITARY_RANKS } from './militaryRanks';
 import type { SetId, ArmorSeriesId, MilitarySetId, SetPieceSlot } from './sets';
 
+/** 回城卷：归桥城初火台传送阵旁的原地引导回城道具。 */
+export const RETURN_SCROLL_ITEM = 'return_scroll_capital' as const;
+export const RETURN_SCROLL_CAST_MS = 3_000;
+export const RETURN_SCROLL_COOLDOWN_MS = 60_000;
+export const RETURN_SCROLL_BUY_PRICE = 30;
+export const RETURN_SCROLL_SELL_PRICE = 8;
 export const BAG_SIZE = 40;
 export const EQUIP_SLOTS = ['head', 'shoulders', 'chest', 'hands', 'mainHand', 'offHand', 'belt', 'legs', 'feet'] as const;
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
@@ -100,6 +106,7 @@ export type ItemId =
   | 'cloth_hands_3' | 'leather_feet_3' | 'plate_head_3'
   | 'cloth_chest_4' | 'leather_chest_4' | 'plate_chest_4'
   | 'rations' | 'concentrated_potion' | 'treasure_scroll' | 'fire_resist_potion'
+  | 'return_scroll_capital'
   | 'refined_iron' | 'guard_bone' | 'rift_crystal' | 'dragon_ember' | 'teleport_sigil';
 
 /** 银狼卫的七件装备独立掉落，不占用军装套装。 */
@@ -174,7 +181,7 @@ export interface ItemDef {
   readonly heal?: number;
   readonly manaRestore?: number;
   readonly discardable?: boolean;
-  readonly useEffect?: 'rations' | 'treasure' | 'fireResist';
+  readonly useEffect?: 'rations' | 'treasure' | 'fireResist' | 'returnScroll';
   readonly description?: string;
   readonly buyPrice?: number;
   readonly sellPrice?: number;
@@ -558,6 +565,9 @@ function defineItems(): Record<ItemId, ItemDef> {
     description: '标记最近一处可开启的已刷新宝箱。没有目标时不会消耗。' });
   add('fire_resist_potion', '抗灼药剂', { quality: 'fine', useEffect: 'fireResist', buyPrice: 90, sellPrice: 22,
     description: '30 秒内降低高阶裂隙恶魔灼热伤害的 30%。' });
+  add('return_scroll_capital', '回城卷·归桥城', { quality: 'fine', useEffect: 'returnScroll',
+    buyPrice: RETURN_SCROLL_BUY_PRICE, sellPrice: RETURN_SCROLL_SELL_PRICE,
+    description: '使用后在原地开启古朴符文法阵，引导 3 秒后传送至归桥城初火台传送阵旁。仅可在安全区外使用，需存活、脱战满 6 秒且最近 15 秒未参与 PvP。引导期间移动、出手、施法、交互、换装或受击会中断且卷轴不返还；使用后冷却 60 秒。' });
   add('refined_iron', '精铁矿', { stackSize: 20, sellPrice: 8, description: '用钢制矿镐在铁心洲采集，也可从铁锁箱或巨龙奖励中获得。精雕符文每次需要 2 份。' });
   add('guard_bone', '守军骨片', { quality: 'fine', stackSize: 20, sellPrice: 12,
     description: '击败骷髅幽魂或参与巨龙挑战获得，精雕符文每次需要 2 份。' });

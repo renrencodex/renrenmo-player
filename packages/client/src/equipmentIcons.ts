@@ -28,6 +28,8 @@ function setIconKey(item: ItemId): ItemId {
 
 export function equipmentIcon(item: ItemId) {
   if (isWolfGuard(item) || ITEMS[item].mining || ITEMS[item].forestry || ITEMS[item].runeDrop) return { file: item + '.webp' };
+  // 回城卷·归桥城使用绘制并裁到 64×64 的透明底 PNG 图标（紫色古朴符文）。
+  if (item === 'return_scroll_capital') return { file: item + '.png' };
   const slot = ITEMS[item].slot;
   const design = armorDesign(item);
   if (design) return { file: `armor-${design.code}-${slot}.webp` };

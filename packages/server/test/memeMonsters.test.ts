@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   defaultAppearance, emptyMap, generateMap, MEME_MONSTER_ATTACKS, MEME_MONSTER_RESPAWN_MAX_MS, MEME_MONSTER_RESPAWN_MIN_MS,
   MEME_MONSTER_SLOTS, MEME_MONSTER_SPAWNS, MEME_MONSTER_TUNING, MONSTER_CORPSE_MS, MONSTER_COUNT, MONSTER_STOP_DISTANCE,
-  monsterDamage, monsterMaxHp, readQuestState, TICK_MS, thornsDamage, totalXpForLevel,
+  monsterDamage, monsterMaxHp, monsterResistances, MONSTERS, readQuestState, TICK_MS, thornsDamage, totalXpForLevel,
 } from '@mmo/shared';
 import type { ServerMsg } from '@mmo/shared';
 import type { Monster, Player } from '../src/entity';
@@ -27,7 +27,16 @@ function setup(id: string, gap = 3) {
 }
 
 const damage = (world: World, attacker: Player, target: Monster, amount: number, now: number,
-  kind: 'melee' | 'ranged' = 'melee') => world['dealDamage'](attacker, target, amount, now, undefined, {}, kind);
+  kind: 'melee' | 'ranged' = 'melee') => {
+  // 抵消物种抗性与正面减伤，让梗怪机制用例按原始数值验证阈值与伤害。
+  const kindKey = target.monsterKind as keyof typeof MONSTERS;
+  const resist = monsterResistances(kindKey, target.level)[kind === 'ranged' ? 'ranged' : 'melee'] ?? 0;
+  const def = MONSTERS[kindKey];
+  let mult = 1 + resist;
+  if (def?.frontArmor && target.targetId === attacker.id) mult *= 1 - def.frontArmor;
+  if (def?.backWeakness && target.targetId && target.targetId !== attacker.id) mult *= 1 + def.backWeakness;
+  return world['dealDamage'](attacker, target, amount / mult, now, undefined, {}, kind);
+};
 const clones = (world: World) => [...world['monstersById'].values()].filter(m => m.clone);
 /** 本人挨的每一下伤害，按到达顺序排列。 */
 const incoming = (messages: ServerMsg[], id: number) =>

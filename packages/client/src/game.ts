@@ -51,7 +51,7 @@ import {
   villagePositions,
 } from '@mmo/shared';
 import type {
-  ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, SkillId, SkillErrorReason, SkillBusyReason,
+  ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, MonsterAffixId, SkillId, SkillErrorReason, SkillBusyReason,
   DropInfo,
   EntityInfo,
   EntityState,
@@ -78,6 +78,7 @@ import { DropView } from './drops';
 import type { ItemAssets } from './drops';
 import { BossTelegraphs, FloatingTexts, TargetRing } from './effects';
 import { HitSparks } from './meleeEffects';
+import { ReturnScrollFx } from './returnScrollFx';
 import { FirearmEffects } from './firearmEffects';
 import { SkillEffects } from './skillEffects';
 import { disposeRenderer, isWebGPU, renderWorld, type GameRenderer } from './renderer';
@@ -143,6 +144,7 @@ interface Remote {
   z: number;
   combatRadius: number;
   monsterKind?: MonsterKind;
+  monsterAffixes?: MonsterAffixId[];
 }
 
 interface Merchant {
@@ -283,6 +285,7 @@ export class Game {
   private readonly ring = new TargetRing();
   private readonly floating: FloatingTexts;
   private readonly sparks: HitSparks;
+  private readonly returnFx: ReturnScrollFx;
   private readonly firearmEffects: FirearmEffects;
   private readonly combatFeedback = new CombatFeedback();
   private readonly skillEffects: SkillEffects;
@@ -403,6 +406,7 @@ export class Game {
     this.world.scene.add(this.marker.mesh, this.ring.mesh);
     this.floating = new FloatingTexts(this.world.scene);
     this.sparks = new HitSparks(this.world.scene);
+    this.returnFx = new ReturnScrollFx(this.world.scene);
     this.firearmEffects = new FirearmEffects(this.world.scene);
     this.skillEffects = new SkillEffects(this.world.scene);
     this.mageEffects = new MageEffects(this.world.scene);
@@ -986,8 +990,39 @@ export class Game {
         this.interactions.notify('最近的可开启宝箱已在小地图上标出，60 秒内有效。', 'treasure_scroll');
         break;
       case 'useError':
-        this.interactions.notify('附近没有可开启的宝箱，卷轴没有消耗。', msg.item);
+        this.interactions.notify(
+          msg.reason === 'noTreasure' ? '附近没有可开启的宝箱，卷轴没有消耗。'
+          : msg.reason === 'dead' ? '倒地时不能使用回城卷。'
+          : msg.reason === 'safeZone' ? '安全区内不能使用回城卷，请到城外再使用。'
+          : msg.reason === 'inCombat' ? '战斗中或刚脱离战斗，暂时无法使用回城卷；需脱战 6 秒且 15 秒内未参与 PvP。'
+          : msg.reason === 'duel' ? '切磋中无法使用回城卷。'
+          : msg.reason === 'relic' ? '携带或正在交接物资时无法使用回城卷。'
+          : msg.reason === 'cooldown' ? '回城卷冷却中，请稍后再试。'
+          : '当前动作中无法使用回城卷，请先站定并结束读条、交互或引导。', msg.item);
         break;
+      case 'returnFx': {
+        const own = msg.id === this.selfId;
+        if (msg.phase === 'cancel') {
+          this.returnFx.cancel(msg.id);
+          if (own) this.interactions.notify(msg.text ?? '回城卷引导已中断。', undefined, true);
+          break;
+        }
+        // 传送完成时先收掉本人仍在播放的引导法阵，避免到达点与离场法阵重叠。
+        if (msg.phase === 'arrive') this.returnFx.cancel(msg.id);
+        this.returnFx.spawn({ x: msg.x, z: msg.z }, msg.phase, this.quality.lowDetail, msg.id);
+        if (msg.phase === 'depart') {
+          this.playAt('spellCast', msg.x, msg.z, own);
+          if (own) {
+            this.potionReadyAt = performance.now() + POTION_COOLDOWN_MS;
+            this.hud.setPotionCooldown(this.potionReadyAt);
+            this.interactions.notify('正在引导回城卷，3 秒内请保持站立；移动、出手、施法、交互、换装或受击会中断。', undefined, true);
+          }
+        } else {
+          this.playAt('respawn', msg.x, msg.z, own);
+          if (own) this.interactions.notify('回城卷生效，已回到归桥城初火台传送阵旁。', undefined, true);
+        }
+        break;
+      }
       case 'itemEffect':
         this.interactions.notify(msg.item === 'rations' ? '行军口粮生效：移动中恢复，受击后中断。' :
           `抗灼药剂生效：剩余 ${Math.ceil((msg.until - this.net.serverNow()) / 1000)} 秒。`, msg.item);
@@ -1148,10 +1183,30 @@ export class Game {
         this.telegraphs.set(msg.id, msg.cast);
         if (msg.cast) {
           this.viewOf(msg.id)?.cast(msg.cast.yaw);
+          const cue: Cue = msg.cast.skill === 'breath' ? 'breath' : 'slam';
           if (msg.cast.resolvesAt > this.net.serverNow())
-            this.playAt(msg.cast.skill,msg.cast.x,msg.cast.z,false,'warning-' + msg.id);
+            this.playAt(cue,msg.cast.x,msg.cast.z,false,'warning-' + msg.id);
         } else this.sound.cancel('warning-' + msg.id);
         break;
+      case 'monsterCast':
+        this.telegraphs.set(msg.id, msg.cast);
+        if (msg.cast) this.viewOf(msg.id)?.cast(msg.cast.yaw);
+        if (msg.id === this.selectedId) {
+          this.hud.setTargetCast(msg.cast ? `${msg.cast.name}${msg.cast.interruptible ? ' · 可打断' : ''}` : null);
+        }
+        break;
+      case 'monsterZone':
+        this.telegraphs.setZone(msg.zone);
+        break;
+      case 'monsterState': {
+        if (msg.id === this.selectedId) {
+          const parts: string[] = [];
+          if (msg.shield && msg.shield > 0) parts.push(`护盾 ${msg.shield}`);
+          if ((msg.staggerUntil ?? 0) > this.net.serverNow()) parts.push('破绽');
+          this.hud.setTargetState(parts.length ? parts.join(' · ') : null);
+        }
+        break;
+      }
       case 'bossStatus':
         this.bossStatus = msg.status;
         if (msg.status.phase !== 'alive') this.soundtrack?.bossEnded(msg.status, cue => this.sound.play(cue));
@@ -1281,6 +1336,7 @@ export class Game {
     this.hud.setPlayerPortrait(null);
     this.hud.setTargetPortrait(null);
     this.sparks.dispose();
+    this.returnFx.dispose();
     this.firearmEffects.dispose();
     this.skillEffects.dispose();
     this.mageEffects.dispose();
@@ -1411,6 +1467,8 @@ export class Game {
       remote.view.setMilitary?.(info.military);
     }
     remote.combatTargetId = info.combatTargetId;
+    if (info.kind === 'monster') remote.monsterAffixes = info.monsterAffixes ? [...info.monsterAffixes] : undefined;
+    if (info.kind === 'monster' && info.monsterCast) this.telegraphs.set(info.id, info.monsterCast);
     this.showCarrier(info.id, info.relicUntil ?? 0);
     this.applyWork(info.id,remote.view,info.work);
     remote.restAt = info.restAt;
@@ -2755,7 +2813,7 @@ export class Game {
     this.hud.showTarget(remote.name, remote.hp, remote.maxHp, remote.kind === 'player' ? {
       kind: 'player', id, faction: remote.faction, portrait: remote.view.portrait, hostile: remote.faction !== this.selfFaction,
       duelling: this.duelSession.opponentId === id,
-    } : { kind: 'monster', monsterKind: remote.monsterKind }, automatic);
+    } : { kind: 'monster', monsterKind: remote.monsterKind, level: remote.view.characterLevel, affixes: remote.monsterAffixes }, automatic);
     this.targetHonor(remote);
     this.showTargetAttacker(remote);
     if (changed) {
@@ -3284,6 +3342,7 @@ export class Game {
     this.ring.update(dt);
     this.floating.update(dt);
     this.sparks.update(dt);
+    this.returnFx.update(dt, this.quality.lowDetail);
     this.firearmEffects.update(dt);
     this.hud.setFirearm(this.firearm, this.net.serverNow());
     this.telegraphs.update(this.net.serverNow());
