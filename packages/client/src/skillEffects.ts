@@ -101,6 +101,7 @@ export class SkillEffects {
   private low = false;
   private disposed = false;
   private drawnParticles = 0;
+  private activeUntil = -Infinity;
   private readonly point = new THREE.Vector3();
   private readonly anchor = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
@@ -123,6 +124,7 @@ export class SkillEffects {
     const next = new Map<VisualEffectId, number>();
     for (const effect of effects) {
       if (!hasVisualEffect(effect.id) || effect.until <= now || !entry.actor.alive) continue;
+      if (effect.until > this.activeUntil) this.activeUntil = effect.until;
       next.set(effect.id, effect.until);
       if (!restore && previous.get(effect.id) !== effect.until)
         this.burst(id, entry.actor, effect.id, false, now);
@@ -134,6 +136,7 @@ export class SkillEffects {
     if (this.disposed || !hasVisualEffect(motion.skill) || motion.until <= now || !this.actors.has(id)) return;
     const previous = this.trails.get(id);
     if (previous?.motion.start === motion.start && previous.motion.skill === motion.skill) return;
+    if (motion.until + 250 > this.activeUntil) this.activeUntil = motion.until + 250;
     this.trails.set(id, { motion, color: COLORS[motion.skill], next: now, points: [] });
   }
 
@@ -209,6 +212,11 @@ export class SkillEffects {
 
   update(now: number, camera: THREE.Camera, selfId: number, selectedId: number, attackerId: number, low: boolean): void {
     if (this.disposed) return;
+    if (now >= this.activeUntil && !this.bursts.length && !this.particles.length && !this.trails.size) {
+      if (this.batch.hasVisible) this.batch.hide();
+      this.drawnParticles = 0;
+      return;
+    }
     this.selfId = selfId; this.selectedId = selectedId; this.attackerId = attackerId; this.low = low;
     // 一次收集仍有爆闪或余烬的归属。保留角色登记顺序，避免每个角色重复扫描全部粒子。
     const { owners, candidates } = this;

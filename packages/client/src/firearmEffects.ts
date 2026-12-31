@@ -14,6 +14,7 @@ export class FirearmEffects {
     strength: number;
   }[] = [];
   private cursor = 0;
+  private active = false;
 
   constructor(private readonly scene: THREE.Scene) {}
 
@@ -52,16 +53,35 @@ export class FirearmEffects {
     shot.flash.visible = shot.trace.visible = true;
     shot.flash.material.opacity = 1;
     shot.trace.material.opacity = Math.min(1, .65 * shot.strength);
+    this.active = true;
   }
 
   update(dt: number): void {
+    if (!this.active) return;
+    let alive = false;
     for (const shot of this.shots) {
+      if (shot.age >= LIFE) continue;
       shot.age += dt;
-      shot.flash.visible = shot.age < .065;
-      shot.trace.visible = shot.age < LIFE;
-      shot.flash.material.opacity = Math.max(0, 1 - shot.age / .065);
+      if (shot.age >= LIFE) {
+        if (shot.flash.visible) shot.flash.visible = false;
+        if (shot.trace.visible) shot.trace.visible = false;
+        shot.flash.material.opacity = 0;
+        shot.trace.material.opacity = 0;
+        continue;
+      }
+      alive = true;
+      if (shot.age >= .065) {
+        if (shot.flash.visible) {
+          shot.flash.visible = false;
+          shot.flash.material.opacity = 0;
+        }
+      } else {
+        if (!shot.flash.visible) shot.flash.visible = true;
+        shot.flash.material.opacity = 1 - shot.age / .065;
+      }
       shot.trace.material.opacity = Math.max(0, Math.min(1, .65 * shot.strength) * (1 - shot.age / LIFE));
     }
+    this.active = alive;
   }
 
   dispose(): void {

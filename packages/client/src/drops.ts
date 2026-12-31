@@ -395,6 +395,7 @@ export class DropView {
   private readonly phase: number;
   private readonly text: string;
   private age = 0;
+  private popped = false;
   private disposed = false;
   private releaseArmor?: () => void;
 
@@ -455,10 +456,12 @@ export class DropView {
 
   update(dt: number, serverTime: number, screenUp = THREE.Object3D.DEFAULT_UP): void {
     this.age += dt;
-    const t = Math.min(1, this.age / POP_SECONDS);
-    // 先冲过头一点再收回来。
-    const pop = 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
-    this.body.scale.setScalar(Math.max(0.01, pop));
+    if (!this.popped) {
+      const t = Math.min(1, this.age / POP_SECONDS);
+      // 先冲过头一点再收回来；弹出结束后保持 1，不再逐帧重写缩放。
+      if (t >= 1) { this.popped = true; this.body.scale.setScalar(1); }
+      else this.body.scale.setScalar(Math.max(0.01, 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2));
+    }
     this.body.position.y = HOVER_HEIGHT + Math.sin(this.age * BOB_SPEED + this.phase) * BOB_HEIGHT;
     this.body.rotation.y += dt * SPIN_SPEED;
     // 用标签底边沿屏幕向上留空，避免远景和高俯角下文字盖住小物品。

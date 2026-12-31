@@ -21,6 +21,7 @@ export class MageEffects {
   private readonly releases = Array.from({ length: 32 }, () => ({ owner: 0, until: 0, at: 0, skill: 'fireBolt' as SpellVisual, pendingTip: false, rank: 1, ultimate: false, from: new THREE.Vector3(), to: new THREE.Vector3() }));
   private readonly point = new THREE.Vector3();
   private readonly auraDir = new THREE.Vector3();
+  private activeUntil = -Infinity;
   constructor(scene: THREE.Scene, loader?: EffectTextureLoader) { this.batch = new SkillParticles(scene, loader); }
   track(id: number, actor: SpellActor, effects: readonly ActiveEffect[]): void {
     this.actors.set(id, { actor, shield: 0, shieldColor: 0x9e8cff, shieldKnight: false, frost: 0, cast: null, markTarget: 0, markUntil: 0 }); this.set(id, effects, 0);
@@ -37,9 +38,14 @@ export class MageEffects {
     entry.shield = shield; entry.frost = effects.find(e => e.id === 'frostSlow')?.until ?? 0;
     entry.markTarget = mark?.amount ?? 0;
     entry.markUntil = mark?.until ?? 0;
+    this.activeUntil = Math.max(this.activeUntil, shield, entry.frost, entry.markUntil);
     return broken;
   }
-  cast(id: number, cast: MageCast | null): void { const entry = this.actors.get(id); if (entry) entry.cast = cast; }
+  cast(id: number, cast: MageCast | null): void {
+    const entry = this.actors.get(id); if (!entry) return;
+    entry.cast = cast;
+    if (cast) this.activeUntil = Math.max(this.activeUntil, cast.until);
+  }
   release(id: number, skill: SpellVisual, from: Point, to: Point, now: number, staff = false, rank = 1, ultimate = false): void {
     const burst = this.releases.find(b => b.until <= now) ?? this.releases.reduce((a, b) => a.until < b.until ? a : b);
     const pendingTip = staff && (skill === 'star' || skill === 'fireBolt' || skill === 'frostBolt');
@@ -53,6 +59,7 @@ export class MageEffects {
       : skill === 'consecration' ? 5200 : skill === 'hawkStrike' ? 1100 : skill === 'explosiveShot' ? 1000
       : skill === 'ultWarrior' ? 1800 : skill === 'ultKnight' ? 2200 : skill === 'ultMage' ? 2400 : skill === 'ultRanger' ? 2700 : 600;
     Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + span, rank, ultimate });
+    if (at + span > this.activeUntil) this.activeUntil = at + span;
     burst.from.set(from.x, 1.2, from.z); burst.to.set(to.x, skill === 'arcaneBurst' ? .12 : 1.1, to.z);
   }
   remove(id: number): void {
@@ -61,6 +68,10 @@ export class MageEffects {
     for (const b of this.releases) if (b.owner === id) b.until = 0;
   }
   update(now: number, camera: THREE.Camera, selfId: number, selectedId: number, low: boolean, frameTime = performance.now()): void {
+    if (now >= this.activeUntil && now >= this.bows.activeUntilTime) {
+      if (this.batch.hasVisible) this.batch.hide();
+      return;
+    }
     // 法术光点贴着杖头和掌心，近景时过大的镜头偏移会让光点脱离挂点。
     this.batch.begin(camera, .025);
     let enhanced = 0;
