@@ -9,7 +9,8 @@ import { veinBed } from '../src/isleOre';
 import { createLandscape } from '../src/landscape';
 import { LandscapeChunks } from '../src/landscapeChunks';
 import { loadNatureAssets, NATURE_PLANTS, NATURE_ROCKS, NATURE_TREES } from '../src/natureAssets';
-import { clipShadowFrustum, Scenery, SceneryResources } from '../src/scenery';
+import { clipShadowFrustum, Scenery, SceneryGroup, SceneryResources } from '../src/scenery';
+import { GameScene, WorldLabel } from '../src/worldLabels';
 import { ScenePrograms } from '../src/renderer';
 import { SurfaceDetails } from '../src/surfaceDetails';
 import { VillageBuildings } from '../src/villageBuildings';
@@ -112,6 +113,41 @@ describe('地图精细模型', () => {
     expect(draws(50)).toBe(false);
     expect(view.intersectsObject(caster)).toBe(true);
     expect(caster.boundingSphere.center.toArray()).toEqual([0, 4, 0]);
+  });
+
+  it('静止容器跳过整棵子树遍历，仍逐帧刷新标签并在嵌套容器变化时更新', () => {
+    const scene = new GameScene(), group = new SceneryGroup(), inner = new SceneryGroup();
+    const mesh = new THREE.Mesh(), nested = new THREE.Mesh();
+    const update = vi.spyOn(mesh, 'updateMatrixWorld');
+    const label = new WorldLabel({ style: {}, setAttribute() {} } as unknown as HTMLElement);
+    label.position.y = 2;
+    inner.add(nested);
+    mesh.add(label);
+    group.add(mesh, inner);
+    scene.add(group);
+    scene.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(scene.labels.children).toContain(label);
+    label.visible = false;
+    scene.updateMatrixWorld();
+    expect(label.element.style.display).toBe('none');
+    label.visible = true;
+    const added = new THREE.Mesh();
+    added.position.x = 3;
+    const addedUpdate = vi.spyOn(added, 'updateMatrixWorld');
+    inner.add(added);
+    scene.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    expect(added.matrixWorld.elements[12]).toBe(3);
+    expect(addedUpdate).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    mesh.position.x = 4;
+    group.invalidate();
+    scene.updateMatrixWorld();
+    scene.updateMatrixWorld();
+    expect(mesh.matrixWorld.elements[12]).toBe(4);
+    expect(update).toHaveBeenCalledTimes(2);
   });
 
   it('固定区块跳过重复矩阵遍历，新增实例、移动父级或重新挂载后能刷新', () => {

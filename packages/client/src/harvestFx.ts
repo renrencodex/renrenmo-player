@@ -50,6 +50,7 @@ export class HarvestFx {
     this.geometry.setAttribute('tint',this.tint.setUsage(THREE.DynamicDrawUsage));
     this.geometry.setAttribute('style',this.style.setUsage(THREE.DynamicDrawUsage));
     this.points.visible = this.points.frustumCulled = false;
+    this.points.matrixAutoUpdate = false;
     scene.add(this.points);
   }
   hit(at:Point, surface:Surface, now:number, reduced:boolean, finish = false) {

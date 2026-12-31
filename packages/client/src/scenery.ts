@@ -2,6 +2,7 @@ import { windMaterial } from './ecology';
 import { updateInstances } from './instanceUpdates';
 import { fadeOccluder } from './relief';
 import * as THREE from 'three';
+import { WorldLabel } from './worldLabels';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { awningMesh, canopyValance, gableMesh, roofShell } from './architectureMesh';
 import { rockMesh, rockSurface } from './rockMeshes';
@@ -183,11 +184,21 @@ export class SceneryResources {
 export class SceneryGroup extends THREE.Group {
   private readonly world = new THREE.Matrix4();
   private dirty = true;
+  private refresh = false;
+  private readonly labels: WorldLabel[] = [];
+  private readonly nested: SceneryGroup[] = [];
+  private readonly markDirty = () => { this.dirty = true; };
 
   constructor() {
     super();
-    this.addEventListener('childadded', () => { this.dirty = true; });
+    // 这些容器本身不作变换，子节点使用世界坐标；关闭局部矩阵重算后只在挂载新子节点时刷新子树。
+    this.matrixAutoUpdate = false;
+    this.addEventListener('childadded', this.markDirty);
+    this.addEventListener('childremoved', this.markDirty);
   }
+
+  /** 挂载后的局部动画改了矩阵时，只走一遍普通遍历刷新变化节点，不强制整棵子树重算。 */
+  invalidate(): void { this.refresh = true; }
 
   override updateMatrixWorld(_force?: boolean): void {
     if (this.matrixAutoUpdate) this.updateMatrix();
@@ -195,11 +206,45 @@ export class SceneryGroup extends THREE.Group {
     else this.world.copy(this.matrix);
     if (!this.dirty && this.world.equals(this.matrixWorld)) {
       this.matrixWorldNeedsUpdate = false;
+      if (this.refresh) {
+        this.refresh = false;
+        super.updateMatrixWorld(false);
+        return;
+      }
+      // 静止子树不遍历全部节点，只刷新标签和内部仍会分帧挂载子节点的容器。
+      for (const label of this.labels) label.collectLabel();
+      for (const group of this.nested) group.updateMatrixWorld();
       return;
     }
     this.dirty = false;
+    this.refresh = false;
+    this.collectStructure();
     super.updateMatrixWorld(true);
   }
+
+  private collectStructure(): void {
+    this.labels.length = 0;
+    this.nested.length = 0;
+    const visit = (node: THREE.Object3D): void => {
+      for (const child of node.children) {
+        if (child instanceof SceneryGroup) {
+          this.nested.push(child);
+          continue;
+        }
+        if (child instanceof WorldLabel) this.labels.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+  }
+}
+
+/** 静态子树只需在建立时计算局部矩阵，之后由容器按需刷新标签。 */
+export function freezeTransforms(root: THREE.Object3D): void {
+  root.traverse(node => {
+    node.matrixAutoUpdate = false;
+    node.updateMatrix();
+  });
 }
 
 /** 每个物件只建一套精细实例，实例变换已在世界坐标系下。 */
@@ -215,6 +260,11 @@ export class Scenery {
   private readonly batches: { mesh: THREE.InstancedMesh; bounds: THREE.Box3; clip?: InstanceClip }[] = [];
   private readonly parts = new Map<string, { shape: Shape; detail: boolean; entries: Part[] }>();
   private readonly natureBatches = new Map<string, { layer: NatureLayer; variant: NatureVariant; entries: NaturePlacement[] }>();
+  private readonly lastPlanes = new Float32Array(24);
+  private lastSunX = Infinity;
+  private lastSunZ = Infinity;
+  private cullDirty = true;
+  private lastTest?: THREE.Frustum['intersectsBox'];
 
   private rock?: THREE.InstancedMesh;
   private pebble?: THREE.InstancedMesh;
@@ -316,15 +366,40 @@ export class Scenery {
     this.batches.push({ mesh, bounds, clip });
     mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
+    this.cullDirty = true;
   }
 
   update(frustum: THREE.Frustum, sun: LightSlope = DEFAULT_SUN): void {
+    const planes = frustum.planes, last = this.lastPlanes;
+    // 真实视锥的平面法向量不为零；测试或未初始化的视锥仍走逐批裁剪。
+    const first = planes[0];
+    const valid = !!first && this.lastTest === frustum.intersectsBox;
+    if (valid && !this.cullDirty && this.lastSunX === sun.x && this.lastSunZ === sun.z) {
+      let same = true;
+      for (let i = 0; i < 6 && same; i++) {
+        const plane = planes[i]!, o = i * 4;
+        if (plane.normal.x !== last[o] || plane.normal.y !== last[o + 1] || plane.normal.z !== last[o + 2] ||
+            plane.constant !== last[o + 3]) same = false;
+      }
+      if (same) return;
+    }
+    this.cullDirty = false;
+    this.lastSunX = sun.x;
+    this.lastSunZ = sun.z;
+    this.lastTest = valid ? frustum.intersectsBox : undefined;
+    for (let i = 0; i < 6; i++) {
+      const plane = planes[i]!, o = i * 4;
+      last[o] = plane.normal.x; last[o + 1] = plane.normal.y;
+      last[o + 2] = plane.normal.z; last[o + 3] = plane.constant;
+    }
     for (const { mesh, bounds, clip } of this.batches) {
       const slope = mesh.castShadow ? sun : undefined;
       if (!inView(frustum, bounds, slope)) {
         mesh.visible = false;
       } else if (clip) {
-        mesh.visible = fullyInView(frustum, bounds) ? clip.showAll(mesh) : clip.select(frustum, mesh, slope);
+        // 无投影批次也复用视锥裁剪；带投影的批次才用真实视锥平面做整批包含判断。
+        mesh.visible = slope !== undefined && fullyInView(frustum, bounds)
+          ? clip.showAll(mesh) : clip.select(frustum, mesh, slope);
       } else mesh.visible = true;
     }
   }

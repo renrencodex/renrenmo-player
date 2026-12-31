@@ -78,6 +78,11 @@ describe('掉落模型', () => {
         const label = drop.root.children[2]!;
         const gap = label.position.clone().sub(new THREE.Vector3(0, drop.height, 0));
         expect(gap.normalize().dot(screenUp), item).toBeCloseTo(1);
+        const nextUp = new THREE.Vector3(screenUp.z, screenUp.y, -screenUp.x).normalize();
+        drop.update(.016, 1000, nextUp);
+        drop.root.updateMatrixWorld(true);
+        const nextGap = label.position.clone().sub(new THREE.Vector3(0, drop.height, 0));
+        expect(nextGap.normalize().dot(nextUp), item).toBeCloseTo(1);
         expect(Math.hypot(center.x - drop.x, center.z - drop.z), item).toBeLessThan(1);
         const skinned: THREE.SkinnedMesh[] = [];
         body.traverse(node => { if (node instanceof THREE.SkinnedMesh) skinned.push(node); });

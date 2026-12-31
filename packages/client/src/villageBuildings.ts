@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WindowLights } from './valleyLight';
-import { SceneryGroup } from './scenery';
+import { freezeTransforms, SceneryGroup } from './scenery';
 import type { SurfaceDetails } from './surfaceDetails';
 import { SceneModelLoader } from './sceneModelLoader';
 import { takeSceneModel, type SceneModels } from './entryModels';
@@ -245,6 +245,7 @@ export class VillageBuildings {
     }
     house.wallFades = walls;
     house.high = high;
+    freezeTransforms(high);
     this.group.add(high);
   }
 
@@ -308,6 +309,7 @@ export class VillageBuildings {
     const interior = source.clone(true);
     interior.position.copy(house.low.position);
     interior.traverse(child => { if (child instanceof THREE.Mesh) child.receiveShadow = true; });
+    freezeTransforms(interior);
     house.interior = interior;
     this.group.add(interior);
   }

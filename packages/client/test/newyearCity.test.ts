@@ -152,6 +152,9 @@ describe('三维飘雪与三维烟花场景特效', () => {
     expect(inside).toBe(snow.mesh.count);
     snow.update(1.6, 0.5, 362, 365, camera, true);
     expect(snow.mesh.count).toBeLessThan(450);
+    expect(snow.mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: snow.mesh.count * 16 }]);
+    snow.update(1.7, 0.5, 362, 365, camera, true);
+    expect(snow.mesh.instanceMatrix.updateRanges).toHaveLength(1);
     expect(snow.mesh.parent).toBe(scene);
     snow.dispose();
     expect(snow.mesh.parent).toBeNull();
@@ -187,6 +190,8 @@ describe('三维飘雪与三维烟花场景特效', () => {
     expect(show.mesh.count).toBeGreaterThan(0);
     show.update(0.05, 0.2, true, camera);
     expect(show.mesh.count).toBeLessThanOrEqual(320);
+    expect(show.mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: show.mesh.count * 16 }]);
+    expect(show.mesh.instanceColor!.updateRanges).toEqual([{ start: 0, count: show.mesh.count * 3 }]);
     show.dispose();
     expect(show.mesh.parent).toBeNull();
     expect(show.activeParticles).toHaveLength(0);

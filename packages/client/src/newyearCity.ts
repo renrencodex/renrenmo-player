@@ -5,6 +5,7 @@ import {
 import type { GameMap, Point } from '@mmo/shared';
 import { FireworkShow, KongmingLanterns, Snowfall } from './newyearEffects';
 import { takeSceneModel, type SceneModels } from './entryModels';
+import { freezeTransforms } from './scenery';
 import type { WorldReflections } from './daylight';
 
 const CITY_CENTER = new THREE.Vector3(CAPITAL_CITY.center.x, 0, CAPITAL_CITY.center.z);
@@ -119,6 +120,9 @@ export class NewyearCity {
     this.group.name = 'NewyearCity';
     this.decor.name = 'NewyearCityDecor';
     this.effects.name = 'NewyearCityEffects';
+    this.group.matrixAutoUpdate = false;
+    this.decor.matrixAutoUpdate = false;
+    this.effects.matrixAutoUpdate = false;
     this.group.add(this.decor, this.effects);
     scene.add(this.group);
     this.snow = new Snowfall((options.seed ?? 0x51a0f1) ^ 0x1212);
@@ -190,6 +194,13 @@ export class NewyearCity {
         this.effects.add(this.kongming.mesh);
         source.geometry.dispose();
       }
+      // 会摆动或旋转的装饰只保留节点自身的局部矩阵更新，网格子节点局部变换固定。
+      for (const list of [this.sway, this.lions, this.floaters, this.spinners, this.riddles, this.prayers])
+        for (const entry of list) for (const child of [...entry.node.children]) freezeTransforms(child);
+      root.matrixAutoUpdate = false;
+      root.updateMatrix();
+      const staticMesh = root.getObjectByName('NewyearStatic');
+      if (staticMesh) freezeTransforms(staticMesh);
       this.decor.add(root);
       this.loaded = true;
       this.reflections?.surfaces.programs?.queue('newyear-city', root);

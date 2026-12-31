@@ -30,6 +30,7 @@ export class CampEffects {
   private burstAt = new THREE.Vector3();
   constructor(scene: THREE.Scene, objects: readonly FireSite[],
     url=(file:string)=>`${import.meta.env.BASE_URL}effects/${file}`, houses: readonly House[] = []) {
+    this.root.matrixAutoUpdate = false;
     scene.add(this.root);
     // Three.js 按可见光源数量生成着色程序。始终共用这一盏灯，进出照明范围、
     // 昼夜过渡和自动降档都只改变强度，避免让整片场景在同一帧重编译。
@@ -134,13 +135,15 @@ export class CampEffects {
         for (const sprite of sprites) sprite.visible=false;
         continue;
       }
-      const d = Math.hypot(object.x - x, object.z - z);
-      if (d < distance) {
-        distance = d;
+      const dx = object.x - x, dz = object.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < distance * distance) {
+        distance = Math.sqrt(d2);
         closest = object;
       }
+      const spriteLimit = (reduced ? 16 : 28) ** 2;
       sprites.forEach((s, i) => {
-        s.visible = d < (reduced ? 16 : 28) && (!reduced || i === 0);
+        s.visible = d2 < spriteLimit && (!reduced || i === 0);
         if (!s.visible) return;
         const phase = this.elapsed * (2.1 + i * 0.17) + i * 2;
         s.position.set(object.x + Math.sin(phase) * .085, .64 + i * .06, object.z + Math.cos(phase) * .085);
@@ -150,28 +153,34 @@ export class CampEffects {
       });
     }
     if (this.glow) {
-      this.glow.visible = !reduced && night > .001;
-      this.glow.material.uniforms.strength.value = night*.34;
+      const glowVisible = !reduced && night > .001;
+      if (this.glow.visible !== glowVisible) this.glow.visible = glowVisible;
+      if (glowVisible) this.glow.material.uniforms.strength.value = night*.34;
     }
     // 同一盏无阴影局部光供门灯、铁匠和营火共用。远处和低画质只保留自发光。
     let nearby: Lamp | undefined;
     for (const lamp of this.lamps) {
-      const d = Math.hypot(lamp.x-x,lamp.z-z);
+      const dx = lamp.x - x, dz = lamp.z - z;
+      const d2 = dx * dx + dz * dz;
       if (lamp.body && lamp.flame) {
-        lamp.body.visible = d < 36;
-        lamp.flame.visible = d < 32 && night > .001;
-        lamp.flame.scale.set(.48,.46,1);
-        lamp.flame.material.opacity = night * (.92 + Math.sin(this.elapsed*4)*.08);
+        const bodyVisible = d2 < 36 * 36;
+        if (lamp.body.visible !== bodyVisible) lamp.body.visible = bodyVisible;
+        const flameVisible = d2 < 32 * 32 && night > .001;
+        if (lamp.flame.visible !== flameVisible) lamp.flame.visible = flameVisible;
+        if (flameVisible) {
+          lamp.flame.scale.set(.48,.46,1);
+          lamp.flame.material.opacity = night * (.92 + Math.sin(this.elapsed*4)*.08);
+        }
       }
-      if (night > .001 && d < distance && d < 9) { distance=d; nearby=lamp; }
+      if (night > .001 && d2 < distance * distance && d2 < 81) { distance = Math.sqrt(d2); nearby = lamp; }
     }
     this.light.intensity = reduced ? 0 : nearby ? 8*night*(1-distance/9) :
       closest ? (1.5 + night*7 + Math.sin(this.elapsed * 5) * (.2+night*.45)) * (1-distance/12) : 0;
     if (nearby) this.light.position.set(nearby.x,nearby.y,nearby.z+.16);
     else if (closest) this.light.position.set(closest.x,.9,closest.z);
+    const burstVisible = this.burstLeft > 0 && Math.hypot(x - this.burstAt.x, z - this.burstAt.z) < 24;
     this.sparks.forEach((s, i) => {
-      s.visible =
-        this.burstLeft > 0 && (!reduced || i < 4) && Math.hypot(x - this.burstAt.x, z - this.burstAt.z) < 24;
+      s.visible = burstVisible && (!reduced || i < 4);
       if (!s.visible) return;
       const t = 0.65 - this.burstLeft,
         a = i * 2.4;

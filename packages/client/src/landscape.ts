@@ -7,7 +7,7 @@ import { WorldLabel } from './worldLabels';
 import { Biome, insideCapitalCity, insideCapitalGround, mineDebris, mulberry32, serviceVillages, Terrain, VEGETATION } from '@mmo/shared';
 import type { Bridge, Discovery, GameMap, Obstacle, Point, Village } from '@mmo/shared';
 import { FACTION_CRESTS } from './ui';
-import { inView, Scenery, SceneryResources } from './scenery';
+import { inView, Scenery, SceneryGroup, SceneryResources } from './scenery';
 import { LandscapeChunks, OUTER_CHUNK_SIZE as chunkSize } from './landscapeChunks';
 import { addGroundCover, groundCoverRows, reservedGround } from './groundCover';
 import { veinBed } from './isleOre';
@@ -52,7 +52,7 @@ function pick<T>(palette: readonly T[], random: () => number): T {
 
 export function createLandscape(map: GameMap, textures: LandscapeTextures, nature: NatureAssets | null = null,
   prepared?: TerrainLayerData, surfaces?: SurfaceDetails, models?: SceneModels) {
-  const group = new THREE.Group();
+  const group = new SceneryGroup();
   const scenery = new Scenery(nature, surfaces?.programs);
   const buildings = new VillageBuildings(map.obstacles, surfaces, models);
   group.add(buildings.group);

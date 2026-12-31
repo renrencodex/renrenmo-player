@@ -9,6 +9,8 @@ export class GameScene extends Scene {
 
   constructor() {
     super();
+    // 场景本身始终位于原点，避免每帧强制所有静态子树重算世界矩阵。
+    this.matrixAutoUpdate = false;
     this.labels.matrixWorldAutoUpdate = false;
   }
 
@@ -35,6 +37,11 @@ export class GameScene extends Scene {
 export class WorldLabel extends CSS2DObject {
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
+    this.collectLabel();
+  }
+
+  /** 静止场景子树跳过矩阵遍历后仍要按当前父级显隐登记标签。 */
+  collectLabel(): void {
     let root: Object3D = this;
     let visible = this.visible, nested = false;
     while (root.parent) {

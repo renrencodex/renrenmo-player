@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WorldLabel } from './worldLabels';
+import { freezeTransforms } from './scenery';
 import { CLIENT_QUEST_INTERACTION_RANGE, CLIENT_WAREHOUSE_RANGE, RELIC, insideSameHouse, mentorPosition, patrolSites, warehousePosition } from '@mmo/shared';
 import type { Faction, GameMap, Pathfinder, Point, RelicRequest, RelicStatus, ServerMsg, VillageMessage } from '@mmo/shared';
 import type { Hud } from './hud';
@@ -68,9 +69,13 @@ export class RelicView {
     for (const [key, crate] of this.crates) if (!ids.has(key)) { crate.root.clear(); crate.root.removeFromParent(); this.crates.delete(key); }
     for (const at of points) {
       if (this.crates.has(at.id)) continue;
-      const root = new THREE.Group(); root.position.set(at.x, 0, at.z); this.scene.add(root);
+      const root = new THREE.Group(); root.position.set(at.x, 0, at.z);
+      root.matrixAutoUpdate = false; root.updateMatrix();
+      this.scene.add(root);
       const sign = document.createElement('span'); sign.className = 'landmark-sign'; sign.textContent = at.id === 'depot' ? '北二桥物资箱' : '封印物资';
-      const label = new WorldLabel(sign); label.position.y = 1.1; root.add(label);
+      const label = new WorldLabel(sign); label.position.y = 1.1;
+      label.matrixAutoUpdate = false; label.updateMatrix();
+      root.add(label);
       this.crates.set(at.id, { ...at, id: this.nextId--, root, cargo: at.id === 'depot' ? undefined : at.id });
     }
     this.nextDraw = 0;
@@ -191,7 +196,7 @@ export class RelicView {
       crate.root.visible = Math.hypot(self.x-crate.x,self.z-crate.z) < 43;
       if (crate.root.visible && !crate.model) {
         crate.model = this.props.relicProp('crate');
-        if (crate.model) crate.root.add(crate.model);
+        if (crate.model) { freezeTransforms(crate.model); crate.root.add(crate.model); }
       }
     }
     const { stock, guard, nextRefill } = this.state;

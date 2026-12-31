@@ -7,7 +7,7 @@ import { GameScene } from './worldLabels';
 import { Footprints } from './footprints';
 import { CrowdShadows, PLAYER_SHADOW_LAYER } from './crowdShadows';
 import { createLandscape } from './landscape';
-import { clipShadowFrustum } from './scenery';
+import { clipShadowFrustum, freezeTransforms } from './scenery';
 import type { LandscapeTextures, TerrainLayerData } from './terrain';
 import type { NatureAssets } from './natureAssets';
 import { WorldReflections } from './daylight';
@@ -75,16 +75,21 @@ export class WorldScene {
     scene.add(sun, sun.target, this.crowdShadows.mesh);
 
     this.landscape = createLandscape(map, textures, nature, prepared, this.reflections.surfaces, models);
+    freezeTransforms(this.landscape.group);
     clipShadowFrustum(sun.shadow.getFrustum(), this.landscape.frustum, this.light.slope);
     this.footprints = new Footprints(map, this.landscape.layers, this.landscape.reserved, textures.soles, !this.webgpu);
-    scene.add(this.landscape.group, createSurroundings(map.size), this.footprints.mesh);
+    this.footprints.mesh.matrixAutoUpdate = false;
+    const surroundings = createSurroundings(map.size);
+    surroundings.matrixAutoUpdate = false;
+    surroundings.updateMatrix();
+    scene.add(this.landscape.group, surroundings, this.footprints.mesh);
     for (const village of serviceVillages(map.size)) {
-      scene.add(createSafeZoneRing(village));
+      scene.add(freezeTransform(createSafeZoneRing(village)));
       // 归桥城的商人、仓管都搬进了商铺屋里，室内小房间不再铺门口圆毯。
       const merchant = merchantPosition(map.size, village.faction);
-      if (!insideCapitalCity(merchant.x, merchant.z)) scene.add(createMerchantRug(merchant));
+      if (!insideCapitalCity(merchant.x, merchant.z)) scene.add(freezeTransform(createMerchantRug(merchant)));
       const warehouse = warehousePosition(map.size, village.faction);
-      if (!insideCapitalCity(warehouse.x, warehouse.z)) scene.add(createMerchantRug(warehouse, 0x2f6b5e));
+      if (!insideCapitalCity(warehouse.x, warehouse.z)) scene.add(freezeTransform(createMerchantRug(warehouse, 0x2f6b5e)));
     }
     this.followSun(map.size / 2, map.size / 2);
     this.newyearCity = newyearCityEnabled(map)
@@ -160,6 +165,11 @@ export class WorldScene {
   followSun(x: number, z: number): void {
     this.light.focus(x,z);
   }
+}
+
+function freezeTransform<T extends THREE.Object3D>(object: T): T {
+  freezeTransforms(object);
+  return object;
 }
 
 /** 地图外面一圈深色的地面，让地图边界看得出来。 */

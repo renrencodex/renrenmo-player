@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PICK_TIP, WORK_TOOL_SCALE } from './miningPose.ts';
+import { freezeTransforms } from './scenery';
 
 type Site = { x:number; z:number; at:{x:number; z:number}; treeHeight?:number };
 const blockHeight=.36;
@@ -96,10 +97,13 @@ export function timberTree(site:Site, normalized:THREE.Object3D, log:THREE.Objec
   const axis=new THREE.Vector3(dz,0,-dx).normalize();
   const yaw=site.x*71+site.z*47;
   const base=wood(log,.292,blockHeight);
-  root.add(base,pivot);
   pivot.position.y=blockHeight;
   const bark=fitTrunk(crown,height,yaw);
+  pivot.matrixAutoUpdate=false; pivot.updateMatrix();
+  freezeTransforms(base);
+  freezeTransforms(crown);
   base.visible=false;
+  root.add(base,pivot);
   pivot.add(crown);
   let impact=-Infinity, fall=-Infinity, resting=false;
   return {
@@ -107,22 +111,24 @@ export function timberTree(site:Site, normalized:THREE.Object3D, log:THREE.Objec
     dispose() { bark?.dispose(); },
     hit(now:number) { impact=now; },
     fell(now:number) { fall=now; },
-    update(now:number, harvested:boolean, reduced=false) {
+    update(now:number, harvested:boolean, reduced=false): boolean {
       if (!harvested) fall=-Infinity;
       const t=Math.max(0,(now-fall)/fallMs);
       if (base.visible!==harvested) base.visible=harvested;
       const visible=!harvested || t<1.66;
       if (pivot.visible!==visible) pivot.visible=visible;
-      if (!visible) return;
+      if (!visible) return false;
       const elapsed=Math.max(0,(now-impact)*.001);
       const sway = reduced ? 0 : .006*Math.sin(now*.0013+yaw);
       const shake = elapsed<.6 ? .064*Math.sin(elapsed*29)*Math.exp(-elapsed*7) : 0;
       const angle = harvested ? (t<1 ? .04*t+1.49*t*t*t : 1.53-.075*Math.sin((t-1)*24)*Math.exp(-(t-1)*9)) : sway+shake;
       const y=blockHeight-(harvested ? THREE.MathUtils.smoothstep(t,1.06,1.66)*height*.54 : 0);
-      if (resting && angle===0 && y===blockHeight) return;
+      if (resting && angle===0 && y===blockHeight) return false;
       pivot.quaternion.setFromAxisAngle(axis,angle);
       pivot.position.y=y;
+      pivot.updateMatrix();
       resting=angle===0 && y===blockHeight;
+      return true;
     },
   };
 }
@@ -142,16 +148,23 @@ export function splittingBlock(site:Site, log:THREE.Object3D, bundle:THREE.Objec
   stack.rotation.z=-Math.PI/2;
   stack.position.set(-.38,.24,-.84);
   stack.scale.setScalar(1.8);
+  root.matrixAutoUpdate=false; root.updateMatrix();
+  freezeTransforms(block);
+  freezeTransforms(billet);
+  freezeTransforms(sticks);
+  freezeTransforms(stack);
   root.add(block,billet,sticks,stack);
   let impact=-Infinity, spin=0;
   return {
     root,point,
     hit(now:number) { impact=now; },
-    update(now:number, lit:boolean) {
+    update(now:number, lit:boolean): boolean {
       const elapsed=Math.max(0,(now-impact)*.001);
       if (sticks.visible!==lit) sticks.visible=lit;
       const next=elapsed<.42 ? .08*Math.sin(elapsed*38)*Math.exp(-elapsed*8) : 0;
-      if (next!==spin) { spin=next; billet.rotation.x=next; }
+      if (next===spin) return false;
+      spin=next; billet.rotation.x=next; billet.updateMatrix();
+      return true;
     },
   };
 }

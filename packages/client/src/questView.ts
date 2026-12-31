@@ -14,6 +14,7 @@ import type {
 } from '@mmo/shared';
 import type { Hud } from './hud';
 import { EntityView } from './entities';
+import { freezeTransforms } from './scenery';
 import type { CharacterAssets } from './entities';
 import type { ItemAssets } from './drops';
 import type { WorldReflections } from './daylight';
@@ -168,6 +169,8 @@ export class QuestView {
     this.officerPoint = bountyOfficerPosition(map.size, faction);
     this.sites = patrolSites(map);
     this.mentor = new EntityView({ id: -20, kind: 'npc', name: '战团导师', hp: 1, maxHp: 1 }, false, assets, items, reflections);
+    this.group.matrixAutoUpdate = false;
+    this.group.updateMatrix();
     this.mentor.place(this.mentorPoint.x, this.mentorPoint.z);
     this.mentor.turnTo(this.boardPoint.x, this.boardPoint.z);
     this.group.add(this.mentor.root);
@@ -182,6 +185,10 @@ export class QuestView {
     labelElement.textContent = '冒险者告示牌';
     const label = new WorldLabel(labelElement);
     label.position.y = 2.2;
+    label.matrixAutoUpdate = false;
+    label.updateMatrix();
+    this.board.matrixAutoUpdate = false;
+    this.board.updateMatrix();
     this.board.add(label);
     this.group.add(this.board);
     scene.add(this.group);
@@ -198,7 +205,10 @@ export class QuestView {
       const root = new THREE.Group(); root.position.set(site.x, 0, site.z); root.visible = false;
       const clue = storyClue(site.clue === 'patrol' ? 0 : 1)!;
       const label2 = document.createElement('span'); label2.className = 'landmark-sign story-landmark'; label2.textContent = clue.name;
-      const text = new WorldLabel(label2); text.position.y = 1.1; root.add(text);
+      const text = new WorldLabel(label2); text.position.y = 1.1;
+      text.matrixAutoUpdate = false; text.updateMatrix();
+      root.matrixAutoUpdate = false; root.updateMatrix();
+      root.add(text);
       this.group.add(root);
       this.landmarks.push({ ...site, site, pickId: -22 - this.landmarks.length, kind: 'clue', mesh: root });
       const load = async (item: typeof clue.model, height: number, dx = 0) => {
@@ -209,7 +219,7 @@ export class QuestView {
         box.setFromObject(model);
         model.position.set(dx - (box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
         model.traverse(child => { if (child instanceof THREE.Mesh) { child.castShadow = true; child.receiveShadow = true; } });
-        reflections?.lightItem(model); root.add(model);
+        reflections?.lightItem(model); freezeTransforms(model); root.add(model);
       };
       void load(clue.model, site.clue === 'water' ? .55 : .3);
       if (site.clue === 'water') void load('bottle', .3, .5);
@@ -224,6 +234,7 @@ export class QuestView {
         mesh.receiveShadow = true;
         reflections?.lightItem(mesh);
       });
+      freezeTransforms(gltf.scene);
       this.board.add(gltf.scene);
     }).catch((error: unknown) => console.warn('载入任务告示牌素材失败', error));
 

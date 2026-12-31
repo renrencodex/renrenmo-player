@@ -8,6 +8,7 @@ import { EnhancePanel } from './enhancePanel';
 import type { ForgePhase } from './enhancePanel';
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
+import { freezeTransforms, SceneryGroup } from './scenery';
 import { buildPropBatches, disposePropBatch, marketPrograms } from './propBatches';
 import type { Decoration } from './propBatches';
 import { PROP_PACKS, queueRemainingProps, takeSceneModel, type SceneModels } from './entryModels';
@@ -78,7 +79,7 @@ type ApproachStage = 'walking' | 'confirming';
 interface Target {
   object: WorldObject;
   pickId: number;
-  root: THREE.Group;
+  root: SceneryGroup;
   marker: WorldLabel;
   markerHidden?: boolean;
   mixer?: THREE.AnimationMixer;
@@ -89,6 +90,7 @@ interface Target {
   seam?: ReturnType<typeof exposedSeam>;
   tree?: ReturnType<typeof timberTree>;
   block?: ReturnType<typeof splittingBlock>;
+  labelText?: string;
 }
 
 /** 直接点采集对象可排队到点后操作。地图导航、劈柴、点火仍要本人确认，结果以服务器为准。 */
@@ -233,14 +235,17 @@ export class InteractionView {
     };
     document.getElementById('hud')!.append(this.panel, this.notice, this.bulletin);
     for (const [i, object] of (map.sites?.objects ?? []).entries()) {
-      const root = new THREE.Group();
+      const root = new SceneryGroup();
       root.position.set(object.x, 0, object.z);
+      root.updateMatrix();
       scene.add(root);
       const label = document.createElement('span');
       label.className = 'landmark-sign';
       label.textContent = object.name;
       const marker = new WorldLabel(label);
       marker.position.y = 1.8;
+      marker.matrixAutoUpdate = false;
+      marker.updateMatrix();
       root.add(marker);
       const pickId = -100 - i;
       this.targets.push({ object, pickId, root, marker });
@@ -290,13 +295,17 @@ export class InteractionView {
         if (refined) t.marker.element.classList.add(t.object.mine === 'core' ? 'core-vein' : 'silver-vein');
         if (kind === 'rich') t.marker.element.classList.add('rich-vein');
         t.marker.position.y = Math.max(1.7, t.ore.position.y + style.label);
+        t.marker.updateMatrix?.();
+        t.ore.matrixAutoUpdate = false;
+        t.ore.updateMatrix();
         t.root.add(t.ore);
       }
       const part = refined ? assembleVein(scene, kind === 'core') : crystal ? veinGem(scene) : scene.clone();
+      freezeTransforms(part);
       t.ore.add(part);
       if (!crystal) {
         t.seam = exposedSeam(scene,t.object);
-        t.seam.update(performance.now(), this.states.get(t.object.id)?.phase === 'cooldown');
+        if (t.seam.update(performance.now(), this.states.get(t.object.id)?.phase === 'cooldown')) t.root.invalidate?.();
         this.resources.push(t.seam.root);
         t.root.add(t.seam.root);
       }
@@ -365,6 +374,7 @@ export class InteractionView {
       this.supplies=isleSupplies(log,bundle,tool);
       for (const part of Object.values(this.supplies)) {
         part.position.x=central.object.x;
+        freezeTransforms(part);
         this.scene.add(part);
         this.trackScenery(part);
       }
@@ -446,6 +456,7 @@ export class InteractionView {
               child.receiveShadow = true;
             }
           });
+          freezeTransforms(model);
           return group;
         };
         if (pack === 'camp') this.crateFactory = () => create('Crate_Wooden', .85, 1.15, 1.15);
@@ -469,7 +480,7 @@ export class InteractionView {
               t.mixer = new THREE.AnimationMixer(model);
               t.clips = gltf.animations.filter((a) => a.name.startsWith(t.object.model + ':'));
               this.animate(t, true);
-            }
+            } else freezeTransforms(model);
           }
         const add = (
           name: string,
@@ -484,6 +495,7 @@ export class InteractionView {
           const root = create(name, height, width, depth, diameter);
           root.position.set(x, 0, z);
           root.rotation.y = yaw;
+          freezeTransforms(root);
           // 首次加载先显示原件。补包时旧批次仍在显示，避免新铁匠铺与旧摊位重叠。
           if (!this.batches.length) this.scene.add(root);
           // 以营火或村庄铁砧为中心，避免同一组摆件被网格边界拆开。
@@ -590,7 +602,7 @@ export class InteractionView {
         d.root.visible = false;
         d.root.removeFromParent();
       }
-      for (const root of batches) this.scene.add(root);
+      for (const root of batches) { freezeTransforms(root); this.scene.add(root); }
       this.batches.push(...batches);
       batches.length = 0;
     } finally {
@@ -975,6 +987,7 @@ export class InteractionView {
       t.mixer.update(0);
     }
     t.phase = phase;
+    t.root.invalidate?.();
   }
   update(
     x: number,
@@ -995,10 +1008,10 @@ export class InteractionView {
     this.effects.update(x,z,dt,reduced,this.burning,lamps);
     if (frame >= this.noticeUntil && !this.notice.hidden) this.notice.hidden = true;
     for (const t of this.targets) {
-      const distance = Math.hypot(t.object.x - x, t.object.z - z);
-      const near = distance < 48;
+      const dx = t.object.x - x, dz = t.object.z - z;
+      const near = dx * dx + dz * dz < 48 * 48;
       // 远处同样可见箱盖。仅名称和点选限距，开合完成后无需再推进混合器。
-      t.marker.visible = near;
+      if (t.marker.visible !== near) t.marker.visible = near;
       if (t.object.mine || t.tree || t.block) {
         const hidden = this.selected?.id === t.object.id;
         if (t.markerHidden !== hidden) {
@@ -1006,26 +1019,26 @@ export class InteractionView {
           t.marker.element.style.visibility = hidden ? 'hidden' : '';
         }
       }
-      if (t.action?.isRunning()) t.mixer?.update(dt);
+      if (t.action?.isRunning()) { t.mixer?.update(dt); t.root.invalidate?.(); }
       const s = this.states.get(t.object.id);
       if (t.object.mine && s?.phase === 'cooldown' && s.until <= now) s.phase = 'ready';
       if (t.object.kind==='timber' || t.object.kind==='hearth') {
         const cut=t.object.kind==='timber', active=s?.phase==='cooldown' && s.until>now;
-        t.tree?.update(frame,active,reduced);
-        t.block?.update(frame,active);
+        const treeChanged=t.tree?.update(frame,active,reduced), blockChanged=t.block?.update(frame,active);
+        if (treeChanged || blockChanged) t.root.invalidate?.();
         if (near) {
           const label=cut ? active ? '树桩 · '+mineTime(s.until-now) : s?.phase==='ready' ? t.object.name : '伐木中'
             : active ? '营火 · '+mineTime(s.until-now) : '营火 · 可劈柴';
-          if (t.marker.element.textContent!==label) t.marker.element.textContent=label;
+          if (t.labelText!==label) { t.labelText=label; t.marker.element.textContent=label; }
         }
         continue;
       }
       if (t.ore) t.ore.visible = s?.phase !== 'cooldown';
-      t.seam?.update(frame,s?.phase === 'cooldown');
+      if (t.seam?.update(frame,s?.phase === 'cooldown')) t.root.invalidate?.();
       if (!near) continue;
       const label = t.object.name +
         (s?.phase === 'cooldown' ? ' · ' + (t.object.mine ? mineTime(s.until - now) : Math.max(0, Math.ceil((s.until - now) / 1000)) + ' 秒') : '');
-      if (t.marker.element.textContent !== label) t.marker.element.textContent = label;
+      if (t.labelText !== label) { t.labelText = label; t.marker.element.textContent = label; }
     }
     if (this.pending && performance.now() - this.pendingAt > 8000) {
       if (this.attempt) {

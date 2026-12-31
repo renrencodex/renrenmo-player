@@ -51,6 +51,7 @@ export class SkillParticles {
       mesh.name = `战技光效_${name}`;
       mesh.frustumCulled = false;
       mesh.visible = false;
+      mesh.matrixAutoUpdate = false;
       const batch = { mesh, positions, colors, count: 0, ready: false };
       this.batches.set(name, batch);
       scene.add(mesh);

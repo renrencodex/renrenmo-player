@@ -158,6 +158,7 @@ export class ReturnScrollFx {
   private reduced = false;
 
   constructor(scene: THREE.Scene) {
+    this.root.matrixAutoUpdate = false;
     scene.add(this.root);
     for (let i = 0; i < 6; i++) this.slots.push(this.createSlot());
   }
@@ -207,6 +208,9 @@ export class ReturnScrollFx {
     beam.frustumCulled = false;
 
     const root = new THREE.Group();
+    root.matrixAutoUpdate = false;
+    circle.matrixAutoUpdate = false;
+    points.matrixAutoUpdate = false;
     root.add(circle, beam, points);
     root.visible = false;
     this.root.add(root);
@@ -223,6 +227,7 @@ export class ReturnScrollFx {
     slot.ownerId = ownerId;
     slot.duration = RETURN_FX_DURATION[phase];
     slot.root.position.set(at.x, 0, at.z);
+    slot.root.updateMatrix();
     slot.root.visible = true;
     const look = RETURN_FX_LOOK;
     for (const material of slot.materials) {

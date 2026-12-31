@@ -68,7 +68,7 @@ export class MageEffects {
     for (const b of this.releases) if (b.owner === id) b.until = 0;
   }
   update(now: number, camera: THREE.Camera, selfId: number, selectedId: number, low: boolean, frameTime = performance.now()): void {
-    if (now >= this.activeUntil && now >= this.bows.activeUntilTime) {
+    if (now >= this.activeUntil && performance.now() >= this.bows.activeUntilTime) {
       if (this.batch.hasVisible) this.batch.hide();
       return;
     }

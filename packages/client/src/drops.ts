@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WorldLabel } from './worldLabels';
+import { freezeTransforms } from './scenery';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { ITEMS, MILITARY_STEEL_COLOR, MILITARY_STEEL_TINT } from '@mmo/shared';
 import type { DropInfo, EquipSlot, ItemId } from '@mmo/shared';
@@ -394,6 +395,8 @@ export class DropView {
   private readonly labelGap: number;
   private readonly phase: number;
   private readonly text: string;
+  private readonly labelUp = new THREE.Vector3(NaN, NaN, NaN);
+  private labelHeight = NaN;
   private age = 0;
   private popped = false;
   private disposed = false;
@@ -411,7 +414,9 @@ export class DropView {
 
     const model = assets[info.item];
     if (model) {
-      this.body.add(cloneModel(model.object));
+      const copy = cloneModel(model.object);
+      freezeTransforms(copy);
+      this.body.add(copy);
       this.releaseArmor = retainArmor(itemModelRef(info.item).file);
       this.height = model.height + HOVER_HEIGHT;
     } else {
@@ -420,13 +425,17 @@ export class DropView {
         fallbackGeometry ??= new THREE.OctahedronGeometry(FALLBACK_SIZE / 2);
         const mesh = new THREE.Mesh(fallbackGeometry, fallbackMaterial(info.item));
         mesh.position.y = FALLBACK_SIZE / 2;
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
         mesh.castShadow = true;
         this.body.add(mesh);
       }
       this.height = FALLBACK_SIZE + HOVER_HEIGHT;
       void loadItemModel(assets, info.item).then(asset => {
         if (!asset || this.disposed) return;
-        this.body.clear().add(cloneModel(asset.object));
+        const copy = cloneModel(asset.object);
+        freezeTransforms(copy);
+        this.body.clear().add(copy);
         this.releaseArmor = retainArmor(itemModelRef(info.item).file);
         reflections.lightItem(this.body);
         this.height = asset.height + HOVER_HEIGHT;
@@ -439,6 +448,8 @@ export class DropView {
     glowGeometry ??= new THREE.CircleGeometry(GLOW_RADIUS, 24).rotateX(-Math.PI / 2);
     const glow = new THREE.Mesh(glowGeometry, glowMaterial(info.item));
     glow.position.y = 0.04;
+    glow.matrixAutoUpdate = false;
+    glow.updateMatrix();
 
     const element = document.createElement('div');
     element.className = `drop-label ${info.item}`;
@@ -446,10 +457,14 @@ export class DropView {
     element.textContent = this.text;
     this.label = new WorldLabel(element);
     this.label.center.set(.5, 1);
+    this.label.matrixAutoUpdate = false;
     this.label.position.y = this.height + this.labelGap;
+    this.label.updateMatrix();
 
     this.root.add(this.body, glow, this.label);
+    this.root.matrixAutoUpdate = false;
     this.root.position.set(info.x, 0, info.z);
+    this.root.updateMatrix();
   }
 
   get labelElement(): HTMLElement { return this.label.element; }
@@ -465,8 +480,13 @@ export class DropView {
     this.body.position.y = HOVER_HEIGHT + Math.sin(this.age * BOB_SPEED + this.phase) * BOB_HEIGHT;
     this.body.rotation.y += dt * SPIN_SPEED;
     // 用标签底边沿屏幕向上留空，避免远景和高俯角下文字盖住小物品。
-    this.label.position.copy(screenUp).multiplyScalar(this.labelGap);
-    this.label.position.y += this.height;
+    if (!this.labelUp.equals(screenUp) || this.labelHeight !== this.height) {
+      this.labelUp.copy(screenUp);
+      this.labelHeight = this.height;
+      this.label.position.copy(screenUp).multiplyScalar(this.labelGap);
+      this.label.position.y += this.height;
+      this.label.updateMatrix();
+    }
     if (this.info.publicAt !== undefined || this.info.partyPublicAt !== undefined || this.info.reservedFor || this.info.ownerOnly) {
       const hint = pickupHint(this.info, serverTime);
       const text = hint ? `${this.text} · ${hint}` : this.text;

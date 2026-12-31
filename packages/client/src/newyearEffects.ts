@@ -125,10 +125,10 @@ export class Snowfall {
       if (flake.y < SNOW_MIN_Y) flake.y += SNOW_HEIGHT;
       // 绕中心盒平滑折回，不把雪花绑在镜头上；走到城边仍能感到同一场雪。
       let dx = flake.x - centerX + SNOW_EXTENT;
-      dx = ((dx % span) + span) % span;
+      if (dx < 0 || dx >= span) dx = ((dx % span) + span) % span;
       flake.x = centerX + dx - SNOW_EXTENT;
       let dz = flake.z - centerZ + SNOW_EXTENT;
-      dz = ((dz % span) + span) % span;
+      if (dz < 0 || dz >= span) dz = ((dz % span) + span) % span;
       flake.z = centerZ + dz - SNOW_EXTENT;
       const sin = flake.sinPhase, cos = flake.cosPhase;
       const sway = (s1 * cos + c1 * sin) * flake.sway;
@@ -142,7 +142,10 @@ export class Snowfall {
       matrices[o + 8] = r02 * size; matrices[o + 9] = r12 * size; matrices[o + 10] = r22 * size; matrices[o + 11] = 0;
       matrices[o + 12] = px; matrices[o + 13] = py; matrices[o + 14] = pz; matrices[o + 15] = 1;
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    const attr = this.mesh.instanceMatrix;
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, count * 16);
+    attr.needsUpdate = true;
   }
 
   dispose(): void {
@@ -447,8 +450,16 @@ export class FireworkShow {
       const c = i * 3;
       colors[c] = p.r * bright; colors[c + 1] = p.g * bright; colors[c + 2] = p.b * bright;
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    const matricesAttr = this.mesh.instanceMatrix;
+    matricesAttr.clearUpdateRanges();
+    matricesAttr.addUpdateRange(0, count * 16);
+    matricesAttr.needsUpdate = true;
+    if (this.mesh.instanceColor) {
+      const colorsAttr = this.mesh.instanceColor;
+      colorsAttr.clearUpdateRanges();
+      colorsAttr.addUpdateRange(0, count * 3);
+      colorsAttr.needsUpdate = true;
+    }
   }
 
   /** 可见粒子的世界坐标，用于单测确认烟花确实位于世界中。 */
@@ -575,7 +586,10 @@ export class KongmingLanterns {
       this.mesh.setMatrixAt(count++, this.matrix);
     }
     this.mesh.count = count;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    const attr = this.mesh.instanceMatrix;
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, count * 16);
+    attr.needsUpdate = true;
   }
 
   get activeCount(): number { return this.lanterns.filter(entry => entry.active).length; }

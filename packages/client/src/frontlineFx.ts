@@ -17,6 +17,7 @@ export class FrontlineFx {
   private readonly supplyMeshes: THREE.Mesh[] = [];
   private readonly supplyMat: THREE.MeshBasicMaterial;
   private readonly geometries: THREE.BufferGeometry[] = [];
+  private shown = false;
 
   constructor(private readonly scene: THREE.Scene) {
     const coreGeo = new THREE.OctahedronGeometry(.48, 0);
@@ -57,6 +58,7 @@ export class FrontlineFx {
       mesh.visible = false;
       this.supplyMeshes.push(mesh);
     }
+    this.group.matrixAutoUpdate = false;
     this.group.add(stone.mesh, tide.mesh, ...this.supplyMeshes);
     scene.add(this.group);
   }
@@ -64,12 +66,16 @@ export class FrontlineFx {
   update(serverNow: number, state: PvpStateView | null, carrier: { x: number; z: number } | null): void {
     const frontline = state?.frontline ?? null;
     if (!frontline) {
-      this.core.visible = false;
-      this.campMeshes.stonewatch.visible = false;
-      this.campMeshes.tidebound.visible = false;
-      for (const mesh of this.supplyMeshes) mesh.visible = false;
+      if (this.shown) {
+        this.shown = false;
+        this.core.visible = false;
+        this.campMeshes.stonewatch.visible = false;
+        this.campMeshes.tidebound.visible = false;
+        for (const mesh of this.supplyMeshes) mesh.visible = false;
+      }
       return;
     }
+    this.shown = true;
     for (const faction of ['stonewatch', 'tidebound'] as const) {
       const camp = frontline.camps[faction];
       const mesh = this.campMeshes[faction];

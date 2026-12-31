@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { freezeTransforms } from './scenery';
 
 /** 仅在独立加载的矿场模型上使用。掉落实例和行囊图标保留原配色。 */
 export function silverOre(source: THREE.Object3D) {
@@ -93,27 +94,36 @@ export function exposedSeam(source: THREE.Object3D, site: WorkSite) {
     }
   });
   if (Number.isFinite(top.y)) crystal.position.sub(top);
+  root.matrixAutoUpdate=false;
   root.position.set(point.x-site.x,point.y,point.z-site.z);
-  root.add(crystal);
+  root.updateMatrix();
+  freezeTransforms(crystal);
   const foot=crystal.clone();
   foot.position.y-=.4;
+  foot.matrixAutoUpdate=false; foot.updateMatrix();
+  root.add(crystal);
   root.add(foot);
   let lastBeat = -Infinity, strikes = 0, dim = false, pulse = 0;
   // 只有服务端确认采空才塌落。凿痕随击打加深，打断后一段时间内自行消退。
-  function update(now:number, depleted:boolean) {
+  function update(now:number, depleted:boolean): boolean {
     const age = Math.max(0, now-lastBeat);
     const flash = Math.max(0,1-age/180);
     const mark = Math.min(4,strikes)*.072 * Math.max(0,Math.min(1,(1300-age)/380));
-    if (!pulse && !flash && !mark && depleted === dim) return;
+    if (!pulse && !flash && !mark && depleted === dim) return false;
     pulse = flash + mark;
+    const shapeChanged = depleted !== dim;
     dim = depleted;
-    root.scale.y = depleted ? .56 : 1;
-    root.position.y = point.y*root.scale.y;
+    if (shapeChanged) {
+      root.scale.y = depleted ? .56 : 1;
+      root.position.y = point.y*root.scale.y;
+      root.updateMatrix();
+    }
     for (const {material,base,glow} of layers) {
       material.color.copy(base).multiplyScalar(depleted ? .27 : 1-mark);
       material.emissive.copy(glow).multiplyScalar(depleted ? 0 : 1-mark);
       if (!depleted && flash) material.emissive.lerp(flashTint,flash);
     }
+    return shapeChanged;
   }
   const flashTint = new THREE.Color(0xffdc87);
   return {root,point,update,hit(now:number, beat:number) { lastBeat=now; strikes=beat; }};
