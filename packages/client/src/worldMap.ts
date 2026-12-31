@@ -283,7 +283,7 @@ export class WorldMapPanel {
   setPlayer(x: number, z: number, yaw: number): void {
     if (x === this.player.x && z === this.player.z && yaw === this.yaw &&
       (!this.open || this.lastSecond === Math.floor(this.clock() / 1000))) return;
-    this.player = { x, z }; this.yaw = yaw;
+    this.player.x = x; this.player.z = z; this.yaw = yaw;
     if (!this.open) return;
     const now = performance.now();
     if (now - this.lastPlayerPaint >= 100) { this.lastPlayerPaint = now; this.draw(); }

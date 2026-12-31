@@ -80,6 +80,7 @@ interface Target {
   pickId: number;
   root: THREE.Group;
   marker: WorldLabel;
+  markerHidden?: boolean;
   mixer?: THREE.AnimationMixer;
   clips?: THREE.AnimationClip[];
   action?: THREE.AnimationAction;
@@ -998,7 +999,13 @@ export class InteractionView {
       const near = distance < 48;
       // 远处同样可见箱盖。仅名称和点选限距，开合完成后无需再推进混合器。
       t.marker.visible = near;
-      if (t.object.mine || t.tree || t.block) t.marker.element.style.visibility = this.selected?.id === t.object.id ? 'hidden' : '';
+      if (t.object.mine || t.tree || t.block) {
+        const hidden = this.selected?.id === t.object.id;
+        if (t.markerHidden !== hidden) {
+          t.markerHidden = hidden;
+          t.marker.element.style.visibility = hidden ? 'hidden' : '';
+        }
+      }
       if (t.action?.isRunning()) t.mixer?.update(dt);
       const s = this.states.get(t.object.id);
       if (t.object.mine && s?.phase === 'cooldown' && s.until <= now) s.phase = 'ready';

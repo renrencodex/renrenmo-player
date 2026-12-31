@@ -101,7 +101,7 @@ export function timberTree(site:Site, normalized:THREE.Object3D, log:THREE.Objec
   const bark=fitTrunk(crown,height,yaw);
   base.visible=false;
   pivot.add(crown);
-  let impact=-Infinity, fall=-Infinity;
+  let impact=-Infinity, fall=-Infinity, resting=false;
   return {
     root,point,pivot,
     dispose() { bark?.dispose(); },
@@ -110,15 +110,19 @@ export function timberTree(site:Site, normalized:THREE.Object3D, log:THREE.Objec
     update(now:number, harvested:boolean, reduced=false) {
       if (!harvested) fall=-Infinity;
       const t=Math.max(0,(now-fall)/fallMs);
-      base.visible=harvested;
-      pivot.visible=!harvested || t<1.66;
-      if (!pivot.visible) return;
+      if (base.visible!==harvested) base.visible=harvested;
+      const visible=!harvested || t<1.66;
+      if (pivot.visible!==visible) pivot.visible=visible;
+      if (!visible) return;
       const elapsed=Math.max(0,(now-impact)*.001);
       const sway = reduced ? 0 : .006*Math.sin(now*.0013+yaw);
       const shake = elapsed<.6 ? .064*Math.sin(elapsed*29)*Math.exp(-elapsed*7) : 0;
       const angle = harvested ? (t<1 ? .04*t+1.49*t*t*t : 1.53-.075*Math.sin((t-1)*24)*Math.exp(-(t-1)*9)) : sway+shake;
+      const y=blockHeight-(harvested ? THREE.MathUtils.smoothstep(t,1.06,1.66)*height*.54 : 0);
+      if (resting && angle===0 && y===blockHeight) return;
       pivot.quaternion.setFromAxisAngle(axis,angle);
-      pivot.position.y=blockHeight-(harvested ? THREE.MathUtils.smoothstep(t,1.06,1.66)*height*.54 : 0);
+      pivot.position.y=y;
+      resting=angle===0 && y===blockHeight;
     },
   };
 }
@@ -139,14 +143,15 @@ export function splittingBlock(site:Site, log:THREE.Object3D, bundle:THREE.Objec
   stack.position.set(-.38,.24,-.84);
   stack.scale.setScalar(1.8);
   root.add(block,billet,sticks,stack);
-  let impact=-Infinity;
+  let impact=-Infinity, spin=0;
   return {
     root,point,
     hit(now:number) { impact=now; },
     update(now:number, lit:boolean) {
       const elapsed=Math.max(0,(now-impact)*.001);
-      sticks.visible=lit;
-      billet.rotation.x=elapsed<.42 ? .08*Math.sin(elapsed*38)*Math.exp(-elapsed*8) : 0;
+      if (sticks.visible!==lit) sticks.visible=lit;
+      const next=elapsed<.42 ? .08*Math.sin(elapsed*38)*Math.exp(-elapsed*8) : 0;
+      if (next!==spin) { spin=next; billet.rotation.x=next; }
     },
   };
 }

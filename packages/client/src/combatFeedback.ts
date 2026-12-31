@@ -21,8 +21,9 @@ export class CombatFeedback {
   }
   update(camera: PerspectiveCamera, now: number, width: number, height: number): void {
     this.camera = camera;
+    if (!this.enabled || this.reduced.matches || this.started === -Infinity) return;
     const age = now - this.started;
-    if (!this.enabled || this.reduced.matches || age < 0 || age >= 140) { this.clear(); return; }
+    if (age < 0 || age >= 140) { this.clear(); return; }
     const fade = (1 - age / 140) ** 2;
     camera.setViewOffset(width, height, Math.sin(age * .09) * 2 * fade, Math.sin(age * .13) * fade, width, height);
     this.flash.style.opacity = String(.04 * fade);
@@ -30,7 +31,7 @@ export class CombatFeedback {
   readonly clear = (): void => {
     this.started = -Infinity;
     if (this.camera?.view?.enabled) this.camera.clearViewOffset();
-    this.flash.style.opacity = '0';
+    if (this.flash.style.opacity !== '0') this.flash.style.opacity = '0';
   };
   dispose(): void { this.clear(); this.reduced.removeEventListener('change', this.clear); this.flash.remove(); }
 }

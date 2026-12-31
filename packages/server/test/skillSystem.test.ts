@@ -58,6 +58,21 @@ describe('技能等级与技能点', () => {
     expect(p.skillRanks.battleShout).toBe(2);
   });
 
+  it('技能等级随存档状态保存，登录时恢复到玩家', () => {
+    const { world, id, p } = setup('adventurer', 30);
+    world.upgradeSkill(id, { t: 'upgradeSkill', requestId: 1, revision: 0, skill: 'battleShout' }, REGEN_DELAY_MS + 10);
+    const saved = world.getSaveState(id)!;
+    expect(saved.skillRanks).toEqual({ battleShout: 2 });
+    expect(saved.skillRevision).toBe(1);
+    const restored = world.join('重连', { send() {} }, 0, { x: 80.5, z: 80.5 }, undefined, {}, null, {
+      characterId: 9999, classId: 'adventurer', faction: 'stonewatch', appearance: defaultAppearance('male'),
+      xp: totalXpForLevel(30), equipment: { mainHand: 'blade_7' }, skillRanks: saved.skillRanks, skillRevision: saved.skillRevision,
+    });
+    expect(world['players'].get(restored)!.skillRanks.battleShout).toBe(2);
+    expect(world['players'].get(restored)!.skillRevision).toBe(1);
+    expect(p.skillRanks.battleShout).toBe(2);
+  });
+
   it('技能点不足时不能升级，低等级还不能升级未解锁技能', () => {
     const low = setup('mage', 5);
     low.world.upgradeSkill(low.id, { t: 'upgradeSkill', requestId: 1, revision: 0, skill: 'blink' }, REGEN_DELAY_MS + 10);

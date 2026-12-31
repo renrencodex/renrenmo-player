@@ -27,7 +27,8 @@ export class TouchControls {
     const button = control(id, id === 'dodge' ? '翻滚' : '跳跃', actionIcons[id]);
     const seconds = uiText('hud-skill-seconds', '');
     button.append(seconds);
-    return { id, button, seconds };
+    return { id, button, seconds, unavailable: undefined as boolean | undefined, cooling: undefined as boolean | undefined,
+      combo: undefined as boolean | undefined, cooldown: '', text: undefined as string | undefined, title: undefined as string | undefined };
   });
   private readonly pressed = new Map<number, HTMLButtonElement>();
   private attackPointer: number | null = null;
@@ -128,16 +129,23 @@ export class TouchControls {
 
   update(state: ActionAvailability, now: number): void {
     if (!this.media.matches) return;
-    for (const { button, id, seconds } of this.skills) {
+    for (const cell of this.skills) {
+      const { button, id, seconds } = cell;
       const reason = unavailableSkill(id, state.classId ?? 'adventurer', state, now);
       const left = Math.max(0, (state.cooldowns[id] ?? 0) - now);
       const text = left ? String(Math.ceil(left / 1000)) : '';
-      updateText(seconds, text);
-      if (button.disabled !== !!reason) button.disabled = !!reason;
-      if (button.title !== reason) button.title = reason;
-      button.classList.toggle('cooling', left > 0);
-      button.classList.toggle('combo-next', state.comboNext === id);
-      if (left) button.style.setProperty('--cooldown', Math.min(100, left / SKILLS[id].cooldownMs * 100) + '%');
+      if (cell.text !== text) { cell.text = text; updateText(seconds, text); }
+      const unavailable = !!reason;
+      if (cell.unavailable !== unavailable) { cell.unavailable = unavailable; button.disabled = unavailable; }
+      if (cell.title !== reason) { cell.title = reason; if (button.title !== reason) button.title = reason; }
+      const cooling = left > 0;
+      if (cell.cooling !== cooling) { cell.cooling = cooling; button.classList.toggle('cooling', cooling); }
+      const combo = state.comboNext === id;
+      if (cell.combo !== combo) { cell.combo = combo; button.classList.toggle('combo-next', combo); }
+      if (left) {
+        const cooldown = Math.min(100, left / SKILLS[id].cooldownMs * 100) + '%';
+        if (cell.cooldown !== cooldown) { cell.cooldown = cooldown; button.style.setProperty('--cooldown', cooldown); }
+      }
     }
   }
 

@@ -2448,7 +2448,7 @@ export class World {
     if (p.level < ULTIMATE_LEVEL) return reject('ultimateLevel');
     if (p.ultimateCharge < ULTIMATE_CHARGE_MAX) return reject('charge');
     if (p.lootWrites) return reject('busy');
-    if (p.motion || p.mageCast || p.profession.sequence || p.reviveCast) return reject('busy');
+    if (p.motion || p.mageCast || p.profession.sequence || p.reviveCast || this.interactions.busy(p.id) || this.relics.channeling(p)) return reject('busy');
     const skill = ultimateForClass(p.classId);
     if (p.returnCast) this.cancelReturnCast(p, '施放终极技能打断了回城卷引导。');
     if (p.classId === 'knight') {
@@ -2873,7 +2873,7 @@ export class World {
       this.startCombatMotion(p, center, 'charge', now);
     } else if (skill === 'counter') {
       const empowered = p.counterEmpoweredUntil > now;
-      const multiplier = empowered ? COUNTER_EMPOWERED_MULTIPLIER : COUNTER_DAMAGE_MULTIPLIER;
+      const multiplier = (empowered ? COUNTER_EMPOWERED_MULTIPLIER : COUNTER_DAMAGE_MULTIPLIER) * def.power;
       this.dealDamage(p, target!, Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * multiplier)), now, undefined,
         { counter: true, ...(empowered ? { counterEmpowered: true } : {}) }, 'melee');
       if (empowered && !target!.dead && target!.kind === 'monster' && !target!.elite && target !== this.boss && !target!.relicGuard) {
@@ -2987,7 +2987,8 @@ export class World {
     const recipient = mates[0] ?? p;
     recipient.profession.blessing = {
       from: p.id, until: now + def.durationMs,
-      damage: KNIGHT_BLESSING_DAMAGE_MULTIPLIER, reduction: KNIGHT_BLESSING_DAMAGE_TAKEN_MULTIPLIER,
+      damage: 1 + (KNIGHT_BLESSING_DAMAGE_MULTIPLIER - 1) * def.power,
+      reduction: 1 - (1 - KNIGHT_BLESSING_DAMAGE_TAKEN_MULTIPLIER) * def.power,
     };
     p.lastCombatAt = now;
     this.messages.broadcastNear(p.id, { t: 'technique', id: p.id, skill, target: recipient.id,
@@ -3186,7 +3187,7 @@ export class World {
     const radius = target.kind === 'monster' ? target.combatRadius : .45;
     if (Math.hypot(target.x - p.x, target.z - p.z) > CHARGE_HIT_RANGE + radius ||
       !this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) return;
-    this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * CHARGE_DAMAGE_MULTIPLIER)), now,
+    this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * CHARGE_DAMAGE_MULTIPLIER * this.skillEff(p, 'charge').power)), now,
       undefined, { charge: true }, 'melee');
     if (!target.dead && target.kind === 'monster' && !target.elite && target !== this.boss && !target.relicGuard) {
       target.stunnedUntil = now + CHARGE_STUN_MS;

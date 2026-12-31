@@ -130,6 +130,7 @@ export class Footprints {
   private budget = HIGH;
   private now = 0;
   private local = true;
+  private activeUntil = -Infinity;
 
   constructor(private readonly map: GameMap, private readonly layers: Uint8Array,
     private readonly reserved: ReadonlySet<number>, private readonly atlas?: THREE.Texture, private warmWebGL = false) {
@@ -186,6 +187,7 @@ export class Footprints {
     slot.local = this.local;
     slot.birth = this.now;
     slot.duration = surface.ms;
+    this.activeUntil = Math.max(this.activeUntil, this.now + surface.ms);
     slot.strength = surface.opacity;
     slot.side = side;
     slot.boots = boots;
@@ -215,6 +217,13 @@ export class Footprints {
       this.nearby[i] = actor;
     }
     for (const actor of this.nearby) actor.sampleFeet(now, this.emit);
+    if (now >= this.activeUntil) {
+      if (this.mesh.count) this.mesh.count = 0;
+      this.painted.length = 0;
+      this.mesh.visible = this.warmWebGL;
+      this.warmWebGL = false;
+      return;
+    }
     let count = 0, firstMatrix = HIGH.count, endMatrix = 0, firstStamp = HIGH.count, endStamp = 0;
     for (let i = 0; i < this.budget.count; i++) {
       const slot = this.slots[i];
@@ -249,6 +258,7 @@ export class Footprints {
 
   clear(): void {
     for (const slot of this.slots) slot.duration = 0;
+    this.activeUntil = -Infinity;
     this.painted.length = this.nearby.length = this.mesh.count = 0;
     this.mesh.visible = false;
   }

@@ -34,6 +34,7 @@ interface Fadable {
   meshes: THREE.Mesh[];
   materials: { material: THREE.Material; opacity: number; transparent: boolean; depthWrite: boolean }[];
   opacity: number;
+  applied?: boolean;
 }
 
 interface HouseView {
@@ -174,11 +175,18 @@ export class VillageBuildings {
       house.low.visible = !house.high;
       if (house.low.visible) {
         house.lowRoof.visible = !inside;
-        for (const side of SIDES) house.lowWalls[side]!.visible = !inside || side !== this.cameraSide(house, camera);
+        const cameraSide = inside ? this.cameraSide(house, camera) : null;
+        for (const side of SIDES) house.lowWalls[side]!.visible = side !== cameraSide;
       }
-      const doorDistance = Math.min(...house.doors.map(cell => Math.hypot(local.x - cell.x - .5, local.z - cell.z - .5)));
-      if (doorDistance < INTERIOR_LOAD_DISTANCE || inside) this.requestInterior();
-      const showInterior = inside || doorDistance < INTERIOR_SHOW_DISTANCE;
+      // 只比较整数坐标到门槛的平方距离，避免每帧为每栋房屋分配门格数组。
+      let doorDistance2 = Infinity;
+      for (const cell of house.doors) {
+        const dx = local.x - cell.x - .5, dz = local.z - cell.z - .5;
+        const distance2 = dx * dx + dz * dz;
+        if (distance2 < doorDistance2) doorDistance2 = distance2;
+      }
+      if (doorDistance2 < INTERIOR_LOAD_DISTANCE ** 2 || inside) this.requestInterior();
+      const showInterior = inside || doorDistance2 < INTERIOR_SHOW_DISTANCE ** 2;
       if (showInterior && !house.interior && created < 2) {
         const source = this.interiorModels.get(house.obstacle.houseId);
         if (source) { this.createInterior(house, source); created++; }
@@ -336,9 +344,12 @@ export class VillageBuildings {
   }
 
   private fadeTo(item: Fadable, target: number, dt: number): void {
+    // 停在目标透明度时不再逐帧写材质、投影标志和可见性；室内淡出仍按原公式过渡。
+    if (item.applied && item.opacity === target) return;
     const next = item.opacity + (target - item.opacity) * (1 - Math.exp(-Math.min(dt, .1) * 14));
     if (Math.abs(next - item.opacity) < .001 && Math.abs(target - next) > .001) return;
     item.opacity = Math.abs(next - target) < .005 ? target : next;
+    item.applied = true;
     item.group.visible = item.opacity > .045;
     for (const { material, opacity, transparent, depthWrite } of item.materials) {
       material.opacity = opacity * item.opacity;

@@ -110,7 +110,11 @@ export class ActionBar {
   private selected = 0;
   private pending: ActionBinding | undefined;
   private state: ActionAvailability = { hp: 0, maxHp: 1, level: 1, items: {}, cooldowns: {}, potionReadyAt: 0 };
-  private readonly cells: { button: HTMLButtonElement; count: HTMLElement; seconds: HTMLElement }[] = [];
+  private readonly cells: {
+    button: HTMLButtonElement; count: HTMLElement; seconds: HTMLElement;
+    baseTitle: string; titleReason?: string; unavailable?: boolean; cooling?: boolean; combo?: boolean;
+    cooldown?: string; quantity?: number; countdown?: number;
+  }[] = [];
 
   constructor() {
     this.element.className = 'action-slots';
@@ -181,7 +185,7 @@ export class ActionBar {
         else this.bindings[i] = binding;
         this.dragFrom = undefined; this.save(); this.render();
       };
-      this.cells.push({ button, count, seconds }); this.element.append(button);
+      this.cells.push({ button, count, seconds, baseTitle: '' }); this.element.append(button);
     }
     this.render();
   }
@@ -230,7 +234,8 @@ export class ActionBar {
     try { localStorage.setItem(this.storageKey, JSON.stringify(this.bindings)); } catch { /* 隐私模式仍保留本次会话的设置。 */ }
   }
   private render(): void {
-    this.cells.forEach(({ button, count, seconds }, i) => {
+    this.cells.forEach((cell, i) => {
+      const { button, count, seconds } = cell;
       const binding = this.bindings[i];
       const label = binding?.kind === 'item' ? compactItems[binding.id] ?? ITEMS[binding.id].name
         : binding ? this.label(binding) : '设置';
@@ -238,8 +243,18 @@ export class ActionBar {
       button.replaceChildren(binding ? bindingIcon(binding) : uiText('empty-slot', '+'),
         uiText('hud-key', keyFor(i)), count, seconds, uiText('hud-action-label', label));
       button.setAttribute('aria-keyshortcuts', keyFor(i));
+      cell.baseTitle = this.baseTitle(i, binding);
+      cell.titleReason = undefined;
     });
     this.update(this.state, performance.now());
+  }
+
+  private baseTitle(index: number, binding: ActionBinding | null | undefined): string {
+    if (!binding) return `${keyFor(index)} · 空快捷格，点击设置`;
+    const description = binding.kind === 'skill'
+      ? skillDescription(binding.id, this.pistol) + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].rageCost ? `消耗 ${SKILLS[binding.id].rageCost} 怒气。` : ''}${SKILLS[binding.id].holyCost ? `消耗 ${SKILLS[binding.id].holyCost} 圣能。` : ''}${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : ''}`
+      : ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '');
+    return `${keyFor(index)} · ${this.label(binding)} ${description} `;
   }
   activate(index: number): void {
     if (this.editor.open) return;
@@ -266,24 +281,49 @@ export class ActionBar {
   }
   update(state: ActionAvailability, now: number): void {
     this.state = state;
-    this.cells.forEach(({ button, count, seconds }, i) => {
+    for (let i = 0; i < this.cells.length; i++) {
+      const cell = this.cells[i]!, button = cell.button;
       const binding = this.bindings[i];
       const reason = binding ? this.unavailable(binding, now) : '';
       const until = !binding ? 0 : binding.kind === 'skill' ? Math.max(state.cooldowns[binding.id] ?? 0, isMageSpell(binding.id) ? state.spellReadyAt ?? 0 : 0) : state.potionReadyAt;
       const left = Math.max(0, until - now);
       const duration = binding?.kind === 'skill' ? SKILLS[binding.id].cooldownMs : POTION_COOLDOWN_MS;
-      button.classList.toggle('unavailable', !!reason); button.classList.toggle('cooling', left > 0);
-      button.classList.toggle('combo-next', binding?.kind === 'skill' && state.comboNext === binding.id);
-      button.style.setProperty('--cooldown', `${Math.min(100, left / duration * 100)}%`);
-      const quantity = binding?.kind === 'item' ? String(state.items[binding.id] ?? 0) : '';
-      const countdown = left ? String(Math.ceil(left / 1000)) : '';
-      updateText(count, quantity);
-      updateText(seconds, countdown);
-      const description = binding?.kind === 'skill' ? skillDescription(binding.id, this.pistol) + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].rageCost ? `消耗 ${SKILLS[binding.id].rageCost} 怒气。` : ''}${SKILLS[binding.id].holyCost ? `消耗 ${SKILLS[binding.id].holyCost} 圣能。` : ''}${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : ''}` : binding?.kind === 'item' ? ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '') : '';
-      const title = binding ? `${keyFor(i)} · ${this.label(binding)} ${description} ${reason}` : `${keyFor(i)} · 空快捷格，点击设置`;
-      if (button.title !== title) { button.title = title; button.setAttribute('aria-label', title); }
-      if (button.getAttribute('aria-disabled') !== String(!!reason)) button.setAttribute('aria-disabled', String(!!reason));
-    });
+      const unavailable = !!reason;
+      if (cell.unavailable !== unavailable) {
+        cell.unavailable = unavailable;
+        button.classList.toggle('unavailable', unavailable);
+        button.setAttribute('aria-disabled', String(unavailable));
+      }
+      const cooling = left > 0;
+      if (cell.cooling !== cooling) { cell.cooling = cooling; button.classList.toggle('cooling', cooling); }
+      const combo = binding?.kind === 'skill' && state.comboNext === binding.id;
+      if (cell.combo !== combo) { cell.combo = combo; button.classList.toggle('combo-next', combo); }
+      if (cooling) {
+        const cooldown = `${Math.min(100, left / duration * 100)}%`;
+        if (cell.cooldown !== cooldown) { cell.cooldown = cooldown; button.style.setProperty('--cooldown', cooldown); }
+      } else if (cell.cooldown !== '0%') {
+        cell.cooldown = '0%';
+        button.style.setProperty('--cooldown', '0%');
+      }
+      const quantity = binding?.kind === 'item' ? state.items[binding.id] ?? 0 : -1;
+      if (cell.quantity !== quantity) {
+        cell.quantity = quantity;
+        updateText(cell.count, quantity < 0 ? '' : String(quantity));
+      }
+      const countdown = left ? Math.ceil(left / 1000) : 0;
+      if (cell.countdown !== countdown) {
+        cell.countdown = countdown;
+        updateText(cell.seconds, countdown ? String(countdown) : '');
+      }
+      if (cell.titleReason !== reason) {
+        cell.titleReason = reason;
+        const title = binding ? `${cell.baseTitle}${reason}` : cell.baseTitle;
+        if (button.title !== title) {
+          button.title = title;
+          button.setAttribute('aria-label', title);
+        }
+      }
+    }
   }
   assignItem(id: ActionBinding & { kind: 'item' }): void { this.pending = id; this.openEditor(0, true); }
   assignSkill(id: SkillId): void {

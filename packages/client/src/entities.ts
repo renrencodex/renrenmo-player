@@ -506,8 +506,6 @@ export class EntityView {
   private readonly monsterKind?: MonsterKind;
   private readonly creatureMaterials = new CreatureMaterials();
   private hpShown = NaN;
-  private readonly creatureMeshes: THREE.Mesh[] = [];
-  private creatureShadows = true;
   private foreground = true;
   private simpleShadow = false;
   private playerLod?: PlayerLod;
@@ -763,13 +761,6 @@ export class EntityView {
     this.setGlow?.setReduced(reduced);
   }
 
-  /** 手机低画质单独控制怪物材质和投影；玩家、NPC 的衣装质量仍由 setReducedDetail 决定。 */
-  setCreatureDetail(reduced: boolean, castShadow: boolean): void {
-    this.creatureShadows = castShadow;
-    this.creatureMaterials.setReducedDetail(reduced);
-    for (const mesh of this.creatureMeshes) mesh.castShadow = castShadow;
-  }
-
   setForeground(foreground: boolean): void {
     if (this.foreground === foreground) return;
     this.foreground = foreground;
@@ -871,26 +862,33 @@ export class EntityView {
     const look = creatureLook(this.monsterKind!, this.level);
     model.scale.multiplyScalar(look.scale);
     this.height = source.height * look.scale;
+    // 一个等级的多种网格常共用同一材质；每个实体只复制一份，受击闪烁和距离细节也只需更新一次。
+    const copiesBySource = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    const center = new THREE.Vector3();
     model.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = this.creatureShadows;
+      mesh.castShadow = true;
       mesh.receiveShadow = true;
-      this.creatureMeshes.push(mesh);
       // 通用人物包围球只覆盖人形动作，巨龙的翼展和尾巴远大于它；场上只有一只，关闭裁剪更稳妥。
       if (this.monsterKind === 'ancientDragon') mesh.frustumCulled = false;
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const copies = materials.map((material) => {
-        const copy = this.creatureMaterials.clone(material as THREE.MeshStandardMaterial, this.reflections, look);
-        this.ownedMaterials.push({ material: copy, color: copy.color.clone(), emissive: copy.emissive.clone() });
+        let copy = copiesBySource.get(material);
+        if (!copy) {
+          copy = this.creatureMaterials.clone(material as THREE.MeshStandardMaterial, this.reflections, look);
+          copiesBySource.set(material, copy);
+          this.ownedMaterials.push({ material: copy, color: copy.color.clone(), emissive: copy.emissive.clone() });
+        }
         return copy;
       });
       mesh.material = Array.isArray(mesh.material) ? copies : copies[0];
       this.reflections?.surfaces.programs?.prepareShadow(mesh);
       if (copies.some(material => material.userData.creatureSkin === 1)) {
-        const center = new THREE.Vector3();
         mesh.onBeforeRender = (renderer, _scene, camera) => {
-          this.root.getWorldPosition(center).applyMatrix4(camera.matrixWorldInverse);
+          // 渲染前场景已经更新世界矩阵，直接取根节点位置，避免每个网格重新向上更新骨骼/父链。
+          const world = this.root.matrixWorld.elements;
+          center.set(world[12]!, world[13]!, world[14]!).applyMatrix4(camera.matrixWorldInverse);
           const depth = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? Math.max(.01, -center.z) : 1;
           // 使用绘制缓冲区的实际像素，兼顾设备像素比和动态分辨率。
           const pixels = this.height * camera.projectionMatrix.elements[5] * renderer.domElement.height / (2 * depth);
@@ -2321,7 +2319,6 @@ export class EntityView {
   private clearOutfit(): void {
     this.unbatchOutfit();
     this.outfitDirty = false;
-    this.creatureMeshes.length = 0;
     this.contacts = undefined;
     this.relicBag?.removeFromParent();
     for (const slot of EQUIP_SLOTS) {
@@ -2568,7 +2565,7 @@ export class EntityView {
     this.professionPose?.restore();
     this.stridePose?.restore();
     this.shieldPose?.restore();
-    this.mixer?.update(dt);
+    if (!(this.dead && this.current === this.death && this.death && !this.death.isRunning())) this.mixer?.update(dt);
     this.applyRidePose();
     if (this.stridePose) {
       // 90° 换向与两段跑步片段的交叉淡化同步，停止时回到原始站姿。

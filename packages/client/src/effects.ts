@@ -53,7 +53,10 @@ export class FloatingTexts {
   private readonly active: FloatingText[] = [];
   private readonly pool: WorldLabel[] = [];
 
-  constructor(private readonly scene: THREE.Scene) {}
+  constructor(private readonly scene: THREE.Scene) {
+    // 首次命中、击杀时直接复用开场准备的节点，不在战斗帧创建 DOM。
+    for (let i = 0; i < 8; i++) this.pool.push(new WorldLabel(document.createElement('div')));
+  }
 
   /** 在 (x, y, z) 冒出一段文字。className 用来区分“我打出的伤害”和“我受到的伤害”。 */
   spawn(x: number, y: number, z: number, text: string, className: string): void {

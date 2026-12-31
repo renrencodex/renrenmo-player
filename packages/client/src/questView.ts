@@ -124,6 +124,7 @@ export class QuestView {
   private readonly navigation: QuestNavigation;
   private readonly rendered = { story: '', weekly: '', active: '', offers: '' };
   private markerSignature = '';
+  private hintSignature = '';
   private state: QuestSnapshot | null = null;
   private nearMentor = false;
   private nearBoard = false;
@@ -443,15 +444,40 @@ export class QuestView {
     // 新的任务快照已在 render 中刷新按钮。沿途只在交互条件变化时重算。
     if (nearMentor !== this.nearMentor || nearBoard !== this.nearBoard ||
         nearOfficer !== this.nearOfficer || wasMoving !== moving) this.renderActions();
-    const next = this.mineVisit ? `正在前往${this.mineVisit.object.name} · ${Math.ceil(distance(this.mineVisit.object.at,x,z))} 米` : this.pendingVisit ? `正在前往${this.pendingVisit.kind === 'mentor' ? '导师' : this.pendingVisit.kind === 'board' ? '告示牌' : this.pendingVisit.kind === 'officer' ? '悬赏官' : '调查点'} · ` +
-      `${Math.ceil(distance(this.pendingVisit, x, z))} 米 · 点地面可取消` : this.huntVisit ?
-      `正在前往${this.huntVisit.live ? '最近的' : ''}${this.huntVisit.name}${this.huntVisit.live ? '' : '的刷新地点'} · ` +
-      `${Math.ceil(distance(this.huntVisit.destination, x, z))} 米 · 点地面可取消` :
-      this.nearMentor ? '导师就在身边' : this.nearBoard ? '可在告示牌管理委托' : this.nearOfficer ? '可在悬赏官处管理本周悬赏' :
-      `导师 ${heading(this.mentorPoint, x, z)} ${Math.ceil(distance(this.mentorPoint, x, z))} 米 · ` +
-      `告示牌 ${heading(this.boardPoint, x, z)} ${Math.ceil(distance(this.boardPoint, x, z))} 米 · ` +
-      `悬赏官 ${heading(this.officerPoint, x, z)} ${Math.ceil(distance(this.officerPoint, x, z))} 米`;
-    updateText(this.hint, next);
+    let signature: string;
+    let next: string;
+    if (this.mineVisit) {
+      const meters = Math.ceil(distance(this.mineVisit.object.at, x, z));
+      signature = `mine|${this.mineVisit.object.name}|${meters}`;
+      next = `正在前往${this.mineVisit.object.name} · ${meters} 米`;
+    } else if (this.pendingVisit) {
+      const kind = this.pendingVisit.kind === 'mentor' ? '导师' : this.pendingVisit.kind === 'board' ? '告示牌' : this.pendingVisit.kind === 'officer' ? '悬赏官' : '调查点';
+      const meters = Math.ceil(distance(this.pendingVisit, x, z));
+      signature = `visit|${kind}|${meters}`;
+      next = `正在前往${kind} · ${meters} 米 · 点地面可取消`;
+    } else if (this.huntVisit) {
+      const meters = Math.ceil(distance(this.huntVisit.destination, x, z));
+      signature = `hunt|${this.huntVisit.live}|${this.huntVisit.name}|${meters}`;
+      next = `正在前往${this.huntVisit.live ? '最近的' : ''}${this.huntVisit.name}${this.huntVisit.live ? '' : '的刷新地点'} · ` +
+        `${meters} 米 · 点地面可取消`;
+    } else if (this.nearMentor) {
+      signature = 'near-mentor'; next = '导师就在身边';
+    } else if (this.nearBoard) {
+      signature = 'near-board'; next = '可在告示牌管理委托';
+    } else if (this.nearOfficer) {
+      signature = 'near-officer'; next = '可在悬赏官处管理本周悬赏';
+    } else {
+      const mentorHeading = heading(this.mentorPoint, x, z), mentorMeters = Math.ceil(distance(this.mentorPoint, x, z));
+      const boardHeading = heading(this.boardPoint, x, z), boardMeters = Math.ceil(distance(this.boardPoint, x, z));
+      const officerHeading = heading(this.officerPoint, x, z), officerMeters = Math.ceil(distance(this.officerPoint, x, z));
+      signature = `far|${mentorHeading}|${mentorMeters}|${boardHeading}|${boardMeters}|${officerHeading}|${officerMeters}`;
+      next = `导师 ${mentorHeading} ${mentorMeters} 米 · 告示牌 ${boardHeading} ${boardMeters} 米 · ` +
+        `悬赏官 ${officerHeading} ${officerMeters} 米`;
+    }
+    if (signature !== this.hintSignature) {
+      this.hintSignature = signature;
+      updateText(this.hint, next);
+    }
   }
 
   private render(): void {

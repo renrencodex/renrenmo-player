@@ -10,6 +10,7 @@ const CAPACITY = 768;
 /** 同一贴图的公告板与地面光环合成一次绘制，人数增加不会增加材质或绘制调用。 */
 export class SkillParticles {
   private disposed = false;
+  private visible = false;
   private readonly batches = new Map<SkillTexture, {
     mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
     positions: THREE.BufferAttribute;
@@ -103,14 +104,30 @@ export class SkillParticles {
   }
 
   end(): void {
+    let visible = false;
     for (const { mesh, positions, colors, count } of this.batches.values()) {
       mesh.visible = count > 0;
       mesh.geometry.setDrawRange(0, count * 6);
       if (!count) continue;
+      visible = true;
       positions.clearUpdateRanges(); positions.addUpdateRange(0, count * 12); positions.needsUpdate = true;
       colors.clearUpdateRanges(); colors.addUpdateRange(0, count * 16); colors.needsUpdate = true;
     }
+    this.visible = visible;
   }
+
+  /** 没有活动特效时收起上一帧的网格，避免每帧重设批次。 */
+  hide(): void {
+    if (!this.visible) return;
+    this.visible = false;
+    for (const batch of this.batches.values()) {
+      batch.mesh.visible = false;
+      if (batch.count) batch.mesh.geometry.setDrawRange(0, 0);
+      batch.count = 0;
+    }
+  }
+
+  get hasVisible(): boolean { return this.visible; }
 
   get stats(): { quads: number; drawCalls: number } {
     let quads = 0, drawCalls = 0;

@@ -3,7 +3,7 @@ import type { AttributeState, CharacterClass, CharacterInfo, MageCast, MonsterAf
 import { isMageSpell, isPistol, SPARK_MAX_STACKS, TALENT_MIN_LEVEL ,
   MONSTERS, MONSTER_AFFIXES, monsterLevelTitle, monsterResistances } from '@mmo/shared';
 import type { SkillEffectId } from '@mmo/shared';
-import { ActionBar } from './actionBar';
+import { ActionBar, type ActionAvailability } from './actionBar';
 import { TouchControls } from './touchControls';
 import { MouseSkillBar } from './mouseSkills';
 import type { MouseAction, MouseSlot } from './mouseSkills';
@@ -333,6 +333,12 @@ export class Hud {
   private readonly weaponPower = uiText('hud-weapon-power', '');
   private readonly sparkLabel = uiText('hud-spark-label', '星火');
   private readonly chargePips = document.createElement('span');
+  private sparkCharge = -1;
+  private reloadFillWidth = '';
+  private bossShownText: string | null = null;
+  private bossShownTitle = '';
+  private bossShownAlive = false;
+  private bossShownEnraged = false;
   private firearm: FirearmState = { rounds: 0, reloadUntil: null };
   private readonly firearmPanel = document.createElement('div');
   private readonly ammo = uiText('hud-ammo', '');
@@ -344,6 +350,10 @@ export class Hud {
   private readonly actionBar = new ActionBar();
   readonly touch = new TouchControls(this.actionBar.element);
   private readonly mouseSkills = new MouseSkillBar();
+  private readonly actionState: ActionAvailability = {
+    classId: 'adventurer', mana: 0, maxMana: 0, spellReadyAt: 0, casting: false,
+    hp: 0, maxHp: 1, level: 1, items: {}, cooldowns: {}, potionReadyAt: 0,
+  };
   private currentItems: Inventory = {};
   private readonly bagButton = document.createElement('button');
   private readonly dailyButton = document.createElement('button');
@@ -355,6 +365,11 @@ export class Hud {
   private readonly pvpWeekly = uiText('hud-pvp-weekly', '');
   private pvpState: PvpStateView | null = null;
   private lastPvpSecond = -1;
+  private pvpActive?: boolean;
+  private pvpFrenzy?: boolean;
+  private pvpWanted?: boolean;
+  private pvpTitleAttr = '';
+  private pvpAriaLabel = '';
   private festivalReady = false;
   private dailyNotice = false;
   private festivalPhase: NewyearPhase = 'before';
@@ -764,6 +779,9 @@ export class Hud {
     this.spellReadyAt = 0;
     this.setCast(null);
     this.setMana(0, 0);
+    this.sparkCharge = -1;
+    this.reloadFillWidth = '';
+    this.bossShownText = null;
     this.rage = this.holy = 0; this.arcaneCharge = 0;
     this.setUltimate({ charge: 0, ready: false, level: 1, skill: 'ultWarrior' });
     updateHidden(this.classBar, true); updateHidden(this.arcaneText, true);
@@ -884,12 +902,14 @@ export class Hud {
     if (this.pvpWeekly.textContent !== weekText) this.pvpWeekly.textContent = weekText;
     updateHidden(this.pvpHeat, !heat);
     updateHidden(this.pvpWeekly, !weekText);
-    this.pvpButton.classList.toggle('active', !!front);
-    this.pvpButton.classList.toggle('frenzy', front?.phase === 'frenzy');
-    this.pvpButton.classList.toggle('wanted', isWantedHeat(state.heat));
-    this.pvpButton.title = desc ? `${title}：${desc}` : title;
-    this.pvpButton.setAttribute('aria-label',
-      `${title}，${detail}${desc ? '，' + desc : ''}${heat ? '，' + heat : ''}${weekText ? '，' + weekText : ''}。点击打开世界地图。`);
+    const active = !!front, frenzy = front?.phase === 'frenzy', wanted = isWantedHeat(state.heat);
+    if (this.pvpActive !== active) { this.pvpActive = active; this.pvpButton.classList.toggle('active', active); }
+    if (this.pvpFrenzy !== frenzy) { this.pvpFrenzy = frenzy; this.pvpButton.classList.toggle('frenzy', frenzy); }
+    if (this.pvpWanted !== wanted) { this.pvpWanted = wanted; this.pvpButton.classList.toggle('wanted', wanted); }
+    const titleAttr = desc ? `${title}：${desc}` : title;
+    if (this.pvpTitleAttr !== titleAttr) { this.pvpTitleAttr = titleAttr; this.pvpButton.title = titleAttr; }
+    const aria = `${title}，${detail}${desc ? '，' + desc : ''}${heat ? '，' + heat : ''}${weekText ? '，' + weekText : ''}。点击打开世界地图。`;
+    if (this.pvpAriaLabel !== aria) { this.pvpAriaLabel = aria; this.pvpButton.setAttribute('aria-label', aria); }
   }
 
   setMap(map: GameMap, atlases?: import('./prepareMap').MapAtlases): void {
@@ -1291,6 +1311,8 @@ export class Hud {
   }
 
   private setSparkCharge(charge: number): void {
+    if (this.sparkCharge === charge) return;
+    this.sparkCharge = charge;
     const label = charge >= SPARK_MAX_STACKS ? '过载' : '星火';
     if (this.sparkLabel.textContent !== label) this.sparkLabel.textContent = label;
     const aria = `${label} ${charge} / ${SPARK_MAX_STACKS}`;
@@ -1315,7 +1337,11 @@ export class Hud {
     const text = `${state.rounds} / ${magazineSize} · 备用 ∞`;
     const hint = this.currentHp <= 0 ? '倒地后需要重新装填'
       : reloading ? `换弹中 ${(left / 1000).toFixed(1)} 秒` : state.rounds === 0 ? '等待自动换弹' : `移动可射击与换弹 · 跑射伤害 -${this.level >= 25 ? 10 : 20}%`;
-    this.reloadFill.style.width = reloading ? `${Math.round((1 - left / reloadMs) * 100)}%` : '0%';
+    const fillWidth = reloading ? `${Math.round((1 - left / reloadMs) * 100)}%` : '0%';
+    if (this.reloadFillWidth !== fillWidth) {
+      this.reloadFillWidth = fillWidth;
+      this.reloadFill.style.width = fillWidth;
+    }
     updateDisabled(this.reloadButton, this.currentHp <= 0 || reloading || state.rounds >= magazineSize);
     if (this.ammo.textContent === text && this.reloadHint.textContent === hint) return;
     updateText(this.ammo, text);
@@ -1330,15 +1356,14 @@ export class Hud {
     this.bag.setUsability(alive, canHeal, reason, now >= this.potionReadyAt,
       this.classId === 'mage' && this.mana < this.maxMana);
     const synergyNext = this.synergyHighlight(now);
-    const state = {
-      classId: this.classId, mana: this.mana, maxMana: this.maxMana, spellReadyAt: this.spellReadyAt,
-      casting: !!this.mageCast, hp: this.currentHp, maxHp: this.maxHp, level: this.level, items: this.currentItems,
-      cooldowns: this.skillCooldowns, potionReadyAt: this.potionReadyAt, comboNext: synergyNext,
-      rage: this.rage, holy: this.holy,
-      firearm: this.currentWeapon && ITEMS[this.currentWeapon].weapon?.kind === 'pistol' ? this.firearm : undefined,
-    };
+    const state = this.actionState;
+    state.classId = this.classId; state.mana = this.mana; state.maxMana = this.maxMana; state.spellReadyAt = this.spellReadyAt;
+    state.casting = !!this.mageCast; state.hp = this.currentHp; state.maxHp = this.maxHp; state.level = this.level;
+    state.items = this.currentItems; state.cooldowns = this.skillCooldowns; state.potionReadyAt = this.potionReadyAt;
+    state.comboNext = synergyNext; state.rage = this.rage; state.holy = this.holy;
+    state.firearm = this.currentWeapon && ITEMS[this.currentWeapon].weapon?.kind === 'pistol' ? this.firearm : undefined;
     this.renderSynergy(now);
-    if (this.ultimateButton) this.ultimateButton.disabled = this.ultimateLevel < ULTIMATE_LEVEL || !this.ultimateReady || !alive;
+    if (this.ultimateButton) updateDisabled(this.ultimateButton, this.ultimateLevel < ULTIMATE_LEVEL || !this.ultimateReady || !alive);
     this.actionBar.update(state, now);
     this.touch.update(state, now);
     this.mouseSkills?.update(state, now);
@@ -1409,6 +1434,10 @@ export class Hud {
   }
 
   setBossStatus(text: string | null, title = '', alive = false, enraged = false): void {
+    if (this.bossShownText === text && this.bossShownTitle === title &&
+        this.bossShownAlive === alive && this.bossShownEnraged === enraged) return;
+    this.bossShownText = text; this.bossShownTitle = title;
+    this.bossShownAlive = alive; this.bossShownEnraged = enraged;
     if (this.bossName.textContent !== title) this.bossName.textContent = title;
     if (this.bossText.textContent !== (text ?? '')) this.bossText.textContent = text ?? '';
     const hidden = !text;

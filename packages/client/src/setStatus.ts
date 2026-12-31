@@ -57,14 +57,22 @@ export class SetStatusPanel {
   }
 
   update(now: number, serverNow: number): void {
-    const effects = this.state.effects.filter(effect => effect.until > serverNow);
+    const effects = this.state.effects;
     const shield = this.state.shield;
-    const signature = `${shield ?? ''}|${effects.map(effect => `${effect.set}:${effect.effect}:${Math.ceil((effect.until - serverNow) / 1000)}`).join(',')}`;
+    let signature = shield === undefined ? '' : String(shield);
+    for (let i = 0; i < effects.length; i++) {
+      const effect = effects[i]!;
+      if (effect.until <= serverNow) continue;
+      signature += `|${effect.set}:${effect.effect}:${Math.ceil((effect.until - serverNow) / 1000)}`;
+    }
+    // 没有效果、护盾和闪烁时不需要每帧访问状态条 DOM。
+    if (!signature && this.flashUntil <= 0 && this.element.hidden) return;
     if (signature !== this.lastSignature) {
       this.lastSignature = signature;
-      this.name.textContent = effects.length ? EQUIPMENT_SETS[effects[0]!.set].name : '';
+      const active = effects.filter(effect => effect.until > serverNow);
+      this.name.textContent = active.length ? EQUIPMENT_SETS[active[0]!.set].name : '';
       this.shield.textContent = shield ? `${SET_FX_LABELS.oathShield} ${Math.round(shield)}` : '';
-      this.effects.replaceChildren(...effects.map(effect => {
+      this.effects.replaceChildren(...active.map(effect => {
         const chip = document.createElement('span');
         chip.className = 'set-status-chip';
         chip.dataset.set = effect.set;
@@ -78,6 +86,7 @@ export class SetStatusPanel {
     if (this.flashRow.textContent && (now >= this.flashUntil || (shield && this.flashRow.dataset.effect === 'oathShield'))) {
       this.flashRow.textContent = '';
       this.flashRow.dataset.effect = '';
+      this.flashUntil = 0;
     }
     // 重复写入 hidden 也会触发队伍和冒险日志的布局观察器。
     const hidden = !this.name.textContent && !this.shield.textContent && !this.effects.childElementCount && !this.flashRow.textContent;

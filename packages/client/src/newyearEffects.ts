@@ -61,6 +61,7 @@ interface SnowFlake {
   fall: number; drift: number;
   phase: number; sway: number;
   size: number;
+  sinPhase: number; cosPhase: number;
 }
 
 /** 三维飘雪：真实世界坐标、深度测试，只在本阵营主城附近显示。 */
@@ -68,9 +69,7 @@ export class Snowfall {
   readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly flakes: SnowFlake[] = [];
   private readonly texture: THREE.DataTexture;
-  private readonly matrix = new THREE.Matrix4();
-  private readonly position = new THREE.Vector3();
-  private readonly scale = new THREE.Vector3();
+  private readonly matrices: Float32Array;
   private disposed = false;
 
   constructor(seed = 0x51a0f1, center: readonly [number, number] = [CAPITAL_CITY.center.x, CAPITAL_CITY.center.z]) {
@@ -86,6 +85,8 @@ export class Snowfall {
         phase,
         sway: 0.25 + random() * 0.45,
         size: 0.065 + random() * 0.115,
+        sinPhase: Math.sin(phase),
+        cosPhase: Math.cos(phase),
       });
     }
     this.texture = softTexture(32, 1.5);
@@ -100,15 +101,24 @@ export class Snowfall {
     this.mesh.matrixAutoUpdate = false;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
+    this.matrices = this.mesh.instanceMatrix.array as Float32Array;
   }
 
   /** center 取本人当前显示位置；超出 2×EXTENT 的雪花会折回，保持总量不变。 */
   update(time: number, dt: number, centerX: number, centerZ: number, camera: THREE.Camera, reduced: boolean): void {
     if (this.disposed) return;
     const count = reduced ? Math.floor(SNOW_MAX * SNOW_LOW_RATIO) : SNOW_MAX;
-    this.mesh.count = count;
-    const quaternion = camera.quaternion;
+    if (this.mesh.count !== count) this.mesh.count = count;
     const span = SNOW_EXTENT * 2;
+    // 同一时刻所有雪花共用时间和镜头朝向；用和角公式把每片三次三角函数减为逐片乘加。
+    const s1 = Math.sin(time * 1.3), c1 = Math.cos(time * 1.3);
+    const s2 = Math.sin(time * 0.37), c2 = Math.cos(time * 0.37);
+    const s3 = Math.sin(time * 0.31), c3 = Math.cos(time * 0.31);
+    const q = camera.quaternion, x = q.x, y = q.y, z = q.z, w = q.w;
+    const r00 = 1 - 2 * (y * y + z * z), r01 = 2 * (x * y - z * w), r02 = 2 * (x * z + y * w);
+    const r10 = 2 * (x * y + z * w), r11 = 1 - 2 * (x * x + z * z), r12 = 2 * (y * z - x * w);
+    const r20 = 2 * (x * z - y * w), r21 = 2 * (y * z + x * w), r22 = 1 - 2 * (x * x + y * y);
+    const matrices = this.matrices;
     for (let i = 0; i < count; i++) {
       const flake = this.flakes[i]!;
       flake.y -= flake.fall * dt;
@@ -120,12 +130,17 @@ export class Snowfall {
       let dz = flake.z - centerZ + SNOW_EXTENT;
       dz = ((dz % span) + span) % span;
       flake.z = centerZ + dz - SNOW_EXTENT;
-      const sway = Math.sin(time * 1.3 + flake.phase) * flake.sway;
-      this.position.set(flake.x + sway + flake.drift * Math.sin(time * 0.37 + flake.phase), flake.y,
-        flake.z + flake.drift * Math.cos(time * 0.31 + flake.phase));
-      this.scale.setScalar(flake.size);
-      this.matrix.compose(this.position, quaternion, this.scale);
-      this.mesh.setMatrixAt(i, this.matrix);
+      const sin = flake.sinPhase, cos = flake.cosPhase;
+      const sway = (s1 * cos + c1 * sin) * flake.sway;
+      const driftX = flake.drift * (s2 * cos + c2 * sin);
+      const driftZ = flake.drift * (c3 * cos - s3 * sin);
+      const px = flake.x + sway + driftX, py = flake.y, pz = flake.z + driftZ;
+      const size = flake.size;
+      const o = i * 16;
+      matrices[o] = r00 * size; matrices[o + 1] = r10 * size; matrices[o + 2] = r20 * size; matrices[o + 3] = 0;
+      matrices[o + 4] = r01 * size; matrices[o + 5] = r11 * size; matrices[o + 6] = r21 * size; matrices[o + 7] = 0;
+      matrices[o + 8] = r02 * size; matrices[o + 9] = r12 * size; matrices[o + 10] = r22 * size; matrices[o + 11] = 0;
+      matrices[o + 12] = px; matrices[o + 13] = py; matrices[o + 14] = pz; matrices[o + 15] = 1;
     }
     this.mesh.instanceMatrix.needsUpdate = true;
   }
@@ -178,9 +193,8 @@ export class FireworkShow {
   private readonly random = mulberry32(0x20261231);
   private readonly rockets: Rocket[] = [];
   private readonly particles: Spark[] = [];
-  private readonly matrix = new THREE.Matrix4();
-  private readonly position = new THREE.Vector3();
-  private readonly scale = new THREE.Vector3();
+  private readonly matrices: Float32Array;
+  private readonly colors: Float32Array;
   private readonly color = new THREE.Color();
   private readonly center = new THREE.Vector2(CAPITAL_CITY.center.x, CAPITAL_CITY.center.z);
   private clock = 0;
@@ -204,6 +218,8 @@ export class FireworkShow {
     this.mesh.receiveShadow = false;
     this.mesh.count = 0;
     this.mesh.setColorAt(0, this.color.setRGB(1, 1, 1));
+    this.matrices = this.mesh.instanceMatrix.array as Float32Array;
+    this.colors = this.mesh.instanceColor!.array as Float32Array;
     // 初始先演练一小段，入场时第一眼就能看到正在绽开的烟花。
     this.warmup(2.6);
   }
@@ -409,8 +425,12 @@ export class FireworkShow {
   private write(camera: THREE.Camera): void {
     const capacity = this.qualityLow ? FIREWORK_LOW_CAPACITY : FIREWORK_MAX;
     const count = Math.min(this.particles.length, capacity, FIREWORK_MAX);
-    this.mesh.count = count;
-    const quaternion = camera.quaternion;
+    if (this.mesh.count !== count) this.mesh.count = count;
+    const q = camera.quaternion, x = q.x, y = q.y, z = q.z, w = q.w;
+    const r00 = 1 - 2 * (y * y + z * z), r01 = 2 * (x * y - z * w), r02 = 2 * (x * z + y * w);
+    const r10 = 2 * (x * y + z * w), r11 = 1 - 2 * (x * x + z * z), r12 = 2 * (y * z - x * w);
+    const r20 = 2 * (x * z - y * w), r21 = 2 * (y * z + x * w), r22 = 1 - 2 * (x * x + y * y);
+    const matrices = this.matrices, colors = this.colors;
     for (let i = 0; i < count; i++) {
       const p = this.particles[i]!;
       const t = Math.min(1, p.age / p.life);
@@ -418,18 +438,14 @@ export class FireworkShow {
       const fade = fadeIn * Math.pow(1 - t, 1.35);
       let bright = fade * 1.38;
       if (p.twinkle) bright *= .58 + .42 * (0.5 + 0.5 * Math.sin(p.age * 58 + p.phase));
-      if (bright <= 0.004) {
-        this.scale.setScalar(0.0001);
-        this.position.set(p.x, p.y, p.z);
-      } else {
-        const size = p.size * (1 + .22 * (1 - t));
-        this.scale.setScalar(size);
-        this.position.set(p.x, p.y, p.z);
-      }
-      this.matrix.compose(this.position, quaternion, this.scale);
-      this.mesh.setMatrixAt(i, this.matrix);
-      this.color.setRGB(p.r * bright, p.g * bright, p.b * bright);
-      this.mesh.setColorAt(i, this.color);
+      const size = bright <= 0.004 ? 0.0001 : p.size * (1 + .22 * (1 - t));
+      const o = i * 16;
+      matrices[o] = r00 * size; matrices[o + 1] = r10 * size; matrices[o + 2] = r20 * size; matrices[o + 3] = 0;
+      matrices[o + 4] = r01 * size; matrices[o + 5] = r11 * size; matrices[o + 6] = r21 * size; matrices[o + 7] = 0;
+      matrices[o + 8] = r02 * size; matrices[o + 9] = r12 * size; matrices[o + 10] = r22 * size; matrices[o + 11] = 0;
+      matrices[o + 12] = p.x; matrices[o + 13] = p.y; matrices[o + 14] = p.z; matrices[o + 15] = 1;
+      const c = i * 3;
+      colors[c] = p.r * bright; colors[c + 1] = p.g * bright; colors[c + 2] = p.b * bright;
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;

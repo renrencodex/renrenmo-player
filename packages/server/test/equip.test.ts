@@ -115,13 +115,13 @@ describe('装备武器', () => {
     expect(world.unequip(id)).toBe(true);
     expect(world.getPlayer(id)).toMatchObject({ items: { sword: 2 }, weapon: null });
     const changed: ServerMsg = { t: 'equipment', id, equipment: {} };
-    const hp = { t: 'maxHpChanged', id, maxHp: 100 };
+    // 见习骑士剑对战士是跨职业装备，只提供基础攻击，收起时不改变属性与生命上限。
     expect(a.take()).toEqual([
       { t: 'firearmState', rounds: 0, reloadUntil: null, charge: 0, chargeUntil: null },
-      hp, expect.objectContaining({ t: 'attributeState', maxHp: 100, equipment: { strength: 0, dexterity: 0, intelligence: 0 } }),
+      expect.objectContaining({ t: 'attributeState', maxHp: 100, equipment: { strength: 0, dexterity: 0, intelligence: 0 } }),
       { t: 'inv', gold: 0, slots: [{ item: 'sword', count: 1 }, { item: 'sword', count: 1 }], equipment: {} }, changed,
     ]);
-    expect(b.take()).toEqual([hp, changed]);
+    expect(b.take()).toEqual([changed]);
 
     // 已经空手了，再收一次什么也不发生。
     expect(world.unequip(id)).toBe(false);

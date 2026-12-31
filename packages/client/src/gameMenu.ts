@@ -371,11 +371,25 @@ export class GameMenu {
     return row;
   }
 
+  private appearanceButton?: HTMLButtonElement;
+  private appearanceNote?: HTMLElement;
+  private appearanceAvailable?: boolean;
+  private appearanceNoteText?: string;
+
   setAppearanceAvailability(available: boolean, note: string): void {
-    const button = this.button('#menu-appearance');
-    if (button.disabled === available) button.disabled = !available;
-    const message = this.element.querySelector('#menu-appearance-note')!;
-    if (message.textContent !== note) message.textContent = note;
+    // 每帧都会调用；缓存节点和上次值，避免在主循环里反复查询菜单 DOM。
+    if (!this.appearanceButton) {
+      this.appearanceButton = this.button('#menu-appearance');
+      this.appearanceNote = this.element.querySelector('#menu-appearance-note')!;
+    }
+    if (this.appearanceAvailable !== available) {
+      this.appearanceAvailable = available;
+      this.appearanceButton.disabled = !available;
+    }
+    if (this.appearanceNoteText !== note) {
+      this.appearanceNoteText = note;
+      if (this.appearanceNote!.textContent !== note) this.appearanceNote!.textContent = note;
+    }
   }
 
   setSettings(settings: GameSettings): void {

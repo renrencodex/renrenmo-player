@@ -68,6 +68,7 @@ export class BowEffects {
   private readonly point = new Vector3();
   private selfId = 0;
   private selectedId = 0;
+  private activeUntil = -Infinity;
   onRelease?: (owner: number, at: Vector3) => void;
   onCancel?: (hit: BowImpact) => void;
 
@@ -111,6 +112,7 @@ export class BowEffects {
     arrow.launched = false;
     arrow.miss = !to;
     arrow.end.set(aim.x, to ? 1.1 : 0, aim.z);
+    if (impactAt > this.activeUntil) this.activeUntil = impactAt;
     return hit;
   }
 
@@ -121,6 +123,8 @@ export class BowEffects {
       a.hit = a.actor = a.draw = a.target = undefined;
     }
   }
+
+  get activeUntilTime(): number { return this.activeUntil; }
 
   update(batch: SkillParticles, low: boolean, now: number): void {
     let count = 0;

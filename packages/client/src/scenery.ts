@@ -37,6 +37,16 @@ export function inView(frustum: THREE.Frustum, bounds: THREE.Box3, sun?: LightSl
   return true;
 }
 
+/** 整个包围盒都在相机视锥内时，不必逐个实例做视锥裁剪。 */
+function fullyInView(frustum: THREE.Frustum, bounds: THREE.Box3): boolean {
+  const { min, max } = bounds;
+  for (const plane of frustum.planes) {
+    const { x, y, z } = plane.normal;
+    if (x * (x > 0 ? min.x : max.x) + y * (y > 0 ? min.y : max.y) + z * (z > 0 ? min.z : max.z) + plane.constant < 0) return false;
+  }
+  return true;
+}
+
 /** 日月的正交投影比当前屏幕宽。只给这张阴影图增加主相机检查，保留画外投到屏内的影子。 */
 export function clipShadowFrustum(shadow: THREE.Frustum, view: THREE.Frustum, sun: LightSlope): void {
   const insideLight = shadow.intersectsSphere.bind(shadow);
@@ -311,7 +321,11 @@ export class Scenery {
   update(frustum: THREE.Frustum, sun: LightSlope = DEFAULT_SUN): void {
     for (const { mesh, bounds, clip } of this.batches) {
       const slope = mesh.castShadow ? sun : undefined;
-      mesh.visible = inView(frustum, bounds, slope) && (!clip || clip.select(frustum, mesh, slope));
+      if (!inView(frustum, bounds, slope)) {
+        mesh.visible = false;
+      } else if (clip) {
+        mesh.visible = fullyInView(frustum, bounds) ? clip.showAll(mesh) : clip.select(frustum, mesh, slope);
+      } else mesh.visible = true;
     }
   }
 
@@ -344,6 +358,7 @@ class InstanceClip {
   private readonly colors?: Float32Array;
   private readonly bounds: THREE.Box3[] = [];
   private readonly visible: Int32Array;
+  private allVisible = true;
 
   constructor(mesh: THREE.InstancedMesh) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -358,6 +373,20 @@ class InstanceClip {
       const box = mesh.geometry.boundingBox!.clone().applyMatrix4(transform);
       this.bounds.push(box.expandByScalar(clipMargin(mesh)));
     }
+  }
+
+  showAll(mesh: THREE.InstancedMesh): boolean {
+    const count = this.bounds.length;
+    if (!this.allVisible) {
+      this.allVisible = true;
+      mesh.instanceMatrix.array.set(this.transforms);
+      if (this.colors && mesh.instanceColor) mesh.instanceColor.array.set(this.colors);
+      for (let i = 0; i < count; i++) this.visible[i] = i;
+      updateInstances(mesh.instanceMatrix, 0, count);
+      if (mesh.instanceColor) updateInstances(mesh.instanceColor, 0, count);
+    }
+    mesh.count = count;
+    return count > 0;
   }
 
   select(frustum: THREE.Frustum, mesh: THREE.InstancedMesh, sun?: LightSlope) {
@@ -382,6 +411,8 @@ class InstanceClip {
       updateInstances(mesh.instanceMatrix, first, end);
       if (mesh.instanceColor) updateInstances(mesh.instanceColor, first, end);
     }
+    this.allVisible = count === this.bounds.length;
+    if (this.allVisible) for (let i = 0; i < count; i++) this.visible[i] = i;
     mesh.count = count;
     return count > 0;
   }

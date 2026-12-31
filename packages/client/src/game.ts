@@ -344,6 +344,8 @@ export class Game {
   private selfFrame: FrameId | null = null;
   private selfTitle: TitleId | null = null;
   private selfMount: MountId | null = null;
+  private appearanceAvailableShown?: boolean;
+  private appearanceNoteShown = '';
   private selfView: EntityView | null = null;
   private selfName: string | null = null;
   private selfDead = false;
@@ -1437,14 +1439,6 @@ export class Game {
     disposeRenderer(this.renderer);
   }
 
-  /** 手机上自动档和流畅档同时降低怪物材质与投影；显式精细、超清保留完整效果。 */
-  private creatureDetail(): { reduced: boolean; shadows: boolean } {
-    const touch = this.touchInput;
-    const reduced = this.quality.lowDetail || (touch && this.quality.selected === 'auto');
-    const shadows = !(touch && (this.quality.selected === 'auto' || this.quality.selected === 'low'));
-    return { reduced, shadows };
-  }
-
   private dropBudget(): number {
     return this.quality.lowDetail || this.touchInput ? 1 : 2;
   }
@@ -1541,10 +1535,6 @@ export class Game {
         combatTargetId: info.combatTargetId,
       };
       remote.view.setReducedDetail(this.quality.lowDetail);
-      if (info.kind === 'monster') {
-        const detail = this.creatureDetail();
-        remote.view.setCreatureDetail(detail.reduced, detail.shadows);
-      }
       this.remotes.set(info.id, remote);
       this.world.scene.add(remote.view.root);
     }
@@ -3401,9 +3391,6 @@ export class Game {
       this.selfView?.setReducedDetail(reduced);
       for (const remote of this.remotes.values()) remote.view.setReducedDetail(reduced);
     }
-    const detail = this.creatureDetail();
-    for (const remote of this.remotes.values())
-      if (remote.kind === 'monster') remote.view.setCreatureDetail(detail.reduced, detail.shadows);
     this.world.setSurfaceDetail(this.quality.detailedSurfaces());
   }
 
@@ -3575,7 +3562,11 @@ export class Game {
     }
 
     const appearance = this.appearanceAvailability(now);
-    this.hud.setAppearanceAvailability(appearance.available, appearance.note);
+    if (appearance.available !== this.appearanceAvailableShown || appearance.note !== this.appearanceNoteShown) {
+      this.appearanceAvailableShown = appearance.available;
+      this.appearanceNoteShown = appearance.note;
+      this.hud.setAppearanceAvailability(appearance.available, appearance.note);
+    }
 
     this.mageEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId, this.quality.lowDetail, now);
     this.updateRangePreview(now);
