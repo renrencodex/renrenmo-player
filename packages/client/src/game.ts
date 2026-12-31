@@ -2219,7 +2219,7 @@ export class Game {
     } else if (/^[0-9]$/.test(ev.key) && !this.selfDead) {
       ev.preventDefault(); this.hud.activateSlot((Number(ev.key) + 9) % 10);
     }
-    else if ((ev.key === 'f' || ev.key === 'F') && this.controlMode === 'wasd' && !this.hud.panelOpen) {
+    else if ((ev.key === 'f' || ev.key === 'F') && !this.hud.panelOpen) {
       ev.preventDefault();
       this.interactNearby();
     }

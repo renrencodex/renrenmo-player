@@ -19,6 +19,7 @@ export class ControlIntro {
     confirm: (preset: ControlPreset) => void,
     private readonly currentSettings: () => GameSettings = () => ({
       controlMode: 'wasd', movementKeys: 'wasd', spaceAction: 'dodge', mouseMoveButton: 'right',
+      autoAttack: true, autoPickup: true,
     }) as GameSettings,
   ) {
     this.choices = [...dialog.querySelectorAll<HTMLInputElement>('input[name="firstControl"]')];

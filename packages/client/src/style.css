@@ -2626,6 +2626,7 @@ button.bag-cell { cursor: pointer; }
 .menu-segments.control-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; min-width: 0; margin-left: 0; }
 .menu-segments.control-presets label { min-width: 0; padding-inline: 2px; font-size: 12px; text-align: center; }
 .menu-hint { width: 100%; margin: 5px 0 0; color: #aaa58f; font-size: 11px; line-height: 1.45; }
+.guide-control-summary { margin: 0 0 8px; padding: 8px 10px; border: 1px solid #59573f; background: #1a241e; }
 .menu-segments label { position: relative; display: grid; place-items: center; min-height: var(--control-height); font-size: var(--control-font-size); }
 .menu-segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .menu-segments label:has(:focus-visible) { outline: 2px solid #ffe8ab; outline-offset: 1px; }

@@ -140,6 +140,8 @@ it.skipIf(!chromiumPath)('新建成功进入场景才提示，键盘选择和确
     expect(await saved('spaceAction')).toBe('"dodge"');
     expect(await saved('movementKeys')).toBe('"wasd"');
     expect(await saved('mouseMoveButton')).toBe('"right"');
+    expect(await saved('autoAttack')).toBe('true');
+    expect(await saved('autoPickup')).toBe('true');
     expect(await page.locator('[name=controlPreset][value=wow]').isChecked()).toBe(true);
     expect(commands).toEqual([]);
     expect(errors).toEqual([]);

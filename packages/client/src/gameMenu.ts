@@ -56,6 +56,7 @@ export class GameMenu {
   private readonly spaceActions: NodeListOf<HTMLInputElement>;
   private readonly controlPresets: NodeListOf<HTMLInputElement>;
   private readonly controlHint: HTMLElement;
+  private readonly guideControl: HTMLElement;
 
   constructor(readonly element: HTMLDialogElement) {
     this.password = new PasswordForm(element.querySelector<HTMLFormElement>('#password-form')!);
@@ -162,6 +163,7 @@ export class GameMenu {
     this.spaceActions = element.querySelectorAll('input[name="spaceAction"]');
     this.controlPresets = element.querySelectorAll('input[name="controlPreset"]');
     this.controlHint = element.querySelector('#control-mode-hint')!;
+    this.guideControl = element.querySelector('#guide-control-preset')!;
     this.showStats.onchange = () => this.onChange?.({ showStats: this.showStats.checked });
     this.autoAttack.onchange = () => this.onChange?.({ autoAttack: this.autoAttack.checked });
     this.autoPickup.onchange = () => this.onChange?.({ autoPickup: this.autoPickup.checked });
@@ -397,11 +399,14 @@ export class GameMenu {
       radio.checked = !!preset && preset.id === matched?.id;
     }
     const spaceAction = settings.spaceAction === 'jump' ? '跳跃' : '闪避';
-    this.controlHint.textContent = matched
-      ? `${matched.name} · ${matched.detail}`
+    const auto = `自动攻击${settings.autoAttack ? '开启' : '关闭'} · 自动拾取${settings.autoPickup ? '开启' : '关闭'}`;
+    const summary = matched
+      ? `${matched.name} · ${matched.detail} ${auto}`
       : settings.controlMode === 'wasd'
-        ? `${settings.movementKeys === 'arrows' ? '方向键' : 'WASD'} 走位 · 鼠标左右键释放动作栏「鼠标键」中的技能 · F 交互 · 空格${spaceAction}`
-        : `${settings.mouseMoveButton === 'left' ? '左键走位 · 右键攻击' : '右键走位 · 左键攻击'} · 数字键 1–9 放技能和喝药 · 空格${spaceAction}`;
+        ? `${settings.movementKeys === 'arrows' ? '方向键' : 'WASD'} 走位 · 鼠标左右键释放动作栏「鼠标键」中的技能 · F 交互 · 空格${spaceAction} · ${auto}`
+        : `${settings.mouseMoveButton === 'left' ? '左键走位 · 右键攻击' : '右键走位 · 左键攻击'} · 数字键 1–9 放技能和喝药 · F 交互 · 空格${spaceAction} · ${auto}`;
+    this.controlHint.textContent = summary;
+    this.guideControl.textContent = `当前操作方式：${summary}`;
   }
 
   show(): void {

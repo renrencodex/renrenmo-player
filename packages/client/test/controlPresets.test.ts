@@ -13,12 +13,15 @@ describe('默认操作方式预设', () => {
 
   it('默认设置对应魔兽世界，切换设置后匹配对应方案，自定义组合不再勾选预设', () => {
     expect(matchingControlPreset(DEFAULT_SETTINGS)?.id).toBe('wow');
-    expect(controlPreset('mir')?.settings).toMatchObject({
-      controlMode: 'mouse', mouseMoveButton: 'left', spaceAction: 'dodge',
+    expect(controlPreset('mir')?.settings).toEqual({
+      controlMode: 'mouse', movementKeys: 'wasd', spaceAction: 'dodge', mouseMoveButton: 'left',
+      autoAttack: false, autoPickup: false,
     });
+    expect(controlPreset('wow')?.settings).toMatchObject({ autoAttack: true, autoPickup: true });
     expect(matchingControlPreset({
       ...DEFAULT_SETTINGS, controlMode: 'mouse', movementKeys: 'wasd', spaceAction: 'jump', mouseMoveButton: 'left',
     })?.id).toBe('xiyou');
+    // 单独切换自动辅助不会丢失当前操作风格，提示会显示实际开关状态。
     expect(matchingControlPreset({ ...DEFAULT_SETTINGS, spaceAction: 'dodge', autoAttack: false })?.id).toBe('wow');
   });
 });

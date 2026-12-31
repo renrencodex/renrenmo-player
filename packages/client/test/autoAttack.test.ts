@@ -258,6 +258,21 @@ describe('基础技能按键', () => {
     expect(activateSlot).toHaveBeenCalledWith(8);
   });
 
+  it('鼠标走位及其他操作方式都能按 F 使用附近交互入口', () => {
+    const s = gameSetup();
+    vi.stubGlobal('HTMLInputElement', class {});
+    vi.stubGlobal('HTMLTextAreaElement', class {});
+    vi.stubGlobal('HTMLElement', class {});
+    const interact = vi.fn();
+    Object.assign(s.game, { interactNearby: interact, controlMode: 'mouse' });
+    const event = Object.assign(new Event('keydown', { cancelable: true }), {
+      key: 'f', code: 'KeyF', repeat: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false,
+    });
+    s.call('handleKeyDown', event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(interact).toHaveBeenCalledOnce();
+  });
+
   it('冷却中按空格不会清除目标或发送技能', () => {
     const s = gameSetup(), feedback = vi.fn();
     Reflect.set(s.game, 'showSkillError', feedback);
