@@ -22,7 +22,7 @@
 
 ## 安卓 APP 下载
 
-[下载人人大陆安卓 APP 1.0（APK）](https://download.renrencodex.com/renren-land.apk)。在游戏登录页和介绍站首页，点击「下载 APK」或用手机扫描卡片上的二维码即可下载，无需先登录。APP 的 1.0 是安装包版本，游戏版本见登录页的版本说明。
+[下载人人大陆安卓 APP 1.0（APK）](https://download.renrencodex.com/renren-land-player.apk)。在游戏登录页和介绍站首页，点击「下载 APK」或用手机扫描卡片上的二维码即可下载，无需先登录。APP 的 1.0 是安装包版本，游戏版本见登录页的版本说明。
 
 登录页宽屏时在版本说明右侧显示下载卡片，窄屏时放在说明下方。小屏可上下滚动，进入角色创建后隐藏下载卡片。
 
@@ -410,7 +410,7 @@ v0.9.0 于 2026-12-04 完成本机回环短时回归，使用正常服务器入�
 
 ```bash
 pnpm dlx qrcode@1.5.4 -t png -e M -q 4 -s 10 -o packages/client/public/ui/android-1.0.png \
-  'https://download.renrencodex.com/renren-land.apk'
+  'https://download.renrencodex.com/renren-land-player.apk'
 ```
 
 新版本的二级标题下先单独写一行 `待发布`，再用 `> - ` 开头的纯文本写 1 至 3 条短句，每条尽量控制在 18 个字以内。详细内容另起段落。改完运行 `pnpm fonts:check`，缺字时按[字体说明](docs/TYPOGRAPHY.md)重建并比对。
