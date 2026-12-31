@@ -5,16 +5,17 @@ import {
 } from '../src/index';
 
 describe('等级成长', () => {
-  it('20 级旧档经验不变，30 级累计经验为 95700', () => {
-    expect(xpForNextLevel(1)).toBe(500);
-    expect(xpForNextLevel(19)).toBe(4_100);
+  it('升级曲线调整后 30 级累计经验为 79170', () => {
+    expect(xpForNextLevel(1)).toBe(420);
+    expect(xpForNextLevel(19)).toBe(3_390);
     expect(xpForNextLevel(MAX_LEVEL)).toBe(0);
     expect(totalXpForLevel(MAX_LEVEL)).toBe(MAX_TOTAL_XP);
+    expect(MAX_TOTAL_XP).toBe(79_170);
     expect(levelForXp(0)).toBe(1);
-    expect(levelForXp(499)).toBe(1);
-    expect(levelForXp(500)).toBe(2);
-    expect(totalXpForLevel(20)).toBe(43_700);
-    expect(totalXpForLevel(25)).toBe(67_200);
+    expect(levelForXp(419)).toBe(1);
+    expect(levelForXp(420)).toBe(2);
+    expect(totalXpForLevel(20)).toBe(36_195);
+    expect(totalXpForLevel(25)).toBe(55_620);
     expect(levelForXp(MAX_TOTAL_XP - 1)).toBe(29);
     expect(levelForXp(MAX_TOTAL_XP)).toBe(MAX_LEVEL);
   });

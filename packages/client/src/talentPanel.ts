@@ -33,14 +33,7 @@ function formatPct(value: number): string {
 
 function nodeEffectText(node: TalentNode): string {
   if (node.kind === 'skill' && node.skillId) {
-    const skill = SKILLS[node.skillId];
-    const cost: string[] = [];
-    if (skill.manaCost) cost.push(`消耗 ${skill.manaCost} 法力`);
-    if (skill.focusCost) cost.push(`消耗 ${skill.focusCost} 专注`);
-    if (skill.cost) cost.push(`消耗 ${skill.cost} 战技徽记`);
-    if (skill.castMs) cost.push(`读条 ${skill.castMs / 1000} 秒`);
-    cost.push(`冷却 ${skill.cooldownMs / 1000} 秒`);
-    return `主动技能 · ${cost.join(' · ')}`;
+    return `技能专精 · 该技能效果 +12%、冷却 -8%（同技能两条路线的专精最多叠两层）`;
   }
   const effects: string[] = [];
   if (node.attributes) {
@@ -177,7 +170,7 @@ export class TalentPanel {
     });
     dialog.append(
       uiText('talent-confirm-title', '重置全部天赋'),
-      uiText('talent-confirm-text', `将返还 ${state.spent} 点天赋点并清空已学技能与被动，重置后可重新自由搭配四条路线。`),
+      uiText('talent-confirm-text', `将返还 ${state.spent} 点天赋点并清空已投入的专精与被动，重置后可重新自由搭配四条路线。技能等级与技能点不受影响。`),
       block('talent-confirm-actions', cancel, accept),
     );
     dialog.oncancel = event => { event.preventDefault(); this.closeConfirm(); };
@@ -211,7 +204,7 @@ export class TalentPanel {
       uiIcon(nodeIconName(node, spec), 'talent-tooltip-icon'),
       block('talent-tooltip-title',
         uiText('talent-tooltip-name', node.name),
-        uiText('talent-tooltip-meta', `${node.level} 级 · ${node.kind === 'skill' ? '主动技能' : '被动天赋'} · ${rank}/${node.maxRank}`),
+        uiText('talent-tooltip-meta', `${node.level} 级 · ${node.kind === 'skill' ? '技能专精' : '被动天赋'} · ${rank}/${node.maxRank}`),
       ),
       close,
     );
@@ -228,9 +221,9 @@ export class TalentPanel {
     if (requirements.length) body.append(uiText('talent-tooltip-requires', requirements.join(' · ')));
     body.append(uiText('talent-tooltip-route', `「${spec.name}」已投入 ${specSpent}/${TALENT_ROUTE_MAX_POINTS} 点。${milestoneText(spec, specSpent)}`));
     const foot = block('talent-tooltip-foot');
-    const status = full ? (node.kind === 'skill' ? '已学会' : '已满级') : problem ?? '可学习';
+    const status = full ? (node.kind === 'skill' ? '已专精' : '已满级') : problem ?? '可学习';
     foot.append(uiText('talent-tooltip-status', status));
-    const learn = button('armory-action talent-learn', full ? (node.kind === 'skill' ? '已学会' : '已满级') : '学习 +1', () => {
+    const learn = button('armory-action talent-learn', full ? (node.kind === 'skill' ? '已专精' : '已满级') : '学习 +1', () => {
       const current = this.state;
       if (!current || full || this.pending !== undefined || !this.alive) return;
       this.send((requestId, revision) => ({ t: 'learnTalent', requestId, revision, nodeId: node.id, count: 1 }));
@@ -275,7 +268,7 @@ export class TalentPanel {
     const notice = uiText('talent-notice', this.pending !== undefined ? '正在保存，请稍候…' : this.notice);
     notice.setAttribute('role', 'status');
     const children: (HTMLElement | string)[] = [heading, uiText('talent-help',
-      `每升 1 级获得天赋点，30 级满级共 ${TALENT_MAX_POINTS} 点。四条路线自由投入，不锁定路线；每条路线满 ${TALENT_ROUTE_MAX_POINTS} 点，剩余点数可辅助其他路线。鼠标悬停（手机点击）节点查看说明与学习。`), notice];
+      `每升 1 级获得天赋点，30 级满级共 ${TALENT_MAX_POINTS} 点。主动技能随等级自动解锁，在技能页消耗技能点升到 5 级；这里的主动技能节点改为该技能的路线专精（效果 +12%、冷却 -8%）。四条路线自由投入，不锁定路线。鼠标悬停（手机点击）节点查看说明与学习。`), notice];
 
     const toolbar = block('talent-toolbar');
     const auto = button('armory-action talent-auto', '推荐加点', () => this.send((requestId, revision) => ({
@@ -428,19 +421,13 @@ export class TalentPanel {
     }
     children.push(milestones);
 
-    const learnedNodes: TalentNode[] = [];
-    for (const spec of specs) {
-      for (const node of spec.nodes) {
-        if (node.kind === 'skill' && nodeRank(talentState, node.id) > 0) learnedNodes.push(node);
-      }
-    }
     const learned = block('talent-learned');
-    learned.append(uiText('talent-learned-title', `已学主动技能（${learnedNodes.length}）`));
-    if (!learnedNodes.length) {
-      learned.append(uiText('talent-learned-help', '还没有学习主动技能。在路线图中点击技能节点，学习后在这里拖动到快捷栏，或点击「绑定」选择快捷格。'));
+    const learnedSkills = state.learned.filter(id => id !== 'dodge' && id !== 'jump');
+    learned.append(uiText('talent-learned-title', `已解锁主动技能（${learnedSkills.length}）`));
+    if (!learnedSkills.length) {
+      learned.append(uiText('talent-learned-help', '升级后自动解锁职业技能。解锁后可在背包「技能」页消耗技能点升级，或在这里绑定到快捷栏。'));
     } else {
-      for (const node of learnedNodes) {
-        const skillId = node.skillId!;
+      for (const skillId of learnedSkills) {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'talent-skill-chip';
@@ -456,7 +443,7 @@ export class TalentPanel {
         bind.title = `把${SKILLS[skillId].name}绑定到快捷栏`;
         learned.append(chip, bind);
       }
-      learned.append(uiText('talent-learned-help', '电脑可直接把技能拖到快捷栏；触屏点击「绑定」再选择快捷格。'));
+      learned.append(uiText('talent-learned-help', '电脑可直接把技能拖到快捷栏；触屏点击「绑定」再选择快捷格。技能等级与 3/5 级质变请在背包「技能」页调整。'));
     }
     children.push(learned);
     this.element.replaceChildren(...children);

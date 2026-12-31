@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHARACTER_CLASSES, CLASS_SETS, CLASS_SKILLS, EQUIPMENT_SETS, ITEM_IDS, ITEMS, PASSIVES, SKILLS,
-  STARTING_ITEMS, canEquip, canEquipClass, decodeClientMsg, readFocus, skillForClass,
+  STARTING_ITEMS, canEquip, canEquipClass, isNativeClassItem, decodeClientMsg, readFocus, skillForClass,
 } from '../src';
 
 describe('职业目录一致性', () => {
   it('每个职业有完整独有主动技能、两个被动和完整的七件军装成长路线', () => {
-    expect(new Set(Object.values(CLASS_SKILLS).flat()).size).toBe(35);
+    expect(new Set(Object.values(CLASS_SKILLS).flat()).size).toBe(51);
     expect(new Set(Object.values(CLASS_SETS).flat()).size).toBe(28);
     for (const role of CHARACTER_CLASSES) {
       expect(CLASS_SKILLS[role].map(id => SKILLS[id].level)).toEqual(
-        role === 'adventurer' ? [2, 2, 8, 5, 6, 7, 10, 9, 10, 5, 15, 2, 4]
-          : role === 'archer' ? [2, 5, 5, 8, 8, 12, 15, 12, 12] : role === 'knight' ? [2, 5, 8, 5, 12, 18, 6] : [2, 2, 8, 5, 10, 18, 18]);
+        role === 'adventurer' ? [2, 2, 8, 5, 6, 7, 10, 9, 10, 5, 15, 2, 4, 10, 12, 14, 18]
+          : role === 'archer' ? [2, 5, 5, 8, 8, 12, 15, 12, 12, 10, 14, 16, 20]
+          : role === 'knight' ? [2, 5, 8, 5, 12, 18, 6, 10, 12, 16, 20]
+          : [2, 2, 8, 5, 10, 18, 18, 6, 12, 10, 16]);
       expect(PASSIVES[role].map(p => p.level)).toEqual([20, 25]);
       expect(skillForClass(role, 'jump') && skillForClass(role, 'dodge')).toBe(true);
       for (const id of CLASS_SKILLS[role]) expect(CHARACTER_CLASSES.filter(c => skillForClass(c, id))).toEqual(id === 'shieldBash' ? ['adventurer', 'knight'] : [role]);
@@ -27,10 +29,11 @@ describe('职业目录一致性', () => {
       }
     }
   });
-  it('职业限定覆盖所有装备，只有拾荒者共用', () => {
+  it('所有职业均可穿戴跨职业装备，原生装备决定专精生效与掉落池', () => {
     for (const item of ITEM_IDS.filter(id => ITEMS[id].slot)) {
-      expect(CHARACTER_CLASSES.filter(c => canEquipClass(c, item)), item)
+      expect(CHARACTER_CLASSES.filter(c => isNativeClassItem(c, item)), item)
         .toHaveLength(ITEMS[item].set === 'scavenger' ? 4 : 1);
+      for (const role of CHARACTER_CLASSES) expect(canEquipClass(role, item)).toBe(true);
     }
   });
   it('重塑请求仅允许选职业，后跃必须传有效方向', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canEquipClass, decodeClientMsg, defaultAppearance, FIELD_LOOT, ITEMS, ITEM_IDS, STARTING_ITEMS, maxMana, MAGE_SPELLS, readMana,
+import { canEquipClass, isNativeClassItem, decodeClientMsg, defaultAppearance, FIELD_LOOT, ITEMS, ITEM_IDS, STARTING_ITEMS, maxMana, MAGE_SPELLS, readMana,
   readQuestState, skillForClass, SKILL_IDS, TREASURE_LOOT } from '../src';
 import { defaultBindings, readBindings } from '../../client/src/actionBindings';
 
@@ -29,17 +29,19 @@ describe('职业、法力与快捷栏规则', () => {
     expect(pistols).toHaveLength(15);
     expect(staffs).toHaveLength(9);
     for (const item of [...pistols, ...staffs]) {
-      const allowed = (['adventurer', 'mage', 'archer', 'knight'] as const).filter(id => canEquipClass(id, item));
+      const allowed = (['adventurer', 'mage', 'archer', 'knight'] as const).filter(id => isNativeClassItem(id, item));
       expect(allowed, item).toEqual([pistols.includes(item) ? 'archer' : 'mage']);
+      for (const role of ['adventurer', 'mage', 'archer', 'knight'] as const) expect(canEquipClass(role, item), item).toBe(true);
     }
     expect(STARTING_ITEMS.mage).toEqual(['mage_staff_1']);
     expect(STARTING_ITEMS.archer).toEqual(['bow_1']);
     expect(canEquipClass('mage', 'cloth_chest_4')).toBe(true);
     for (const item of ['sword', 'shield_3', 'plate_chest_4', 'leather_hands_1'] as const) {
-      expect(canEquipClass('mage', item)).toBe(false); expect(canEquipClass('adventurer', item)).toBe(false);
-      expect(canEquipClass(item === 'leather_hands_1' ? 'archer' : 'knight', item)).toBe(true);
+      expect(canEquipClass('mage', item)).toBe(true); expect(canEquipClass('adventurer', item)).toBe(true);
+      expect(isNativeClassItem('mage', item)).toBe(false); expect(isNativeClassItem('adventurer', item)).toBe(false);
+      expect(isNativeClassItem(item === 'leather_hands_1' ? 'archer' : 'knight', item)).toBe(true);
     }
-    expect(canEquipClass('adventurer', 'apprentice_pistol')).toBe(false);
+    expect(isNativeClassItem('adventurer', 'apprentice_pistol')).toBe(false);
     for (const item of ['apprentice_pistol', 'pistol_1'] as const)
       expect(ITEMS[item]).toMatchObject({ buyPrice: 120, sellPrice: 30 });
     for (const item of ['apprentice_pistol', 'mana_potion', 'greater_mana_potion']) expect([...FIELD_LOOT, ...TREASURE_LOOT]).not.toContain(item);

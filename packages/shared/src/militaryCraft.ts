@@ -10,9 +10,9 @@ import type { RuneId } from './runes';
 import { ARMOR_SERIES, EQUIPMENT_SETS, MILITARY_GRADES } from './sets';
 
 export const STEEL_DROPS = [
-  { min: 15, max: 19, chance: .06, count: 1 },
-  { min: 20, max: 24, chance: .02, count: 3 },
-  { min: 25, max: 30, chance: .015, count: 4 },
+  { min: 15, max: 19, chance: .04, count: 1 },
+  { min: 20, max: 24, chance: .015, count: 3 },
+  { min: 25, max: 30, chance: .012, count: 4 },
 ] as const;
 export function militarySteelDrop(level: number, random: () => number): number {
   const band = STEEL_DROPS.find(b => b.min <= level && level <= b.max);
@@ -92,6 +92,7 @@ export function craftMilitary(player: MilitaryCrafter, order: Pick<MilitaryCraft
   const { item, source } = order;
   const grade = militaryGrade(item), cost = militaryQuote(item, source?.item);
   if (!grade || !cost) return '军装配方不匹配。';
+  if (ITEMS[item].classOnly !== player.classId) return '只能制作本职业的军装。';
   if (!canEquip(player.classId, player.level, item, player.rank)) {
     if (ITEMS[item].classOnly !== player.classId) return '只能制作本职业的军装。';
     return '需达到' + MILITARY_RANKS[grade.rank].name + '及以上军衔。';

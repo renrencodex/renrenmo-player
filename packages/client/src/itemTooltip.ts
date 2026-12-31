@@ -3,7 +3,7 @@ import {
   affixValue, attackProfile, EQUIPMENT_SETS, meetsRank,
   ATTRIBUTE_KEYS, attributeStats, equipmentAttributes,
   CLASS_NAMES, attackDamage, matchesEquipped, SPARK_MAX_STACKS, SPARK_LIFETIME_MS,
-  canEquipClass,
+  isNativeClassItem,
   combatStats,
   enhanceBonuses,
   enhanceName,
@@ -192,12 +192,13 @@ export function buildItemTooltip(
   const def = ITEMS[item];
   const enhance = request.enhance ?? 0;
   const bonus = enhanceBonuses(enhance);
-  const wrongClass = def.slot && classId && !canEquipClass(classId, item);
-  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, wrongClass ? undefined : request, equippedGem);
+  const crossClass = !!(def.slot && classId && !isNativeClassItem(classId, item));
+  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request, equippedGem);
   const setInfo = setInfoFor(item, preview.equipment);
   const stats: ItemTooltipStat[] = [];
   if (def.weapon) stats.push({ label: '宝石孔', value: request.gem ? ITEMS[request.gem].name : '空' });
   if (def.classOnly) stats.push({label:'职业', value:CLASS_NAMES[def.classOnly]});
+  if (crossClass) stats.push({ label: '跨职业', value: '仅基础属性生效，套装/词条/强化效果与职业技能不生效' });
   stats.push(...itemAttributes(item));
   for (const affix of request.affixes ?? []) {
     stats.push({ label: AFFIX_LABELS[affix.kind], value: `+${Math.round(affixValue(affix) * 100)}%` });
@@ -248,7 +249,7 @@ export function buildItemTooltip(
   const comparisons = attributeChanges(equipment, equippedGem, preview, level, classId, allocation);
   if (def.slot) {
     if (request.equipped) status = '当前已装备';
-    else if (wrongClass) status = '当前职业不可穿戴';
+    else if (def.set?.startsWith('mil_') && def.classOnly && classId && def.classOnly !== classId) status = '当前职业不可穿戴';
     else if (!preview.slot) status = '已装备同款';
     else {
       const before = combatStats(equipment, equippedAffixes, equippedEnhance, classId, level);
@@ -301,8 +302,8 @@ export function buildItemTooltip(
           format: (value: number) => `${number(value)}%`, suffix: '%', lowerIsBetter: false,
         });
       }
-      const oldRange = attackProfile(equipment, level).range;
-      const nextRange = attackProfile(preview.equipment, level).range;
+      const oldRange = attackProfile(equipment, level, classId).range;
+      const nextRange = attackProfile(preview.equipment, level, classId).range;
       if (oldRange !== nextRange) values.push({
         label: '攻击射程', before: oldRange, after: nextRange,
         format: (value: number) => `${number(value)}米`, suffix: '米', lowerIsBetter: false,

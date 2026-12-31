@@ -1,5 +1,5 @@
 import { rankRequirement } from './militaryBadge';
-import { meetsRank, canEquip, canEquipClass, bagRoom, bagTotals, ITEMS, matchesEquipped, prepareEquipFromBag, sellProblem } from '@mmo/shared';
+import { meetsRank, canEquip, bagRoom, bagTotals, ITEMS, matchesEquipped, prepareEquipFromBag, sellProblem } from '@mmo/shared';
 import type { CharacterClass, AffixMap, Bag, EnhanceMap, Equipment, EquipSlot, ItemId } from '@mmo/shared';
 
 export type BagActionId = 'detail' | 'equip' | 'use' | 'sell' | 'move' | 'unequip' | 'discard' | 'shortcut';
@@ -42,8 +42,9 @@ export function itemContextActions(options: {
     const enhances = options.enhances ?? {};
     const same = candidate?.item === item && matchesEquipped(gear, affixes, enhances, candidate, { gem: options.gem });
     const room = !!prepareEquipFromBag(bag, gear, affixes, item, index, enhances, { gem: options.gem });
+    const classBlocked = !!def.set?.startsWith('mil_') && def.classOnly !== classId;
     actions.push(action('equip', '穿戴', alive && allowed && !same && room,
-      !canEquipClass(classId, item) ? '当前职业不可穿戴' :
+      classBlocked ? '当前职业不可穿戴' :
       !meetsRank(item, options.rank) ? rankRequirement(item, options.rank) : !allowed ? `需要 ${def.requiredLevel} 级` :
       !alive ? '倒地时不能换装' : same ? '已装备同款' : '背包空间不足，无法收回互斥装备'));
   } else if (def.usable) {

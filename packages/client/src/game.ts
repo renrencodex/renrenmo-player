@@ -1,4 +1,5 @@
 import { MilitaryPanel } from './militaryPanel';
+import { PvpPanel } from './pvpPanel';
 import { FestivalPanel } from './festivalPanel';
 import { DailyPanel } from './dailyPanel';
 import { PlatformPanel } from './platformPanel';
@@ -6,10 +7,11 @@ import { FESTIVAL_ERRORS, MOUNT_SPEED_FACTOR, RUNE_IDS, runeName, parseRuneId, k
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { SkillRangePreview } from './skillRangePreview';
+import { FrontlineFx } from './frontlineFx';
 import type { BowImpact } from './bowEffects';
 import { isBowShot } from './professionPose';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
-import { professionSpeed, frostSpeedFactor, firearmProblem, isRangerShot, SPARK_MAX_STACKS, talentPointsForLevel } from '@mmo/shared';
+import { professionSpeed, frostSpeedFactor, firearmProblem, isRangerShot, isUltimateId, SPARK_MAX_STACKS, talentPointsForLevel } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
 import { RELIC, honorTitle, mentorPosition, CLIENT_QUEST_INTERACTION_RANGE, insideSameHouse } from '@mmo/shared';
 import { RelicView } from './relicView';
@@ -64,6 +66,7 @@ import type {
   MonsterSpawn,
   MountId,
   Point,
+  PvpStateView,
   QuestSnapshot,
   RunePouch,
   ServerMsg,
@@ -297,6 +300,8 @@ export class Game {
   private readonly combatFeedback = new CombatFeedback();
   private readonly skillEffects: SkillEffects;
   private readonly mageEffects: MageEffects;
+  private readonly frontlineFx: FrontlineFx;
+  private pvpState: PvpStateView | null = null;
   private readonly rangePreview: SkillRangePreview;
   private previewSkill: SkillId | null = null;
   private firearm: FirearmState = { rounds: 0, reloadUntil: null };
@@ -331,6 +336,7 @@ export class Game {
   private questState: QuestSnapshot | null = null;
   private menuStyleSignature = '';
   private readonly military: MilitaryPanel;
+  private readonly pvpPanel: PvpPanel;
   private readonly festival: FestivalPanel;
   private readonly daily: DailyPanel;
   private readonly platform: PlatformPanel;
@@ -357,7 +363,7 @@ export class Game {
   /** 这个时间之前不发喝药水的请求。服务器有自己的冷却判定，这里只是不发注定失败的请求。 */
   private potionReadyAt: number;
   private selfClass: CharacterClass = 'adventurer';
-  private frostUntil = 0;
+  private frostUntil = 0; private windwalkUntil = 0;
   private pursuitUntil = 0;
   private spinUntil = 0;
   private mageCast: MageCast | null = null;
@@ -425,6 +431,7 @@ export class Game {
     this.firearmEffects = new FirearmEffects(this.world.scene);
     this.skillEffects = new SkillEffects(this.world.scene);
     this.mageEffects = new MageEffects(this.world.scene);
+    this.frontlineFx = new FrontlineFx(this.world.scene);
     this.rangePreview = new SkillRangePreview(this.world.scene);
     this.mageEffects.bows.onRelease = (id, at) => this.playAt('bowString', at.x, at.z, id === this.selfId);
     this.mageEffects.bows.onCancel = hit => this.sound.cancel(hit);
@@ -475,6 +482,8 @@ export class Game {
     });
     this.relics.onSupply = (page = 'supply') => { this.military.setNear(true); this.military.show(page); };
     hud.onMilitary = () => this.military.show('career');
+    this.pvpPanel = new PvpPanel(hud, msg => net.send(msg), () => this.hud.toggleMap());
+    hud.onPvpPanel = () => this.pvpPanel.show();
     this.festival = new FestivalPanel(hud, msg => net.send(msg), () => this.questState, () => this.festivalWorldSparks, () => Date.now());
     this.festival.onBadge = ready => hud.setFestivalNotice(ready);
     this.festival.onPhase = phase => hud.setFestivalPhase(phase);
@@ -612,6 +621,8 @@ export class Game {
     };
     this.hud.onDiscard = request => this.net.send({ t: 'discard', ...request });
     this.hud.talents.onSubmit = msg => !this.selfDead && this.net.send(msg);
+    this.hud.skills.onSubmit = msg => !this.selfDead && this.net.send(msg);
+    this.hud.onUltimate = () => this.useUltimate();
     this.hud.onBuy = (item, count) => {
       if (!this.selfDead) this.net.send({ t: 'buy', item, count });
     };
@@ -707,6 +718,15 @@ export class Game {
       case 'relicChannel': this.relics.channelState(msg); break;
       case 'relicMarkers': this.hud.setCarrierMarkers(msg.markers); break;
       case 'relicCarrier': this.showCarrier(msg.id, msg.until); break;
+      case 'pvpState':
+        this.pvpState = msg.state;
+        this.hud.setPvpState(msg.state);
+        this.pvpPanel?.setState(msg.state, this.net.serverNow());
+        break;
+      case 'pvpNotice':
+        if (this.pvpPanel?.open) this.pvpPanel.notice(msg.text);
+        this.interactions.notify(msg.text);
+        break;
       case 'villageHint': this.relics.panel.hint(msg.text); this.interactions.notify(msg.text); break;
       case 'warehouseState': this.relics.panel.warehouse(msg.bank); break;
       case 'merit':
@@ -850,7 +870,7 @@ export class Game {
           this.sound?.cancel?.('fall-' + id);
           this.sound?.cancelImpactsFor?.(id);
           this.strikeSounds?.stop(id);
-          if (id === this.selfId) { this.mageCast = null; this.hud.setCast(null); this.frostUntil = 0; this.castRequestedUntil = 0; this.selfView?.setMageCast(null, this.net.serverNow()); }
+          if (id === this.selfId) { this.mageCast = null; this.hud.setCast(null); this.frostUntil = 0; this.windwalkUntil = 0; this.castRequestedUntil = 0; this.selfView?.setMageCast(null, this.net.serverNow()); }
           if (id === this.selectedId) {
             if (this.mageCast) {
               // 先收起已离场的头像和菜单；读条结束后由 chaseTarget 清理选敌，避免发取消施法的 target。
@@ -1098,23 +1118,52 @@ export class Game {
         this.applyCombatMotion(msg.id, msg.motion);
         break;
       case 'focusState': this.hud.setMana(msg.focus, 100); break;
+      case 'rageState': this.hud.setRage(msg.value); break;
+      case 'holyState': this.hud.setHoly(msg.value); break;
+      case 'arcaneState': this.hud.setArcane(msg.charge, msg.max); break;
+      case 'ultimateState': this.hud.setUltimate(msg); break;
+      case 'ultimateError': this.showSkillError(msg.reason); break;
+      case 'skillLevelState': this.hud.setSkillLevels(msg); break;
+      case 'skillLevelError': this.hud.skillError(msg.requestId, msg.text); break;
+      case 'reviveChannel': {
+        if (msg.id === this.selfId) {
+          if (msg.until > 0) this.hud.setReviveCast({ until: msg.until, name: '队友' }, this.net.serverNow());
+          else this.hud.setReviveCast(null);
+        }
+        break;
+      }
+      case 'revived':
+        if (msg.id === this.selfId) {
+          this.hud.setReviveCast(null);
+          this.hud.setBanner('圣誓复生：你已被队友复生，获得短暂无敌！');
+        }
+        break;
       case 'technique': {
         const actor = this.viewOf(msg.id);
         if (!actor?.alive) break;
         const origin = actor.root.position;
         const center = msg.skill === 'pledge' && msg.target ? this.viewOf(msg.target)?.root.position ?? msg.center : msg.center;
+        if (isUltimateId(msg.skill)) {
+          actor.performTechnique(msg.skill, center.x, center.z);
+          this.mageEffects.release(msg.id, msg.skill, origin, center, msg.at, false, msg.rank ?? 5, true);
+          if (msg.skill === 'ultKnight') this.sound?.play('shield');
+          else if (msg.skill === 'ultWarrior') this.playAt('slash', origin.x, origin.z, msg.id === this.selfId);
+          else if (msg.skill === 'ultRanger') this.playAt('bowString', origin.x, origin.z, msg.id === this.selfId);
+          else this.playAt('burst', origin.x, origin.z, msg.id === this.selfId);
+          break;
+        }
         if (msg.weapon === 'pistol' && isRangerShot(msg.skill)) {
           this.rangerShot(msg.id, actor, center, msg.target ? this.viewOf(msg.target)?.height : undefined, msg.skill, msg.overcharge);
           if (msg.skill === 'arrowRain') this.mageEffects.release(msg.id, 'bulletRain', origin, center, msg.at);
           else if (msg.skill === 'volleyShot' || msg.skill === 'piercingShot')
-            this.mageEffects.release(msg.id, msg.skill, origin, center, msg.at);
+            this.releaseSkillFx(msg.id, msg.skill, origin, center, msg.at, false, msg.rank ?? 1, !!msg.ultimate);
           break;
         }
         // 持枪的印记与后跃保留原持枪／装填动画，不能套用弓或盾的手臂姿势。
         if (msg.weapon !== 'pistol') actor.performTechnique(msg.skill, center.x, center.z);
         if (msg.weapon === 'bow' && isBowShot(msg.skill)) {
           // 每个游侠射击技能都播一次清楚的起手与命中特效；箭矢和命中反馈仍由实际命中驱动。
-          this.mageEffects.release(msg.id, msg.skill, origin, center, msg.at);
+          this.releaseSkillFx(msg.id, msg.skill, origin, center, msg.at, false, msg.rank ?? 1, !!msg.ultimate);
           // 强力射击有唯一目标。多重射击和连射等实际 hit 再登记各支箭。
           if (msg.skill === 'powerShot' && msg.target)
             this.fireBow(msg.id, actor, msg.target, center);
@@ -1122,7 +1171,7 @@ export class Game {
             this.playAt('bowString', origin.x, origin.z, msg.id === this.selfId);
           break;
         }
-        this.mageEffects.release(msg.id, msg.skill, origin, center, msg.at);
+        this.releaseSkillFx(msg.id, msg.skill, origin, center, msg.at, false, msg.rank ?? 1, !!msg.ultimate);
         if (!['taunt', 'warTaunt', 'backstep', 'battleShout', 'block', 'counter'].includes(msg.skill)) {
           const cue = msg.skill === 'charge' ? 'charge' : msg.skill === 'mark' ? 'charge' : msg.weapon === 'bow' ? 'bowString' :
             msg.skill === 'whirlwind' || msg.skill === 'rend' ? 'slash' : msg.skill === 'shieldBash' ? 'block' : 'shield';
@@ -1308,6 +1357,8 @@ export class Game {
     this.hud.onSwap = null;
     this.hud.onDiscard = null;
     this.hud.talents.onSubmit = undefined;
+    this.hud.skills.onSubmit = undefined;
+    this.hud.onUltimate = null;
     this.hud.resetBagRequests();
     this.hud.onUsePotion = null;
     this.hud.onSkill = null;
@@ -1347,6 +1398,9 @@ export class Game {
     this.hud.setBossStatus(null);
     this.hud.hideTarget();
     this.hud.hide();
+    this.pvpState = null;
+    this.hud.setPvpState(null);
+    this.frontlineFx.dispose();
     this.relics.dispose();
     this.hud.worldMap.onMine = undefined;
     this.interactions.dispose();
@@ -1370,6 +1424,8 @@ export class Game {
     this.hud.onReload = null;
     this.hud.onCancelCast = null;
     this.hud.onDuel = null;
+    this.hud.onPvpPanel = null;
+    this.pvpPanel.dispose();
     this.hud.duelAvailability = null;
     this.hud.onPartyAction = null;
     this.hud.onPartySync = null;
@@ -1924,7 +1980,8 @@ export class Game {
     const text = {
       class: '当前职业无法使用', mana: '法力不足', manaFull: '法力已满', focus: '专注不足', ammo: '弹匣已空，请换弹', reloading: '正在换弹', moving: '请站定后施法', busy: busy ?? '请先结束当前动作', target: '需要近处可攻击的目标', weapon: '需要装备适合此技能的武器', blocked: '前方空间不足',
       range: '目标距离过远', obstructed: '目标被障碍物挡住', close: '距离太近，无法冲锋', combo: '需要先使用格挡',
-      locked: '技能尚未解锁', unlearned: '技能尚未学习，请先在天赋页学习', cooldown: '技能还在冷却', missingItem: '战斗徽记不足', dead: '倒地时无法施放',
+      locked: '技能尚未解锁', unlearned: '技能等级尚未解锁', cooldown: '技能还在冷却', missingItem: '战斗徽记不足', dead: '倒地时无法施放',
+      rage: '怒气不足', holy: '圣能不足', charge: '大招充能未满', ultimateLevel: '30 级解锁终极技能', reviveTarget: '附近没有可复活的队友',
     }[reason];
     const now = performance.now();
     if (this.lastSkillError?.text === text && now < this.lastSkillError.until) return;
@@ -2308,6 +2365,10 @@ export class Game {
       ev.preventDefault();
       this.reload();
     }
+    else if ((ev.key === 't' || ev.key === 'T') && !this.hud.panelOpen && !this.selfDead) {
+      ev.preventDefault();
+      this.useUltimate();
+    }
     else if (ev.key === 'b' || ev.key === 'B') this.hud.toggleBag();
     else if (ev.key === 'm' || ev.key === 'M') { ev.preventDefault(); this.hud.toggleMap(); }
     else if (ev.key === 'Escape') {
@@ -2362,6 +2423,18 @@ export class Game {
     }
     this.rangePreview.setPreview(this.previewSkill, origin, direction, target);
     this.rangePreview.update(now, this.rig.camera);
+  }
+
+  private useUltimate(): void {
+    if (!this.selfView || this.selfDead || this.hud.panelOpen) return;
+    const target = this.targeting.targetId ? this.viewOf(this.targeting.targetId) : null;
+    let direction: { x: number; z: number } | undefined;
+    if (target) {
+      const dx = target.root.position.x - this.local.x, dz = target.root.position.z - this.local.z;
+      const length = Math.hypot(dx, dz);
+      if (length > .001) direction = { x: dx / length, z: dz / length };
+    }
+    this.net.send({ t: 'ultimate', ...(direction ? { direction } : {}) });
   }
 
   private useSkill(skill: SkillId): void {
@@ -2441,9 +2514,18 @@ export class Game {
     }
   }
 
+  private releaseSkillFx(id: number, skill: import('@mmo/shared').ActionSkillId, from: Point, to: Point,
+    at: number, staff = false, rank = 1, ultimate = false): void {
+    if (ultimate || rank > 1) this.mageEffects.release(id, skill, from, to, at, staff, rank, ultimate);
+    else if (staff) this.mageEffects.release(id, skill, from, to, at, true);
+    else this.mageEffects.release(id, skill, from, to, at);
+  }
+
   private onSpellRelease(msg: Extract<ServerMsg, { t: 'spellRelease' }>): void {
     this.viewOf(msg.id)?.releaseSpell(msg.skill, msg.to.x, msg.to.z);
-    this.mageEffects.release(msg.id, msg.skill, msg.from, msg.to, this.net.serverNow(), msg.staff);
+    if ((msg.rank ?? 1) > 1) this.mageEffects.release(msg.id, msg.skill, msg.from, msg.to, this.net.serverNow(), msg.staff, msg.rank);
+    else if (msg.staff) this.mageEffects.release(msg.id, msg.skill, msg.from, msg.to, this.net.serverNow(), true);
+    else this.mageEffects.release(msg.id, msg.skill, msg.from, msg.to, this.net.serverNow());
     this.sound?.cancel?.('cast-' + msg.id);
     this.playAt(SPELL_CUES[msg.skill], msg.from.x, msg.from.z, msg.id === this.selfId);
   }
@@ -2453,7 +2535,7 @@ export class Game {
   }
 
   private movementFactor(now: number): number {
-    return frostSpeedFactor(true, this.frostUntil, now)
+    return frostSpeedFactor(true, this.frostUntil, now) * (this.windwalkUntil > now ? 1.3 : 1)
       * professionSpeed(this.selfClass, this.pursuitUntil > now, this.spinUntil > now)
       * (this.selfMount ? MOUNT_SPEED_FACTOR : 1);
   }
@@ -2461,6 +2543,7 @@ export class Game {
   private applySkillPose(id: number, effects: readonly ActiveEffect[]): void {
     if (id === this.selfId) {
       this.frostUntil = effects.find(e => e.id === 'frostSlow')?.until ?? 0;
+      this.windwalkUntil = effects.find(e => e.id === 'windwalk')?.until ?? 0;
       this.pursuitUntil = effects.find(e => e.id === 'pursuit')?.until ?? 0;
       this.spinUntil = effects.find(e => e.id === 'whirlwind')?.until ?? 0;
     }
@@ -2720,7 +2803,7 @@ export class Game {
       this.handleScenePick(picked);
       return false;
     }
-    const profile = attackProfile(this.equipment, this.relics.level);
+    const profile = attackProfile(this.equipment, this.relics.level, this.selfClass);
     const assist = slot === 0 && !picked && !this.selectedId && !this.targeting.targetId &&
       (this.movementActive || this.local.hasMovement) && !this.local.inCombatMotion && !this.local.display.awaitingMotion;
     const id = assist ? this.autoAttack.nearestMonster(performance.now(), this.local, this.remotes, profile)
@@ -2769,7 +2852,7 @@ export class Game {
   /** 普攻键接管自动攻击，但只停止追击器发出的路线，不打断摇杆或点地移动。 */
   private startTouchAttack(): boolean {
     if (!this.selfView || this.selfDead || this.hud.panelOpen || this.hud.editingActions) return false;
-    const profile = attackProfile(this.equipment, this.relics.level);
+    const profile = attackProfile(this.equipment, this.relics.level, this.selfClass);
     const id = this.selectedId || this.autoAttack.nearestMonster(performance.now(), this.local, this.remotes, profile);
     const remote = this.remotes.get(id);
     if (!remote || !this.canAttack(remote)) return false;
@@ -3108,7 +3191,7 @@ export class Game {
         this.headingToShop !== null || this.selfRestAt !== null || this.relics.busy || this.interactions.busy || !!this.quest?.busy,
       alive: !!this.selfView && this.selfName !== null && !this.selfDead, foreground: document.visibilityState === 'visible',
       selectedId: this.selectedId,
-    }, this.remotes, attackProfile(this.equipment, this.relics.level));
+    }, this.remotes, attackProfile(this.equipment, this.relics.level, this.selfClass));
     if (id) this.selectTarget(id, this.remotes.get(id)!, true);
   }
 
@@ -3242,7 +3325,7 @@ export class Game {
       return;
     }
     if (!this.targeting.targetId) return;
-    const profile = attackProfile(this.equipment, this.relics.level);
+    const profile = attackProfile(this.equipment, this.relics.level, this.selfClass);
     if (this.autoAttack.active && !this.autoAttack.inRange(this.local, remote, profile)) {
       this.clearTarget(true);
       return;
@@ -3431,6 +3514,16 @@ export class Game {
     this.updateMerchant(dt);
     this.updateWarehouse(dt);
     this.relics.update(this.local, this.local.hasMovement, this.selfDead, this.net.serverNow());
+    const pvpCore = this.pvpState?.frontline?.core;
+    let carrierPos: { x: number; z: number } | null = null;
+    if (pvpCore?.state === 'carried') {
+      if (pvpCore.carrierId === this.selfId) carrierPos = { x: this.local.x, z: this.local.z };
+      else {
+        const carrier = this.remotes.get(pvpCore.carrierId);
+        carrierPos = carrier ? { x: carrier.x, z: carrier.z } : { x: pvpCore.x, z: pvpCore.z };
+      }
+    }
+    this.frontlineFx.update(this.net.serverNow(), this.pvpState, carrierPos);
     if ((this.quest?.dialog.open || this.military.open) && this.selfFaction) {
       const at = mentorPosition(this.map.size, this.selfFaction);
       const away = Math.hypot(at.x-this.local.x, at.z-this.local.z) > CLIENT_QUEST_INTERACTION_RANGE ||

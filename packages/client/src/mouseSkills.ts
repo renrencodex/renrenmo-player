@@ -287,7 +287,7 @@ export class MouseSkillBar {
         button.disabled = !canBind(action, this.classId, this.state.level, this.learned);
         if (button.disabled && action.kind === 'skill') {
           const unlearned = this.learned !== null && !this.learned.has(action.id);
-          status.replaceChildren(uiIcon('lock'), uiText('', unlearned ? '未学习 · 请在天赋页学习' : `${SKILLS[action.id].level} 级解锁`));
+          status.replaceChildren(uiIcon('lock'), uiText('', unlearned ? `未解锁 · ${SKILLS[action.id].level} 级解锁` : `${SKILLS[action.id].level} 级解锁`));
         } else status.replaceChildren(uiText('', actionStats(action)));
       }
       if (bindingsChanged) refreshBindings();

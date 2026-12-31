@@ -9,7 +9,7 @@ import {
   bagRoom,
   bagTotals,
   canEquip,
-  canEquipClass,
+  isNativeClassItem,
   combatStats,
   enhanceChance,
   enhanceCost, enhanceBonuses, ingotCost,
@@ -338,11 +338,11 @@ export class EnhancePanel {
   // 强化使用背包原格。职业限制与服务器一致，穿戴等级和军衔只用于提醒。
   private stackAt(index: number) {
     const stack = this.bag.slots[index];
-    return stack && this.classId && canEquipClass(this.classId, stack.item) ? stack : undefined;
+    return stack && this.classId && isNativeClassItem(this.classId, stack.item) ? stack : undefined;
   }
   private entryFor(slot: EquipSlot): WornEntry | undefined {
     const item = this.gear[slot];
-    if (!item || !ITEMS[item].slot || !this.classId || !canEquipClass(this.classId, item)) return;
+    if (!item || !ITEMS[item].slot || !this.classId || !isNativeClassItem(this.classId, item)) return;
     return { kind: 'equipped', slot, item, enhance: this.enhances[slot] ?? 0,
       affixes: this.affixes[slot], gem: slot === 'mainHand' ? this.weaponGem : undefined };
   }

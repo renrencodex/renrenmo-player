@@ -6,6 +6,7 @@ export * from './affixes';
 export * from './bag';
 export * from './discard';
 export * from './duel';
+export * from './pvp';
 export * from './enhance';
 export * from './mining';
 export * from './forestry';

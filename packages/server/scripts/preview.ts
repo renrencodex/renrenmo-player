@@ -38,6 +38,7 @@ world.spawnMonsters(MONSTER_COUNT);
 world.spawnWorldBoss();
 // 挂机猎手和正式服一样只在启动入口开启；预览默认等满 5 分钟，缩短判定时不要超过冷却时间。
 world.scheduleAfkHunter(Number(process.env.PREVIEW_AFK_IDLE_MS ?? 0) || undefined);
+world.scheduleFrontline();
 const wire = { bytes: 0, skippedSnapshots: 0, slowDisconnects: 0 };
 
 const ANTI_CHEAT_PREVIEW = process.env.PREVIEW_ANTI_CHEAT === '1';
@@ -367,6 +368,12 @@ wss.on('connection', (ws, req) => {
         break;
       case 'duelInvite': case 'duelReply': case 'duelCancel': case 'duelSurrender':
         if (id !== null) world.duel(id, msg, now);
+        break;
+      case 'arena':
+        if (id !== null) world.arenaAction(id, msg.op, now);
+        break;
+      case 'pvpShop':
+        if (id !== null) world.pvpShop(id, msg.offer);
         break;
       case 'festival':
         if (id !== null) world.festivalAction(id, msg.op, msg.a, msg.b);

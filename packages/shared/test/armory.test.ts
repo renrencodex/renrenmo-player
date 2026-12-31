@@ -233,26 +233,30 @@ describe('装备按怪物等级分档掉落', () => {
 
   it('低等级怪物只掉低阶装备，档位越高越稀有', () => {
     expect(tiers.map((band) => band.chance)).toEqual([...tiers.map((band) => band.chance)].sort((a, b) => b - a));
+    const bandSum = (level: number, maxTier = 7) => tiers
+      .filter((band) => band.tier <= maxTier && level >= band.minLevel && level <= band.maxLevel)
+      .reduce((sum, band) => sum + band.chance, 0);
     // 1 级怪只有 1 阶可用，roll 再低也掉不出 2 阶。
     expect(poolOf(equipmentDrop(1, fixed(0)))).toEqual([1]);
-    expect(poolOf(equipmentDrop(1, fixed(0.09)))).toEqual([1]);
-    expect(equipmentDrop(1, fixed(0.2))).toBeNull();
-    // 6 级怪同时够 1、2 阶：先扣 1 阶的 10%，剩下的才轮到 2 阶的 3%。
-    expect(poolOf(equipmentDrop(6, fixed(0.11)))).toEqual([2]);
-    expect(equipmentDrop(6, fixed(0.2))).toBeNull();
-    // 13 级怪只有 3 阶的 1.2%。
-    expect(poolOf(equipmentDrop(13, fixed(0.005)))).toEqual([3]);
-    expect(equipmentDrop(13, fixed(0.02))).toBeNull();
-    // 20 级怪只有 4、5 阶。原池合计 1.05%，之后 0.30% 才出高等级普通护肩和腰带。
+    expect(poolOf(equipmentDrop(1, fixed(bandSum(1) - 1e-6)))).toEqual([1]);
+    expect(equipmentDrop(1, fixed(bandSum(1) + 1e-6))).toBeNull();
+    // 6 级怪同时够 1、2 阶：先扣 1 阶的概率，剩下的才轮到 2 阶。
+    expect(poolOf(equipmentDrop(6, fixed(bandSum(6, 1) + 1e-6)))).toEqual([2]);
+    expect(equipmentDrop(6, fixed(bandSum(6) + 1e-6))).toBeNull();
+    // 13 级怪只有 3 阶。
+    expect(poolOf(equipmentDrop(13, fixed(0.001)))).toEqual([3]);
+    expect(equipmentDrop(13, fixed(bandSum(13) + 1e-6))).toBeNull();
+    // 20 级怪只有 4、5 阶，之后才出高等级普通护肩和腰带。
     expect(poolOf(equipmentDrop(20, fixed(0.001)))).toEqual([4]);
-    expect(poolOf(equipmentDrop(20, fixed(0.0065)))).toEqual([5]);
-    expect(equipmentDrop(20, fixed(0.011))).toBe('mail_shoulders_5');
-    expect(equipmentDrop(20, fixed(0.014))).toBeNull();
+    expect(poolOf(equipmentDrop(20, fixed(bandSum(20, 4) + 1e-6)))).toEqual([5]);
+    const high5 = HIGH_ARMOR_DROPS.find((band) => band.tier === 5)!;
+    expect(equipmentDrop(20, fixed(bandSum(20) + 1e-6))).toBe('mail_shoulders_5');
+    expect(equipmentDrop(20, fixed(bandSum(20) + high5.chance + 1e-6))).toBeNull();
     // 30 级只出 6、7 阶，5 阶在 29 级截止。
     expect(poolOf(equipmentDrop(29, fixed(0.0005)))).toEqual([5]);
-    expect(poolOf(equipmentDrop(30, fixed(0.0009)))).toEqual([6]);
-    expect(poolOf(equipmentDrop(30, fixed(0.004)))).toEqual([7]);
-    expect(equipmentDrop(30, fixed(0.01))).toBeNull();
+    expect(poolOf(equipmentDrop(30, fixed(bandSum(30, 6) + 1e-6)))).toEqual([7]);
+    expect(equipmentDrop(30, fixed(bandSum(30) + 1e-6))).toBe('mail_shoulders_7');
+    expect(equipmentDrop(30, fixed(bandSum(30) + 1e-6 + 0.001 + 1e-6))).toBeNull();
   });
 
   it('高阶装备只对足够高等级的怪物开放', () => {

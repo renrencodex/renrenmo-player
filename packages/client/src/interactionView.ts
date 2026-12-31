@@ -14,7 +14,7 @@ import { PROP_PACKS, queueRemainingProps, takeSceneModel, type SceneModels } fro
 import { WorldLabel } from './worldLabels';
 import { HarvestFx } from './harvestFx';
 import { assembleVein, exposedSeam, seamPoint, silverOre, veinBed, veinGem, veinStyle } from './isleOre';
-import { bagTotals, CLIENT_WORK_STANCE_RANGE, MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance, portalById, TELEPORT_ERRORS, TELEPORT_ITEM } from '@mmo/shared';
+import { bagTotals, CLIENT_WORK_STANCE_RANGE, MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, isNativeClassItem, enhanceCost, prepareEnhance, portalById, TELEPORT_ERRORS, TELEPORT_ITEM } from '@mmo/shared';
 import type {
   CampAction, Pickaxe, SmithAction,
   Affix,
@@ -763,7 +763,7 @@ export class InteractionView {
   }
   private enhance(index: number, item: ItemId, target: number, mode: 'ingot' | 'gold' = 'gold'): void {
     if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state) return;
-    if (!canEquipClass(this.hud.characterClass, item)) {
+    if (!isNativeClassItem(this.hud.characterClass, item)) {
       this.forgePanel.feedback(ENHANCE_ERRORS.item, false);
       return;
     }

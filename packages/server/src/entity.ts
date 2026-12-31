@@ -81,6 +81,9 @@ export interface Player extends EntityBase {
   attributes: AttributeAllocation;
   /** 已确认的成长路线和天赋加点。真实角色始终启用学习校验；测试直接 join 时可走旧技能等级兼容。 */
   talents: import('@mmo/shared').TalentState;
+  /** 技能等级（2–5 级才记录）与乐观锁版本。 */
+  skillRanks: import('@mmo/shared').SkillRanks;
+  skillRevision: number;
   /** 是否按已学技能限制施放。登录角色始终为 true。 */
   talentStrict: boolean;
   learnedSkills: Set<import('@mmo/shared').SkillId>;
@@ -90,6 +93,22 @@ export interface Player extends EntityBase {
   readonly classId: CharacterClass;
   mana: number;
   focus: number;
+  /** 战士怒气与骑士圣能（0–100），不落库，进城与复活回满。 */
+  rage: number;
+  holy: number;
+  /** 法师奥术充能（0–3）与最近一次伤害元素。 */
+  arcaneCharge: number;
+  magicElement?: 'fire' | 'frost' | 'arcane';
+  /** 30 级大招充能（0–100），随战斗积攒，释放后清空。 */
+  ultimateCharge: number;
+  /** 骑士复活大招读条；被打断时不返还充能。 */
+  reviveCast?: { targetId: number; until: number; start: number };
+  reviveInvulnerableUntil?: number;
+  bloodlustUntil: number;
+  arcaneEmpowerUntil: number;
+  windwalkUntil: number;
+  /** PvP 阵亡且队内有满级骑士时，延后掉落与击杀结算等待可能的复苏。 */
+  pendingPvpDeath?: { attackerId: number; attackerCharacterId: number; victimHeat: number; settleAt: number };
   profession: import('./professionCombat').ProfessionState;
   nextManaRegenAt: number;
   spellReadyAt: number;
@@ -129,6 +148,11 @@ export interface Player extends EntityBase {
   /** null 表示有连接。断线后的截止时间固定，后续命中不延长留场。 */
   disconnectedUntil: number | null;
   lastPvpAt: number;
+  /** 野外有效击杀累积的通缉热度；数值和衰减由服务端维护，不随存档保留。 */
+  pvpHeat: number;
+  pvpHeatAt: number;
+  /** 本场裂隙前线阵亡后指定在前线营地复活的位置。 */
+  pvpRespawn?: Point;
   lastAttacker: number;
   attackedAt: number;
   /** 最近一次收到这个连接的操作意图；挂机猎手据此判断玩家是否长时间没有动作。 */
@@ -524,5 +548,9 @@ export function activeEffects(p: Character, now: number): ActiveEffect[] {
   if (p.counterReadyUntil > now) effects.push({ id: 'counterReady', until: p.counterReadyUntil, amount: p.counterEmpoweredUntil > now ? 1 : 0 });
   if (state.blessing && state.blessing.until > now) effects.push({ id: 'blessing', until: state.blessing.until });
   if ((state.hasteUntil ?? 0) > now) effects.push({ id: 'haste', until: state.hasteUntil! });
+  if (p.bloodlustUntil > now) effects.push({ id: 'bloodlust', until: p.bloodlustUntil });
+  if (p.arcaneEmpowerUntil > now) effects.push({ id: 'arcaneEmpower', until: p.arcaneEmpowerUntil });
+  if (p.windwalkUntil > now) effects.push({ id: 'windwalk', until: p.windwalkUntil });
+  if ((p.reviveInvulnerableUntil ?? 0) > now) effects.push({ id: 'invulnerable', until: p.reviveInvulnerableUntil! });
   return effects;
 }

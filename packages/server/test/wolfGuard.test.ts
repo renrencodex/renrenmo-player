@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ARMOR_SERIES, DROP_PICKUP_DELAY_MS, ITEMS, ARMOR_SLOTS, WOLF_GUARD, canEquip, defaultAppearance,
+  ARMOR_SERIES, DROP_PICKUP_DELAY_MS, ITEMS, ARMOR_SLOTS, WOLF_GUARD, WOLF_GUARD_CHANCE, canEquip, defaultAppearance,
   emptyMap, isWolfGuard, rollWolfGuard, totalXpForLevel,
 } from '@mmo/shared';
 import { World } from '../src/world';
@@ -13,7 +13,7 @@ describe('银狼卫战士锁甲', () => {
     }
     for (const level of [14,20]) expect(rollWolfGuard(level, false, 'adventurer', none)).toBeNull();
     for (const elite of [false,true]) {
-      const chance = elite ? .05 : .02;
+      const chance = elite ? WOLF_GUARD_CHANCE.elite : WOLF_GUARD_CHANCE.normal;
       expect(rollWolfGuard(15, elite, 'adventurer', () => chance)).toBeNull();
       ARMOR_SLOTS.forEach((slot,i) => {
         const rolls = [chance - .00001, (i + .5) / ARMOR_SLOTS.length];
@@ -21,7 +21,7 @@ describe('银狼卫战士锁甲', () => {
         expect(rollWolfGuard(19, elite, 'adventurer', () => rolls.shift()!)).toBe(item);
         expect(canEquip('adventurer',14,item)).toBe(false);
         expect(canEquip('adventurer',15,item)).toBe(true);
-        expect(canEquip('knight',30,item)).toBe(false);
+        expect(canEquip('knight',30,item)).toBe(true); // 跨职业仅基础属性
         const source = slot === 'shoulders' || slot === 'belt' ? `mail_${slot}_4` as const : ARMOR_SERIES.breaker.items[slot];
         const { tier, quality, armor, regen, sellPrice } = ITEMS[source];
         expect(ITEMS[item]).toMatchObject({ slot, material:'mail', tier, quality, armor, regen, sellPrice });

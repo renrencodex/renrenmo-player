@@ -157,7 +157,7 @@ describe('制作、升阶、改制与保管', () => {
     expect(militarySteelDrop(14, roll)).toBe(0);
     expect(militarySteelDrop(31, roll)).toBe(0);
     expect(roll).not.toHaveBeenCalled();
-    for (const [low, high, chance, count] of [[15, 19, .06, 1], [20, 24, .02, 3], [25, 30, .015, 4]]) {
+    for (const [low, high, chance, count] of [[15, 19, .04, 1], [20, 24, .015, 3], [25, 30, .012, 4]]) {
       expect(militarySteelDrop(low, () => chance - .00001)).toBe(count);
       expect(militarySteelDrop(high, () => chance)).toBe(0);
     }

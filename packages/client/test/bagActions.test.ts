@@ -49,7 +49,7 @@ describe('背包右键操作', () => {
   });
 });
 
-it('未达等级仍可查看和整理，升级后右键立即允许穿戴，职业限制保持', () => {
+it('未达等级仍可查看和整理，升级后右键立即允许穿戴，跨职业普通装备可穿戴', () => {
   const options = { bag: { gold: 0, slots: [{ item: 'blade_5' as const, count: 1 }] },
     gear: {}, item: 'blade_5' as const, alive: true, canUse: false, trading: false };
   const locked = itemContextActions({ ...options, level: 19 });
@@ -57,7 +57,7 @@ it('未达等级仍可查看和整理，升级后右键立即允许穿戴，职�
   expect(locked.find(a => a.id === 'detail')?.enabled).toBe(true);
   expect(locked.find(a => a.id === 'move')?.enabled).toBe(true);
   expect(itemContextActions({ ...options, level: 20 })[0].enabled).toBe(true);
-  expect(itemContextActions({ ...options, level: 30, classId: 'mage' })[0].enabled).toBe(false);
+  expect(itemContextActions({ ...options, level: 30, classId: 'mage' })[0].enabled).toBe(true);
 });
 
 it('军装穿戴只检查职业和军衔，拾荒者与巨龙传奇仍有等级门槛', () => {

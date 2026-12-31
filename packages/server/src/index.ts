@@ -191,6 +191,7 @@ async function main(): Promise<void> {
   const boss = world.spawnWorldBoss(cycle, performance.now());
   world.scheduleDragonByClock();
   world.scheduleRiftSurge();
+  world.scheduleFrontline();
   world.scheduleAfkHunter();
   for (const stack of await loadLootStacks(pool, Date.now())) {
     const point = relocateLoot(map, stack.x, stack.z);
@@ -502,7 +503,7 @@ async function main(): Promise<void> {
     // 背包和手里的武器不受死亡和位置的影响，存档里有就原样带进去。
     const playerId = world.join(session.name, client.conn, performance.now(), spawn, hp, saved.items, saved.weapon,
       { characterId: session.characterId, ...profile, assets: saved.assets, slots: saved.slots, equipment: saved.equipment,
-        respawning: saved.hp === 0, talents: saved.talents,
+        respawning: saved.hp === 0, talents: saved.talents, skillRanks: saved.skillRanks, skillRevision: saved.skillRevision,
         focus: saved.hp === 0 ? undefined : saved.focus,
         mana: saved.hp !== null && saved.hp <= 0 ? undefined : saved.mana, equipmentAffixes: saved.equipmentAffixes,
         equipmentEnhance: saved.equipmentEnhance, weaponGem: saved.weaponGem, pickaxe: saved.pickaxe, mines: saved.mines,
@@ -641,6 +642,12 @@ async function main(): Promise<void> {
         case 'duelSurrender':
           if (client.player) world.duel(client.player.playerId, msg, now);
           break;
+        case 'arena':
+          if (client.player) world.arenaAction(client.player.playerId, msg.op, now);
+          break;
+        case 'pvpShop':
+          if (client.player) world.pvpShop(client.player.playerId, msg.offer);
+          break;
         case 'join':
           // 每个连接只处理一次 join，不管成功还是失败。
           if (client.joining) return;
@@ -705,6 +712,15 @@ async function main(): Promise<void> {
           break;
         case 'skill':
           if (client.player) world.useSkill(client.player.playerId, msg.skill, now, msg.direction);
+          break;
+        case 'upgradeSkill':
+          if (client.player) world.upgradeSkill(client.player.playerId, msg, now);
+          break;
+        case 'resetSkills':
+          if (client.player) world.resetSkills(client.player.playerId, msg, now);
+          break;
+        case 'ultimate':
+          if (client.player) world.useUltimate(client.player.playerId, now, msg.direction);
           break;
         case 'storyClaim':
           if (client.player) world.claimStory(client.player.playerId, msg.chapter);

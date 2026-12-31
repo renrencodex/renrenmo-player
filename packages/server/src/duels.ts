@@ -1,4 +1,4 @@
-import { DUEL_BREAK_RANGE, DUEL_DURATION_MS, DUEL_INVITE_COOLDOWN_MS, DUEL_INVITE_MS, duelInvitationProblem } from '@mmo/shared';
+import { ARENA, DUEL_BREAK_RANGE, DUEL_DURATION_MS, DUEL_INVITE_COOLDOWN_MS, DUEL_INVITE_MS, duelInvitationProblem } from '@mmo/shared';
 import type { DuelEndReason, DuelErrorReason, DuelRequest, DuelState } from '@mmo/shared';
 import type { Character, Player } from './entity';
 
@@ -10,6 +10,8 @@ interface Duel {
   startHp?: [number, number];
   frostBefore?: [number | undefined, number | undefined];
   armorBefore?: [number | undefined, number | undefined];
+  /** 竞技场匹配生成的对决，双方可跨阵营并在结束后由 Arena 传送回原位。 */
+  arena?: true;
 }
 
 interface DuelHost {
@@ -19,6 +21,7 @@ interface DuelHost {
   visible(a: Player, b: Player): boolean;
   start(p: Player, other: Player): void;
   finish(p: Player, other: Player, now: number): void;
+  arenaFinish?(players: [Player, Player], reason: DuelEndReason, winnerId: number | undefined, now: number): void;
 }
 
 /** 同步状态机，不访问存档或网络 I/O；发送仍经过 Connection 的有序队列。 */
@@ -82,6 +85,33 @@ export class Duels {
     return duel?.startHp ? (duel.players[0].id === id ? duel.players[1].id : duel.players[0].id) : 0;
   }
 
+  /** 当前玩家是否已有待处理邀请或进行中的对决。 */
+  isBusy(id: number): boolean { return this.byPlayer.has(id); }
+
+  /** 正在参加竞技场时返回对手编号，否则为 0。 */
+  arenaOf(id: number): number {
+    const duel = this.byPlayer.get(id);
+    if (!duel?.arena || !duel.startHp) return 0;
+    return duel.players[0].id === id ? duel.players[1].id : duel.players[0].id;
+  }
+
+  /** 竞技场匹配成功后直接建立对决，不需要邀请。 */
+  startArena(a: Player, b: Player, now: number): number | null {
+    if (a === b || a.dead || b.dead || a.disconnectedUntil !== null || b.disconnectedUntil !== null) return null;
+    this.refresh(a.id, now); this.refresh(b.id, now);
+    if (this.byPlayer.has(a.id) || this.byPlayer.has(b.id)) return null;
+    const duel: Duel = {
+      id: this.nextId++, players: [a, b], until: now + ARENA.durationMs, arena: true,
+      startHp: [a.hp, b.hp],
+      frostBefore: [a.frostUntil, b.frostUntil], armorBefore: [a.brokenArmorUntil, b.brokenArmorUntil],
+    };
+    this.sessions.add(duel);
+    this.byPlayer.set(a.id, duel); this.byPlayer.set(b.id, duel);
+    this.host.start(a, b); this.host.start(b, a);
+    this.publish(duel);
+    return duel.id;
+  }
+
   /** 外人介入时先恢复切磋血量，再由调用方结算真实伤害。主动攻击其他对象也结束切磋。 */
   beforeDamage(a: Character, b: Character, now: number): boolean {
     if (this.pair(a.id, b.id, now)) return true;
@@ -136,6 +166,7 @@ export class Duels {
     for (const p of duel.players) {
       const other = this.other(duel, p);
       const state: DuelState = { duelId: duel.id, opponentId: other.id, opponentName: other.name, until: duel.until,
+        ...(duel.arena ? { arena: true as const } : {}),
         ...(duel.startHp ? { phase: 'active' as const } : { phase: 'pending' as const, incoming: duel.players[1] === p }) };
       p.conn.send({ t: 'duelState', state });
     }
@@ -156,8 +187,10 @@ export class Duels {
         this.host.finish(p, other, now);
       }
       p.conn.send({ t: 'duelState', state: { phase: 'ended', duelId: duel.id, opponentId: other.id,
-        opponentName: other.name, reason, result: winnerId === undefined ? 'cancelled' : winnerId === p.id ? 'win' : 'loss' } });
+        opponentName: other.name, ...(duel.arena ? { arena: true as const } : {}),
+        reason, result: winnerId === undefined ? 'cancelled' : winnerId === p.id ? 'win' : 'loss' } });
     }
+    if (duel.arena && duel.startHp) this.host.arenaFinish?.(duel.players, reason, winnerId, now);
   }
 
   private error(p: Player, reason: DuelErrorReason): void { p.conn.send({ t: 'duelError', reason }); }

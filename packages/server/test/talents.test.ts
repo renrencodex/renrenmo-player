@@ -31,17 +31,26 @@ describe('职业天赋与自由加点', () => {
   it('2 级起无需预选路线，可跨四条路线自由学习，主修按投入最多的路线自动归纳', () => {
     const { world, id, messages, p } = setup('adventurer', 6);
     expect(messages).toContainEqual(expect.objectContaining({
-      t: 'talentState', classId: 'adventurer', spec: null, available: 6, learned: ['dodge', 'jump'],
+      t: 'talentState', classId: 'adventurer', spec: null, available: 6,
     }));
+    // 主动技能改为随等级自动解锁，不占天赋点。
+    expect(p.learnedSkills.has('battleShout')).toBe(true);
+    expect(p.learnedSkills.has('chargedStrike')).toBe(true);
+    expect(p.learnedSkills.has('whirlwind')).toBe(false);
 
+    const base = world['skillEff'](p, 'battleShout');
     world.learnTalent(id, learn('prot_battle_shout', 1, 0), now);
     expect(p.learnedSkills.has('battleShout')).toBe(true);
     expect(p.talents).toMatchObject({ spec: 'protection', revision: 1, investment: { prot_battle_shout: 1 } });
     expect(messages).toContainEqual(expect.objectContaining({
       t: 'talentState', requestId: 1, spec: 'protection', available: 5, revision: 1,
     }));
+    // 主动技能节点现在提供技能专精：效果 +12%、冷却 -8%。
+    const mastered = world['skillEff'](p, 'battleShout');
+    expect(mastered.power).toBeCloseTo(base.power * 1.12 / 1, 5);
+    expect(mastered.cooldownMs).toBeLessThan(base.cooldownMs);
 
-    // 不锁定路线：防护投入 1 点后仍可直接学习狂暴路线的蓄力重击。
+    // 不锁定路线：防护投入 1 点后仍可直接学习狂暴路线的蓄力重击专精。
     world.learnTalent(id, learn('fury_charged_strike', 2, 1), now);
     expect(p.learnedSkills.has('chargedStrike')).toBe(true);
     expect(p.talents.investment).toEqual({ prot_battle_shout: 1, fury_charged_strike: 1 });
@@ -74,14 +83,15 @@ describe('职业天赋与自由加点', () => {
 
     world.resetTalents(id, reset(5, 2), now);
     expect(p.talents).toEqual({ spec: null, investment: {}, revision: 3 });
-    expect(p.learnedSkills.has('warTaunt')).toBe(false);
+    // 重置天赋只清空专精，不会收回随等级解锁的技能。
+    expect(p.learnedSkills.has('warTaunt')).toBe(true);
     expect(p.learnedSkills.has('dodge')).toBe(true);
     expect(messages).toContainEqual(expect.objectContaining({
       t: 'talentState', requestId: 5, spec: null, available: 6, spent: 0, revision: 3,
     }));
   });
 
-  it('被动天赋叠加到自动属性与护甲，已学技能才能通过严格校验释放', () => {
+  it('被动天赋叠加到自动属性与护甲，未随等级解锁的技能不能释放', () => {
     const { world, id, messages, p } = setup('adventurer', 6);
     const baseHp = p.maxHp;
     expect(p.attributes.strength).toBe(autoAttributesForLevel('adventurer', 6).strength);
@@ -92,13 +102,9 @@ describe('职业天赋与自由加点', () => {
     expect(p.stats.armor).toBe(combatStats({}, {}, {}, 'adventurer', 6, .05).armor);
 
     messages.length = 0;
-    expect(world.useSkill(id, 'charge', now)).toBe(false);
-    expect(messages).toContainEqual({ t: 'skillError', skill: 'charge', reason: 'unlearned' });
-    world.learnTalent(id, learn('prot_battle_shout', 2, 1), now);
-    world.learnTalent(id, learn('prot_charge', 3, 2), now);
-    messages.length = 0;
-    world.useSkill(id, 'charge', now);
-    expect(messages.filter(m => m.t === 'skillError' && m.reason === 'unlearned')).toHaveLength(0);
+    expect(world.useSkill(id, 'whirlwind', now)).toBe(false);
+    expect(messages).toContainEqual({ t: 'skillError', skill: 'whirlwind', reason: 'unlearned' });
+    expect(p.learnedSkills.has('charge')).toBe(true);
   });
 
   it('推荐加点优先填满当前主修路线，未投入时默认第一条路线', () => {
@@ -108,7 +114,7 @@ describe('职业天赋与自由加点', () => {
     expect(p.talents.spec).toBe('protection');
     expect(p.talents.investment.prot_battle_shout).toBe(1);
     expect(p.learnedSkills.has('battleShout')).toBe(true);
-    expect(p.learnedSkills.has('chargedStrike')).toBe(false);
+    expect(p.learnedSkills.has('chargedStrike')).toBe(true);
     expect(messages.find(m => m.t === 'talentState' && m.requestId === 1)).toMatchObject({
       spec: 'protection', available: 0, spent: 15, revision: 1,
     });
@@ -118,7 +124,7 @@ describe('职业天赋与自由加点', () => {
     second.world.autoLearnTalents(second.id, { t: 'autoLearnTalents', requestId: 2, revision: 1 }, now);
     expect(second.p.talents.spec).toBe('fury');
     expect(second.p.learnedSkills.has('chargedStrike')).toBe(true);
-    expect(second.p.learnedSkills.has('battleShout')).toBe(false);
+    expect(second.p.learnedSkills.has('battleShout')).toBe(true);
   });
 
   it('法师专精与混搭：火法伤害最高，冰法控制最久，混搭介于两者之间', () => {

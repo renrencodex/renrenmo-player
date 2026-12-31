@@ -50,6 +50,7 @@ export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
   | { kind: 'chest'; worldKey: string; objectId: string; generation: number; cooldownMs: number; stacks: readonly LootStack[] }
   | { kind: 'inventory'; returnedGear?: readonly BagStack[] }
   | { kind: 'talents'; classId: CharacterClass; revision: number; spec: TalentSpecId | null; investment: Readonly<Record<string, number>> }
+  | { kind: 'skills'; classId: CharacterClass; revision: number; ranks: Readonly<Record<string, number>> }
   | { kind: 'village'; assets: VillageAssets }
   | { kind: 'relic'; change: RelicChange; assets?: VillageAssets }
   | { kind: 'discard'; stacks: readonly LootStack[] }
@@ -65,6 +66,7 @@ interface TransferResult {
   id: string;
   settledAt: number;
   conflict?: TalentState;
+  skillConflict?: boolean;
 }
 
 /** 读取已提交的天赋状态；未选择路线时使用空状态。 */
@@ -104,18 +106,24 @@ export async function writeLootTransfer(
   const assets = 'assets' in transfer ? transfer.assets : undefined;
   // 只有天赋事务触碰天赋列。先锁定预览版本，再写入本次路线与加点、经验快照和幂等凭据。
   const talents = transfer.kind === 'talents' ? transfer : undefined;
+  const skills = transfer.kind === 'skills' ? transfer : undefined;
   const reserveAttributes = talents ? `AND EXISTS (
-    SELECT 1 FROM characters WHERE id = $2 AND talent_revision = $38 AND class_id = $39
+    SELECT 1 FROM characters WHERE id = $2 AND talent_revision = $40 AND class_id = $41
+      AND NOT profession_pending FOR UPDATE)`
+    : skills ? `AND EXISTS (
+    SELECT 1 FROM characters WHERE id = $2 AND skill_revision = $44 AND class_id = $45
       AND NOT profession_pending FOR UPDATE)` : '';
-  const addAttributes = talents ? `talent_spec = $40, talent_investment = $41::jsonb,
-    talent_revision = talent_revision + 1,` : '';
+  const addAttributes = talents ? `talent_spec = $42, talent_investment = $43::jsonb,
+    talent_revision = talent_revision + 1,`
+    : skills ? `skill_ranks = $46::jsonb, skill_revision = skill_revision + 1,` : '';
   const gear = readEquipment(state.equipment, state.weapon);
   // 两条路径共用快照列与参数编号，避免装备、任务等字段只在一种事务里保存。
   const snapshot = `x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
          weapon_gem = $36::text, pickaxe = COALESCE($37::text, pickaxe),
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
          equipment_affixes = $28::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
-         xp = $15, quests = $16::jsonb, updated_at = now()`;
+         xp = $15, quests = $16::jsonb, skill_ranks = $38::jsonb, skill_revision = $39,
+         updated_at = now()`;
   const receipt = `SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM applied
      UNION ALL
      SELECT extract(epoch FROM settled_at)::float8 * 1000 FROM pvp_loot_transfers WHERE id = $1`;
@@ -203,7 +211,9 @@ export async function writeLootTransfer(
       transfer.military?.length ? JSON.stringify(transfer.military.filter(paysMilitary)) : '[]',
       transfer.kind === 'inventory' && transfer.returnedGear?.length ? JSON.stringify(transfer.returnedGear) : null,
       state.weaponGem ?? null, state.pickaxe ?? null,
-      ...(talents ? [talents.revision, talents.classId, talents.spec, JSON.stringify(talents.investment)] : []),
+      JSON.stringify(state.skillRanks ?? {}), state.skillRevision ?? 0,
+      ...(talents ? [talents.revision, talents.classId, talents.spec, JSON.stringify(talents.investment)]
+        : skills ? [null, null, null, null, skills.revision, skills.classId, JSON.stringify(skills.ranks)] : []),
     ],
   );
   const settledAt = result.rows[0]?.settled_at;
@@ -216,6 +226,10 @@ export async function writeLootTransfer(
         [id, characterId]);
       if (actual && typeof actual.settled_at === 'number') return { id, settledAt: actual.settled_at };
       if (actual) return { id, settledAt: Date.now(), conflict: storedTalents(actual, talents.classId) };
+    }
+    if (skills) {
+      const { rows: [actual] } = await db.query('SELECT skill_revision, class_id FROM characters WHERE id = $2', [characterId]);
+      if (actual) return { id, settledAt: Date.now(), skillConflict: true };
     }
     if (transfer.kind === 'relic') {
       // 世界轮次回执比通用掉落凭据保留得久。另一连接刚提交时用新的语句快照读取。

@@ -1,5 +1,5 @@
 import {
-  ARMOR_SERIES, CLASS_SERIES, CLASS_SETS, EQUIPMENT_SETS, canEquip, EQUIP_SLOTS, ITEMS, ITEM_IDS, addRune, runeId, parseRuneId, bagTotals, canEquipClass,
+  ARMOR_SERIES, CLASS_SERIES, CLASS_SETS, EQUIPMENT_SETS, canEquip, EQUIP_SLOTS, ITEMS, ITEM_IDS, addRune, runeId, parseRuneId, bagTotals, isNativeClassItem,
   cloneSlots, levelForXp, maxMana, putInBag, readAffixes, readBag, readEquipment, playerMaxHp, isItemId, sanitizeEnhance,
   autoAttributesForLevel, talentEffects, EMPTY_TALENT_STATE, equipmentAttributes, sumAttributes, readMana,
 } from '@mmo/shared';
@@ -13,7 +13,7 @@ const chest = { adventurer: 'dragon_mail', knight: 'dragon_plate', mage: 'dragon
 /** 以原职业档位和品质匹配，过渡装备优先同部位，空出的副手换为备用主手。 */
 export function replacement(item: ItemId, role: CharacterClass): ItemId {
   const d = ITEMS[item];
-  if (!d.slot || canEquipClass(role, item)) return item;
+  if (!d.slot || isNativeClassItem(role, item)) return item;
   if (d.quality === 'legendary') {
     if (!d.material) return relic[role];
     return d.slot === 'shoulders' || d.slot === 'belt' ? `${chest[role]}_${d.slot}` : chest[role];
@@ -28,7 +28,7 @@ export function replacement(item: ItemId, role: CharacterClass): ItemId {
   }
   if (d.material) {
     const alternatives = ITEM_IDS.filter(id => !ITEMS[id].set && !ITEMS[id].series && ITEMS[id].slot === d.slot &&
-      ITEMS[id].quality === d.quality && canEquipClass(role, id));
+      ITEMS[id].quality === d.quality && isNativeClassItem(role, id));
     const same = alternatives.find(id => ITEMS[id].requiredLevel === d.requiredLevel);
     if (same) return same;
     const set = CLASS_SERIES[role][5];
@@ -127,7 +127,9 @@ export async function confirmReshape(db: Queryable, id: number, saved: SavedChar
   ) UPDATE characters SET profession_pending=false, class_id=$3, mana=$4, focus=100, hp=$5,
     equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, weapon=$8,
     bag_slots=$9::jsonb, items=$10::jsonb, warehouse_slots=$11::jsonb, runes=$12::jsonb,
-    profession_parcel=$13::jsonb, weapon_gem=$14, updated_at=now() WHERE id IN (SELECT character_id FROM history) RETURNING id`,
+    profession_parcel=$13::jsonb, weapon_gem=$14, skill_ranks='{}'::jsonb, skill_revision=skill_revision+1,
+    talent_spec=NULL, talent_investment='{}'::jsonb, talent_revision=talent_revision+1,
+    updated_at=now() WHERE id IN (SELECT character_id FROM history) RETURNING id`,
     [id, saved.reshapeVersion, role, r.mana, r.hp, JSON.stringify(r.equipment), JSON.stringify(r.enhance),
       r.equipment.mainHand ?? null, JSON.stringify(r.bag.slots), JSON.stringify(bagTotals(r.bag)), JSON.stringify(r.bank),
       JSON.stringify(r.runes), JSON.stringify(r.parcel), r.weaponGem ?? null]);

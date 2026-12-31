@@ -44,11 +44,16 @@ export const actionIcons = {
   battleShout: 'battleShout', warTaunt: 'warTaunt', charge: 'charge', block: 'block', counter: 'counter',
   dodge: 'dodge', armorBreak: 'armor-break', repel: 'repel', taunt: 'target', jump: 'jump',
   fireBolt: 'fire-bolt', frostBolt: 'frost-spell', arcaneShield: 'arcane-shield', arcaneBurst: 'arcane-burst',
+  earthShatter: 'earth-shatter', execute: 'execute', axeThrow: 'axe-throw', bloodlust: 'bloodlust',
+  judgment: 'judgment', hammerOfLight: 'hammer-of-light', consecration: 'consecration', holyLight: 'holy-light',
+  frostNova: 'frost-nova', flameStorm: 'flame-storm', blink: 'blink', arcaneEmpower: 'arcane-empower',
+  explosiveShot: 'explosive-shot', hawkStrike: 'hawk-strike', windwalk: 'windwalk', snipe: 'snipe',
 } as const;
 const bindingIcon = (binding: ActionBinding) => binding.kind === 'item' ? itemIcon(binding.id) : uiIcon(actionIcons[binding.id]);
 export interface ActionAvailability {
   classId?: CharacterClass; mana?: number; maxMana?: number; spellReadyAt?: number; casting?: boolean;
   hp: number; maxHp: number; level: number; items: Inventory;
+  rage?: number; holy?: number;
   /** 仅在已装备枪械时传入，切回弓后不能沿用空弹匣限制。 */
   firearm?: FirearmState;
   cooldowns: Partial<Record<SkillId, number>>; potionReadyAt: number;
@@ -59,7 +64,9 @@ export interface ActionAvailability {
 export function unavailableSkill(id: SkillId, classId: CharacterClass, s: ActionAvailability, now: number): string {
   const skill = SKILLS[id];
   if (!skillForClass(classId, id)) return '当前职业不可使用';
-  if ((s.mana ?? 0) < (skill.focusCost ?? 0)) return '专注不足';
+  if (skillForClass(classId, id) && (skill.focusCost ?? 0) > 0 && classId === 'archer' && (s.mana ?? 0) < (skill.focusCost ?? 0)) return '专注不足';
+  if (classId === 'adventurer' && (skill.rageCost ?? 0) > (s.rage ?? 0)) return '怒气不足';
+  if (classId === 'knight' && (skill.holyCost ?? 0) > (s.holy ?? 0)) return '圣能不足';
   if (isMageSpell(id)) {
     if (s.casting) return '正在施法';
     if ((s.spellReadyAt ?? 0) > now) return '法术公共冷却中';
@@ -247,7 +254,7 @@ export class ActionBar {
     const s = this.state;
     if (s.hp <= 0) return '倒地时不能使用';
     if (binding.kind === 'skill') {
-      if (this.learned !== null && !this.learned.has(binding.id)) return '尚未学习该技能，请先在天赋页学习';
+      if (this.learned !== null && !this.learned.has(binding.id)) return '角色等级不足，尚未解锁该技能';
       return unavailableSkill(binding.id, this.classId, s, now);
     } else {
       if (ITEMS[binding.id].manaRestore && (this.classId !== 'mage' || (s.mana ?? 0) >= (s.maxMana ?? 0))) return this.classId !== 'mage' ? '仅法师使用' : '法力已满';
@@ -272,7 +279,7 @@ export class ActionBar {
       const countdown = left ? String(Math.ceil(left / 1000)) : '';
       updateText(count, quantity);
       updateText(seconds, countdown);
-      const description = binding?.kind === 'skill' ? skillDescription(binding.id, this.pistol) + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : '不消耗物品。'}` : binding?.kind === 'item' ? ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '') : '';
+      const description = binding?.kind === 'skill' ? skillDescription(binding.id, this.pistol) + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].rageCost ? `消耗 ${SKILLS[binding.id].rageCost} 怒气。` : ''}${SKILLS[binding.id].holyCost ? `消耗 ${SKILLS[binding.id].holyCost} 圣能。` : ''}${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : ''}` : binding?.kind === 'item' ? ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '') : '';
       const title = binding ? `${keyFor(i)} · ${this.label(binding)} ${description} ${reason}` : `${keyFor(i)} · 空快捷格，点击设置`;
       if (button.title !== title) { button.title = title; button.setAttribute('aria-label', title); }
       if (button.getAttribute('aria-disabled') !== String(!!reason)) button.setAttribute('aria-disabled', String(!!reason));
@@ -323,7 +330,7 @@ export class ActionBar {
     const description = current?.kind === 'skill' ? `${this.label(current)}：${SKILLS[current.id].manaCost ? `消耗 ${SKILLS[current.id].manaCost} 法力。` : ''}${skillDescription(current.id, this.pistol)}${SKILLS[current.id].focusCost ? ` 消耗 ${SKILLS[current.id].focusCost} 专注。` : ''} ${SKILLS[current.id].cost ? `消耗 ${SKILLS[current.id].cost} 战技徽记。` : '不消耗物品。'}`
       : current ? `${ITEMS[current.id].name}：${ITEMS[current.id].heal ? `恢复 ${ITEMS[current.id].heal} 生命。` : ITEMS[current.id].description ?? ''}${current.id === 'bandage' ? '需要脱战并站定。' : ''}用完后保留快捷格，补充物品即可继续使用。` : '空快捷格，选择下方的技能或补给用品。';
     const help = this.learned !== null && !SKILL_IDS.some(id => skillForClass(this.classId, id) && id !== 'dodge' && id !== 'jump' && this.learned!.has(id))
-      ? '尚未学习职业技能：请打开背包的「天赋」页学习主动技能，学会后即可拖动或点击绑定。'
+      ? '尚未解锁职业技能：继续升级角色即可自动解锁，解锁后可拖动或点击绑定。'
       : '选中快捷格，再选择已学习的技能或补给用品。当前设置第 ' + (this.selected + 1) + ' 格。电脑可直接拖动换位。';
     body.append(header, uiText('action-editor-help', this.pending ? '只添加使用入口，物品仍在背包中。' : help), slots);
     if (!this.pending) body.append(uiText('action-binding-description', description));

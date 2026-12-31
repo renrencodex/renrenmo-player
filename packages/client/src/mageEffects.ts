@@ -7,7 +7,7 @@ import type { SkillActor } from './skillEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
 import { BowEffects } from './bowEffects';
 
-type SpellVisual = import('@mmo/shared').SkillId | 'star' | 'bulletRain';
+type SpellVisual = import('@mmo/shared').ActionSkillId | 'star' | 'bulletRain';
 interface SpellActor extends SkillActor {
   staffTip?(out: THREE.Vector3): boolean;
   staffGuide?(out: THREE.Vector3): boolean;
@@ -18,7 +18,7 @@ export class MageEffects {
   readonly bows = new BowEffects();
   private readonly batch: SkillParticles;
   private readonly actors = new Map<number, { actor: SpellActor; shield: number; shieldColor: number; shieldKnight: boolean; frost: number; cast: MageCast | null; markTarget: number; markUntil: number }>();
-  private readonly releases = Array.from({ length: 32 }, () => ({ owner: 0, until: 0, at: 0, skill: 'fireBolt' as SpellVisual, pendingTip: false, from: new THREE.Vector3(), to: new THREE.Vector3() }));
+  private readonly releases = Array.from({ length: 32 }, () => ({ owner: 0, until: 0, at: 0, skill: 'fireBolt' as SpellVisual, pendingTip: false, rank: 1, ultimate: false, from: new THREE.Vector3(), to: new THREE.Vector3() }));
   private readonly point = new THREE.Vector3();
   private readonly auraDir = new THREE.Vector3();
   constructor(scene: THREE.Scene, loader?: EffectTextureLoader) { this.batch = new SkillParticles(scene, loader); }
@@ -40,7 +40,7 @@ export class MageEffects {
     return broken;
   }
   cast(id: number, cast: MageCast | null): void { const entry = this.actors.get(id); if (entry) entry.cast = cast; }
-  release(id: number, skill: SpellVisual, from: Point, to: Point, now: number, staff = false): void {
+  release(id: number, skill: SpellVisual, from: Point, to: Point, now: number, staff = false, rank = 1, ultimate = false): void {
     const burst = this.releases.find(b => b.until <= now) ?? this.releases.reduce((a, b) => a.until < b.until ? a : b);
     const pendingTip = staff && (skill === 'star' || skill === 'fireBolt' || skill === 'frostBolt');
     const at = pendingTip ? now + STAFF_RELEASE_MS : now;
@@ -48,8 +48,11 @@ export class MageEffects {
       : skill === 'flurry' ? 1400 : skill === 'mark' ? 1100 : skill === 'powerShot' ? 620
       : skill === 'multiShot' ? 700 : skill === 'volleyShot' ? 700 : skill === 'piercingShot' ? 750
       : skill === 'manaFlow' ? 1600 : skill === 'starfall' ? 1150 : skill === 'frostStorm' ? 3000 : skill === 'arcaneBurst' ? 850
-      : skill === 'fireBolt' ? 1100 : skill === 'frostBolt' || skill === 'star' ? 560 : 450;
-    Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + span });
+      : skill === 'fireBolt' ? 1100 : skill === 'frostBolt' || skill === 'star' ? 560
+      : skill === 'flameStorm' ? 1200 : skill === 'frostNova' ? 800 : skill === 'arcaneEmpower' ? 1700
+      : skill === 'consecration' ? 5200 : skill === 'hawkStrike' ? 1100 : skill === 'explosiveShot' ? 1000
+      : skill === 'ultWarrior' ? 1800 : skill === 'ultKnight' ? 2200 : skill === 'ultMage' ? 2400 : skill === 'ultRanger' ? 2700 : 600;
+    Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + span, rank, ultimate });
     burst.from.set(from.x, 1.2, from.z); burst.to.set(to.x, skill === 'arcaneBurst' ? .12 : 1.1, to.z);
   }
   remove(id: number): void {
@@ -522,6 +525,126 @@ export class MageEffects {
           this.point.set(pos.x + Math.cos(angle) * r, .2 + phase * (caster?.height ?? 1.8) * 1.55, pos.z + Math.sin(angle) * r);
           this.batch.quad('light_01', this.point, .34 * (1 - phase * .35), 1.15, i % 2 ? 0x6fb0ff : 0x9b7cff, .85 * fade * (1 - phase * .25), phase * 3.5);
           this.batch.quad('spark_04', this.point, .26, .52, 0xbfd6ff, .72 * fade * (1 - phase), phase * 2 + i);
+        }
+      } else if (b.skill === 'flameStorm' || b.skill === 'explosiveShot' || b.skill === 'ultMage') {
+        const fade = Math.max(0, 1 - t * t);
+        const big = b.skill === 'ultMage' ? 1.9 : 1;
+        const radius = b.skill === 'ultMage' ? 6 : b.skill === 'flameStorm' ? 3.5 : 3.5;
+        const tint = b.skill === 'explosiveShot' ? 0xffb347 : b.skill === 'ultMage' ? 0xb08cff : 0xff8a3e;
+        this.point.copy(b.to).setY(.09);
+        this.batch.quad('circle_03', this.point, radius * 2 * (.55 + t * .55) * big, radius * 2 * (.55 + t * .55) * big, tint, .62 * fade, t * 3.2, true);
+        this.batch.quad(b.skill === 'ultMage' ? 'mage_star' : 'mage_fire', this.point, radius * 1.8 * (.6 + t * .5), radius * 1.8 * (.6 + t * .5), tint, .48 * fade, -t * 2.6, true);
+        for (let i = 0; i < (low ? 6 : 18); i++) {
+          const a = i * 2.399 + t * (b.skill === 'ultMage' ? 1.6 : 4);
+          const r = radius * Math.sqrt((i + .5) / 18) * (1 - t * .25);
+          this.point.set(b.to.x + Math.cos(a) * r, .18 + t * 2.8 * (i % 3 === 0 ? 1.2 : .6), b.to.z + Math.sin(a) * r);
+          this.batch.quad(b.skill === 'ultMage' ? 'spark_04' : 'flame_05', this.point, .34 + (b.rank >= 5 ? .14 : 0), .7 + t * .7,
+            i % 3 === 0 ? 0xfff0c0 : tint, .78 * fade, a);
+        }
+        if (b.skill === 'ultMage') {
+          this.point.set(b.to.x, 1.3 + Math.sin(t * Math.PI) * 2.6, b.to.z);
+          this.batch.quad('light_01', this.point, 2.2 + t * 1.4, 6.5, 0xe2d4ff, .85 * fade, t * 4);
+          this.batch.quad('slash_02', this.point, 7.5 * (.5 + t), 7.5 * (.5 + t), 0x9fd8ff, .5 * fade, t * 5);
+          this.batch.quad('slash_02', this.point, 6.8 * (.5 + t), 6.8 * (.5 + t), 0xd0b0ff, .5 * fade, -t * 4.2);
+        }
+      } else if (b.skill === 'frostNova') {
+        const fade = Math.max(0, 1 - t * t);
+        const radius = 4 + (b.rank >= 3 ? 1 : 0);
+        const caster = this.actors.get(b.owner)?.actor.root.position ?? b.from;
+        this.point.set(caster.x, .08, caster.z);
+        this.batch.quad('frost_field', this.point, radius * 2.1 * (.4 + t * .7), radius * 2.1 * (.4 + t * .7), 0x8fdcff, .66 * fade, t * 4.5, true);
+        this.batch.quad('circle_03', this.point, radius * 1.7 * (.5 + t * .8), radius * 1.7 * (.5 + t * .8), 0xcff4ff, .55 * fade, -t * 5, true);
+        const spikes = low ? 6 : 16;
+        for (let i = 0; i < spikes; i++) {
+          const a = i * Math.PI * 2 / spikes + t * 1.2;
+          const r = radius * (.35 + t * .62);
+          this.point.set(caster.x + Math.cos(a) * r, .35 + t * .8, caster.z + Math.sin(a) * r);
+          this.batch.quad('spark_04', this.point, .28, .95, i % 2 ? 0xbff2ff : 0x7fd4ff, .82 * fade, a);
+        }
+      } else if (b.skill === 'arcaneEmpower' || b.skill === 'bloodlust' || b.skill === 'windwalk' || b.skill === 'holyLight') {
+        const fade = Math.max(0, 1 - t * t);
+        const caster = this.actors.get(b.owner)?.actor.root.position ?? b.from;
+        const target = b.skill === 'holyLight' ? b.to : caster;
+        const hue = b.skill === 'bloodlust' ? 0xff5a3a : b.skill === 'windwalk' ? 0x8dffb0 : b.skill === 'holyLight' ? 0xffe39a : 0xb08cff;
+        this.point.set(target.x, .085, target.z);
+        this.batch.quad('circle_03', this.point, 2.2 + t * 2.4, 2.2 + t * 2.4, hue, .55 * fade, t * 4, true);
+        this.batch.quad('magic_02', this.point, 1.8 + t * 2, 1.8 + t * 2, hue, .4 * fade, -t * 3, true);
+        for (let i = 0; i < (low ? 3 : 8); i++) {
+          const a = i * 2.399 + t * 2.5;
+          const r = .5 + (i % 3) * .35;
+          this.point.set(target.x + Math.cos(a) * r, .25 + t * 3.3, target.z + Math.sin(a) * r);
+          this.batch.quad('light_01', this.point, .3, 1.4, hue, .82 * fade, a);
+        }
+      } else if (b.skill === 'earthShatter' || b.skill === 'consecration' || b.skill === 'ultWarrior' || b.skill === 'ultKnight') {
+        const fade = Math.max(0, 1 - t * t);
+        const caster = this.actors.get(b.owner)?.actor.root.position ?? b.from;
+        const centered = b.skill === 'consecration' || b.skill === 'ultWarrior' || b.skill === 'ultKnight';
+        const pos = b.skill === 'ultKnight' ? b.to : centered ? caster : b.to;
+        const radius = b.skill === 'ultWarrior' ? 7 : b.skill === 'ultKnight' ? 4 : b.skill === 'consecration' ? 5 : 4 + (b.rank >= 3 ? 1 : 0);
+        const hue = b.skill === 'earthShatter' ? 0xff9a58 : 0xffd46a;
+        this.point.set(pos.x, .09, pos.z);
+        this.batch.quad(b.skill === 'earthShatter' ? 'warrior_sigil' : 'paladin_sigil', this.point, radius * 2 * (.6 + t * .45), radius * 2 * (.6 + t * .45), hue, .62 * fade, -t * 4, true);
+        this.batch.quad('circle_03', this.point, radius * 2 * (.4 + t * .7), radius * 2 * (.4 + t * .7), hue, .55 * fade, t * 6, true);
+        const sparks = low ? 6 : (b.skill === 'ultWarrior' ? 26 : 16);
+        for (let i = 0; i < sparks; i++) {
+          const a = i * 2.399 + t * 2;
+          const r = radius * (.2 + t * .72) * (.5 + (i % 4) * .16);
+          this.point.set(pos.x + Math.cos(a) * r, .25 + t * (b.skill === 'ultWarrior' ? 2.4 : 1.3), pos.z + Math.sin(a) * r);
+          this.batch.quad(b.skill === 'earthShatter' ? 'slash_02' : 'light_01', this.point, .4 + (b.rank >= 5 ? .2 : 0), 1.3, i % 2 ? hue : 0xfff0c4, .8 * fade, a);
+        }
+        if (b.skill === 'ultKnight') {
+          this.point.set(pos.x, 1.2 + Math.sin(t * Math.PI) * 1.6, pos.z);
+          this.batch.quad('fire_pillar', this.point, 2.4, 6.5, 0xffe6a8, .82 * fade, 0);
+        }
+        if (b.skill === 'ultWarrior') {
+          this.point.set(pos.x, 1.1 + t * .6, pos.z);
+          this.batch.quad('slash_02', this.point, 8.5 * (.4 + t), 8.5 * (.4 + t), 0xffb15a, .8 * fade, -.8 + t * 1.4);
+          this.batch.quad('slash_02', this.point, 8 * (.4 + t), 8 * (.4 + t), 0xffe2a0, .65 * fade, .8 - t * 1.2);
+        }
+      } else if (b.skill === 'execute' || b.skill === 'axeThrow' || b.skill === 'judgment' || b.skill === 'hammerOfLight' || b.skill === 'snipe' || b.skill === 'hawkStrike') {
+        const fade = Math.max(0, 1 - t * t);
+        const pos = b.to;
+        const hue = b.skill === 'execute' ? 0xff3d4a : b.skill === 'judgment' || b.skill === 'hammerOfLight' ? 0xffd873 : b.skill === 'hawkStrike' ? 0x8ff0c0 : b.skill === 'axeThrow' ? 0xffa25a : 0xbaf6ff;
+        this.point.set(pos.x, .1, pos.z);
+        this.batch.quad('circle_03', this.point, 1.8 + t * 2.2, 1.8 + t * 2.2, hue, .6 * fade, t * 5, true);
+        this.point.set(pos.x, 1 + t * .4, pos.z);
+        if (b.skill === 'execute') {
+          this.batch.quad('slash_02', this.point, 3.6 * (.5 + t), 3.6 * (.5 + t), 0xff5566, .85 * fade, -.7 + t);
+          this.batch.quad('slash_02', this.point, 3.2 * (.5 + t), 3.2 * (.5 + t), 0xffd0c0, .65 * fade, .75 - t);
+        } else if (b.skill === 'snipe') {
+          this.point.lerpVectors(b.from, b.to, .5); this.point.y = 1.15;
+          this.batch.quad('slash_02', this.point, 2.4, 12, hue, .8 * fade, Math.atan2(b.to.x - b.from.x, b.to.z - b.from.z));
+          this.batch.quad('light_01', this.point, 1.8, 3.2, 0xffffff, .6 * fade, 0);
+        } else if (b.skill === 'hammerOfLight' || b.skill === 'judgment') {
+          this.point.set(pos.x, 1.4 + Math.sin(t * Math.PI) * .8, pos.z);
+          this.batch.quad('paladin_sigil', this.point, 3.2 * (.5 + t), 3.2 * (.5 + t), 0xffd873, .72 * fade, t * 4, true);
+          this.batch.quad('light_01', this.point, 1.6, 3.4, 0xfff2c4, .7 * fade, 0);
+        } else {
+          const hits = b.skill === 'hawkStrike' ? 3 : 1;
+          for (let i = 0; i < hits; i++) {
+            const phase = ((now - b.at) / 350 + i * .33) % 1;
+            this.point.set(pos.x, .8 + phase * 2.2, pos.z);
+            this.batch.quad('slash_02', this.point, 2.4 * (1 - phase * .3), 2.4 * (1 - phase * .3), hue, .8 * fade * (1 - phase * .5), i * 1.2 + phase * 3);
+            this.batch.quad('spark_04', this.point, .5, 1.1, 0xfff0c0, .8 * fade * (1 - phase), i * 2.1);
+          }
+        }
+      } else if (b.skill === 'blink') {
+        const fade = Math.max(0, 1 - t * t);
+        this.point.lerpVectors(b.from, b.to, Math.min(1, t * 2)); this.point.y = 1;
+        this.batch.quad('light_01', this.point, 1.4, 2.8, 0xc6a8ff, .8 * fade, t * 3);
+        this.point.copy(b.to).setY(.09);
+        this.batch.quad('circle_03', this.point, 2.6 * (.5 + t), 2.6 * (.5 + t), 0xb08cff, .65 * fade, -t * 4, true);
+      } else if (b.skill === 'ultRanger') {
+        const fade = Math.max(0, 1 - t * t);
+        const radius = 6;
+        this.point.copy(b.to).setY(.09);
+        this.batch.quad('circle_03', this.point, radius * 2.1, radius * 2.1, 0xffe08a, .55 * fade, t * 3, true);
+        this.batch.quad('magic_02', this.point, radius * 1.8, radius * 1.8, 0x8dffc8, .35 * fade, -t * 4, true);
+        for (let i = 0; i < (low ? 10 : 32); i++) {
+          const phase = (t * 6 + i * .137) % 1;
+          const r = radius * Math.sqrt(((i * 13) % 32 + .5) / 32);
+          this.point.set(b.to.x + r * Math.cos(i * 2.4), .12 + phase * 6.5, b.to.z + r * Math.sin(i * 2.4));
+          this.batch.quad('light_01', this.point, .2, 2.4, i % 3 === 0 ? 0xfff0b0 : 0x8dffc8, .9 * Math.max(0, 1 - phase));
         }
       } else if (b.skill !== 'arcaneShield') {
         this.point.copy(b.to);

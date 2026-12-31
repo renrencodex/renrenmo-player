@@ -1,5 +1,5 @@
 import {
-  buyProblem, canEquipClass, CHARACTER_CLASSES, CLASS_NAMES, enhanceName, ITEM_IDS, ITEMS,
+  buyProblem, isNativeClassItem, CHARACTER_CLASSES, CLASS_NAMES, enhanceName, ITEM_IDS, ITEMS,
   maxBuy, MERCHANT_NAME, sellProblem, SHOP_GOODS,
 } from '@mmo/shared';
 import type { BagSlots, BagStack, CharacterClass, Inventory, ItemId, TradeProblem } from '@mmo/shared';
@@ -20,7 +20,7 @@ const PROBLEM_TEXT: Record<TradeProblem, string> = {
 export function shopEquipHint(id: ItemId): string {
   const level = ITEMS[id].requiredLevel;
   if (!level || level <= 1) return '';
-  const classes = CHARACTER_CLASSES.filter(c => canEquipClass(c, id)).map(c => CLASS_NAMES[c]);
+  const classes = CHARACTER_CLASSES.filter(c => isNativeClassItem(c, id)).map(c => CLASS_NAMES[c]);
   return `${classes.join('、')} ${level} 级可装备`;
 }
 

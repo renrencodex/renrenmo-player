@@ -28,7 +28,7 @@ import { ENHANCE_ERRORS } from './enhance';
 import type { EnhanceProblem } from './enhance';
 import type { Affix } from './affixes';
 import { isSkillId, MAX_LEVEL } from './progression';
-import type { ActiveEffect, SkillId, SkillState, CombatMotion, SkillErrorReason, SkillBusyReason } from './progression';
+import type { ActiveEffect, ActionSkillId, SkillId, SkillState, CombatMotion, SkillErrorReason, SkillBusyReason, SkillRanks, UltimateId } from './progression';
 import type { BossCast, BossStatus, MonsterCastInfo, MonsterKind, MonsterZoneInfo } from './monsters';
 import type { MonsterAffixId } from './monsterSkills';
 import { MAX_CONTRACT_OFFER_ID, STORY_CHAPTERS } from './quests';
@@ -45,6 +45,8 @@ import type { FirearmState } from './firearms';
 import { readDiscardRequestId, validDiscardSelection } from './discard';
 import type { DiscardRequest, DiscardReceipt, DiscardErrorReason } from './discard';
 import type { DuelRequest, DuelState, DuelErrorReason } from './duel';
+import type { PvpStateView } from './pvp';
+import { pvpShopOffer } from './pvp';
 import { PARTY_ACTIVITIES, readPartyRecruitNote } from './party';
 import type { PartyActivity, PartyErrorReason, PartyInvitation, PartyRecruitApplicant, PartyRecruitPost, PartyState } from './party';
 import { LOOT_MODES } from './loot';
@@ -114,7 +116,7 @@ export interface SkillHitFx {
   crit?: true;
   thorns?: true;
   spell?: MageSpell;
-  technique?: SkillId;
+  technique?: ActionSkillId;
   /** 起手由 technique 播放，连射后续命中和多重射击副目标另补弹道。 */
   pistolShot?: 'primary' | 'extra';
   /** 持弓疾风连射的实际结算段，从 0 开始。只用于表现，不能据此补发缺失的命中。 */
@@ -338,6 +340,8 @@ export type ClientMsg =
   | AutoLearnTalents
   | ResetTalents
   | DuelRequest
+  | { t: 'arena'; op: 'queue' | 'leave' }
+  | { t: 'pvpShop'; offer: string }
   | VillageMessage
   | MilitaryRequest
   | MilitaryCraft
@@ -379,6 +383,11 @@ export type ClientMsg =
   | ({ t: 'chooseCharacter' } & CharacterProfile)
   | { t: 'changeAppearance'; appearance: Appearance }
   | { t: 'skill'; skill: SkillId; direction?: Point }
+  /** 技能升级与重置：技能点由等级获得，重置消耗金币。 */
+  | { t: 'upgradeSkill'; requestId: number; revision: number; skill: SkillId }
+  | { t: 'resetSkills'; requestId: number; revision: number }
+  /** 30 级终极技能；方向用于需要瞄准的技能。 */
+  | { t: 'ultimate'; direction?: Point }
   | { t: 'cancelCast'; castId: number }
   | StoryRequest
   | { t: 'contract'; action: 'accept' | 'abandon' | 'turnIn'; offerId: number }
@@ -436,6 +445,19 @@ export type EquipErrorReason = 'busy' | 'dead' | 'unavailable';
 /** 使用物品被拒绝的原因。noTreasure 保留给寻宝卷轴，其余用于回城卷。 */
 export type UseErrorReason = 'noTreasure' | 'dead' | 'safeZone' | 'inCombat' | 'duel' | 'relic' | 'busy' | 'cooldown';
 
+export interface SkillLevelStateMessage {
+  t: 'skillLevelState';
+  classId: CharacterClass;
+  level: number;
+  ranks: SkillRanks;
+  spent: number;
+  available: number;
+  revision: number;
+  /** 主动重置技能点所需金币。 */
+  resetCost: number;
+  requestId?: number;
+}
+
 export type ServerMsg =
   | { t: 'attributeState'; classId: CharacterClass; level: number; allocation: AttributeAllocation;
       total: AttributePoints; equipment?: AttributePoints; remaining: number; maxHp: number; maxMana: number;
@@ -446,6 +468,10 @@ export type ServerMsg =
   | { t: 'maxHpChanged'; id: number; maxHp: number }
   | { t: 'duelState'; state: DuelState }
   | { t: 'duelError'; reason: DuelErrorReason }
+  /** 个人热度、敌方通缉标记与裂隙前线概况；按玩家阵营定制，约每秒下发。 */
+  | { t: 'pvpState'; state: PvpStateView }
+  /** 前线与通缉的即时个人提示。 */
+  | { t: 'pvpNotice'; text: string }
   | SystemNotice
   | { t: 'relicStatus'; status: RelicStatus }
   | { t: 'relicMarkers'; markers: CarrierMarker[] }
@@ -486,11 +512,11 @@ export type ServerMsg =
   | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION; monsterSpawns?: MonsterSpawn[] }
   | ChatMessage | ChatError
   | { t: 'focusState'; focus: number }
-  | { t: 'technique'; id: number; skill: SkillId; target?: number; center: Point; at: number;
-      weapon?: 'bow' | 'pistol'; overcharge?: true }
+  | { t: 'technique'; id: number; skill: ActionSkillId; target?: number; center: Point; at: number;
+      weapon?: 'bow' | 'pistol'; overcharge?: true; rank?: number; ultimate?: true }
   | { t: 'manaState'; mana: number; maxMana: number }
   | { t: 'castState'; id: number; castId: number; cast: MageCast | null }
-  | { t: 'spellRelease'; id: number; skill: MageSpell; from: Point; to: Point; staff?: true }
+  | { t: 'spellRelease'; id: number; skill: MageSpell; from: Point; to: Point; staff?: true; rank?: number }
   | { t: 'partyState'; state: PartyState | null }
   | { t: 'partyInvite'; invitation: PartyInvitation }
   | { t: 'partyNotice'; text: string }
@@ -518,6 +544,15 @@ export type ServerMsg =
   | { t: 'styleState'; id: number; frame: FrameId | null; title: TitleId | null }
   | ({ t: 'skillState' } & SkillState)
   | { t: 'skillError'; skill: SkillId; reason: SkillErrorReason; busyReason?: SkillBusyReason }
+  | { t: 'ultimateError'; reason: SkillErrorReason }
+  | SkillLevelStateMessage
+  | { t: 'skillLevelError'; requestId: number; text: string }
+  | { t: 'rageState'; value: number }
+  | { t: 'holyState'; value: number }
+  | { t: 'arcaneState'; charge: number; max: number }
+  | { t: 'ultimateState'; charge: number; ready: boolean; level: number; skill: UltimateId }
+  | { t: 'reviveChannel'; id: number; targetId: number; until: number }
+  | { t: 'revived'; id: number; by: number }
   | { t: 'combatMotion'; id: number; motion: CombatMotion }
   | { t: 'level'; id: number; level: number; maxHp: number }
   | { t: 'effects'; id: number; effects: ActiveEffect[] }
@@ -596,6 +631,12 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'duelSurrender':
       return Object.keys(m).length === 2 && Number.isSafeInteger(m.duelId) && (m.duelId as number) > 0
         ? { t: m.t, duelId: m.duelId as number } : null;
+    case 'arena':
+      return Object.keys(m).length === 2 && (m.op === 'queue' || m.op === 'leave')
+        ? { t: 'arena', op: m.op } : null;
+    case 'pvpShop':
+      return Object.keys(m).length === 2 && typeof m.offer === 'string' && !!pvpShopOffer(m.offer)
+        ? { t: 'pvpShop', offer: m.offer } : null;
     case 'militaryCraft': return readMilitaryCraft(m);
     case 'learnTalent': return readLearnTalent(m);
     case 'autoLearnTalents': return readAutoLearnTalents(m);
@@ -731,9 +772,25 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
         ? { t: 'enhance', id: m.id, index: m.index, item: m.item, target: m.target as number,
           mode: m.mode, requestId: m.requestId,
           ...(isGem(m.gem) && { gem: m.gem }) } : null;
+    case 'upgradeSkill':
+      if (Object.keys(m).length !== 4 || !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
+        !Number.isSafeInteger(m.revision) || (m.revision as number) < 0 || (m.revision as number) > 2047 ||
+        !isSkillId(m.skill)) return null;
+      return { t: 'upgradeSkill', requestId: m.requestId as number, revision: m.revision as number, skill: m.skill };
+    case 'resetSkills':
+      if (Object.keys(m).length !== 3 || !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
+        !Number.isSafeInteger(m.revision) || (m.revision as number) < 0 || (m.revision as number) > 2047) return null;
+      return { t: 'resetSkills', requestId: m.requestId as number, revision: m.revision as number };
+    case 'ultimate': {
+      if (m.direction === undefined) return Object.keys(m).length === 1 ? { t: 'ultimate' } : null;
+      const d = m.direction as Record<string, unknown>;
+      if (Object.keys(m).length !== 2 || !d || typeof d.x !== 'number' || typeof d.z !== 'number' ||
+        !Number.isFinite(d.x + d.z) || Math.abs(d.x) > 1 || Math.abs(d.z) > 1 || Math.hypot(d.x, d.z) < .5) return null;
+      return { t: 'ultimate', direction: { x: d.x, z: d.z } };
+    }
     case 'skill': {
       if (!isSkillId(m.skill)) return null;
-      if (m.skill !== 'dodge' && m.skill !== 'jump' && m.skill !== 'backstep' &&
+      if (m.skill !== 'dodge' && m.skill !== 'jump' && m.skill !== 'backstep' && m.skill !== 'blink' &&
         m.skill !== 'volleyShot' && m.skill !== 'piercingShot') return m.direction === undefined ? { t: 'skill', skill: m.skill } : null;
       const d = m.direction as Record<string, unknown> | undefined;
       if (!d || typeof d.x !== 'number' || typeof d.z !== 'number' || !Number.isFinite(d.x + d.z) ||

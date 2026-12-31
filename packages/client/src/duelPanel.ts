@@ -54,7 +54,8 @@ export class DuelPanel {
       this.resultUntil = performance.now() + 6000;
     } else {
       this.resultUntil = 0; this.action.hidden = false;
-      this.text.textContent = state.phase === 'active' ? `正在与 ${state.opponentName} 单挑`
+      this.text.textContent = state.phase === 'active'
+        ? (state.arena ? `决斗场对战：${state.opponentName}` : `正在与 ${state.opponentName} 单挑`)
         : state.incoming ? `${state.opponentName} 邀请你单挑` : `等待 ${state.opponentName} 接受单挑`;
       this.action.textContent = state.phase === 'active' ? '认输' : state.incoming ? '查看邀请' : '撤销邀请';
       this.invitation.textContent = `${state.opponentName} 希望与你切磋。`;

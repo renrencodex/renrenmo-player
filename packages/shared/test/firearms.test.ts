@@ -40,7 +40,7 @@ describe('手枪规则与互斥换装', () => {
     }
     const bag: Bag = { gold: 0, slots: Array(BAG_SIZE).fill(null) };
     expect(exchangeMerit(bag, 75, 'mage_pistol_7', 'archer', 30)?.merit).toBe(0);
-    expect(exchangeMerit(bag, 75, 'mage_pistol_7', 'mage', 30)).toBeNull();
+    expect(exchangeMerit(bag, 75, 'mage_pistol_7', 'mage', 30)?.merit).toBe(0);
     expect(exchangeMerit(bag, 75, 'mage_staff_7', 'mage', 30)?.merit).toBe(0);
     expect(combatStats({ mainHand: 'mage_pistol_7' }, {}, { mainHand: 10 }, 'archer', 30).mage.spellPower).toBe(0);
   });

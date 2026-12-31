@@ -1,6 +1,6 @@
 import type { MilitaryEvent, Results } from './military';
 import { saveResults } from './militaryStore';
-import { autoAttributesForLevel, isCharacterClass, maxMana, playerMaxHp, readFocus, readMana, talentEffects, talentStateProblem, type TalentState } from '@mmo/shared';
+import { autoAttributesForLevel, isCharacterClass, maxMana, playerMaxHp, readFocus, readMana, readSkillRanks, talentEffects, talentStateProblem, type TalentState, type SkillRanks } from '@mmo/shared';
 import { copyBag, weekKey } from '@mmo/shared';
 import type { VillageAssets } from '@mmo/shared';
 import { writeRelicChange } from './relicStore';
@@ -19,6 +19,8 @@ import { Durations } from './metrics';
 export interface CharacterState {
   mana?: number;
   focus?: number;
+  skillRanks?: SkillRanks;
+  skillRevision?: number;
   x: number;
   z: number;
   hp: number;
@@ -44,6 +46,8 @@ export type Vitals = Pick<CharacterState, 'x' | 'z' | 'hp' | 'mana' | 'focus'>;
 
 /** 从库里读出来的存档。hp 为 null 表示这个角色还没存过血量。 */
 export interface SavedCharacter {
+  skillRanks?: SkillRanks;
+  skillRevision?: number;
   mines?: import('@mmo/shared').ChestState[];
   talents?: TalentState;
   mana?: number;
@@ -99,7 +103,7 @@ interface QueuedLoot {
   characterId: number;
   state: CharacterState;
   transfer: LootTransfer;
-  confirm: (id: string, settledAt: number, conflict?: TalentState) => void;
+  confirm: (id: string, settledAt: number, conflict?: TalentState, skillConflict?: boolean) => void;
 }
 
 interface QueuedBattle {
@@ -147,6 +151,7 @@ function copyState(state: CharacterState): SaveSnapshot {
   if (state.equipmentEnhance) copy.equipmentEnhance = { ...state.equipmentEnhance };
   if (state.runes) copy.runes = { ...state.runes };
   if (state.expedition) copy.expedition = { ...state.expedition };
+  if (state.skillRanks) copy.skillRanks = { ...state.skillRanks };
   return copy;
 }
 
@@ -306,7 +311,7 @@ export class CharacterStore {
       const version = readers.version;
       let res;
       try {
-        res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit, talent_spec, talent_investment, talent_revision, weapon_gem, pickaxe FROM characters WHERE id = $1', [characterId]);
+        res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit, talent_spec, talent_investment, talent_revision, skill_ranks, skill_revision, weapon_gem, pickaxe FROM characters WHERE id = $1', [characterId]);
       } finally {
         if (--readers.count === 0) this.reads.delete(characterId);
       }
@@ -344,7 +349,10 @@ export class CharacterStore {
       const talents = row ? storedTalents(row, classId) : { spec: null, investment: {}, revision: 0 };
       if (row && talentStateProblem(classId, level, talents))
         throw new Error('角色天赋与职业或等级不匹配');
-      if (pending) return { ...copyState(pending), ...moving, ...(profile ? { profile } : {}), talents };
+      const skillRanks = readSkillRanks(row?.skill_ranks, classId, level);
+      const skillRevision = Number.isSafeInteger(row?.skill_revision) && (row!.skill_revision as number) >= 0 && (row!.skill_revision as number) <= 2047 ? Number(row!.skill_revision) : 0;
+      if (pending) return { ...copyState(pending), ...moving, ...(profile ? { profile } : {}), talents,
+        ...(Object.keys(skillRanks).length ? { skillRanks } : {}), ...(skillRevision ? { skillRevision } : {}) };
       if (!row) return undefined;
       if (typeof row.x !== 'number' || typeof row.z !== 'number') return null;
       const counts = sanitizeInventory(row.items);
@@ -372,6 +380,8 @@ export class CharacterStore {
         ...(parcel && { parcel }),
         ...(classId === 'archer' && {focus:readFocus(moving?.focus ?? row.focus)}),
         talents,
+        ...(Object.keys(skillRanks).length ? { skillRanks } : {}),
+        ...(skillRevision ? { skillRevision } : {}),
         mana: readMana(moving?.mana ?? row.mana, classId, level, active),
         hp: typeof hp === 'number' ? Math.min(hp, playerMaxHp(level, classId, active)) : null,
         // 库里存的是 JSON，这里只留下认识的物品和合法的数量。
@@ -567,7 +577,7 @@ export class CharacterStore {
       return () => action.confirm(at);
     }
     const result = await writeLootTransfer(this.db, action.id, action.characterId, action.state, action.transfer);
-    return () => action.confirm(result.id, result.settledAt, result.conflict);
+    return () => action.confirm(result.id, result.settledAt, result.conflict, result.skillConflict);
   }
 
   private rejectChest(characterId: number, chest: Extract<LootTransfer, { kind: 'chest' }>): void {
@@ -643,6 +653,8 @@ export class CharacterStore {
     const hps: number[] = [];
     const mana: number[] = [];
     const focus: number[] = [];
+    const skillRanks: string[] = [];
+    const skillRevisions: number[] = [];
     const gems: (string | null)[] = [];
     // 背包按 JSON 文本传，到库里再转成 jsonb。
     const items: string[] = [];
@@ -664,6 +676,8 @@ export class CharacterStore {
       hps.push(state.hp);
       mana.push(state.mana ?? 0);
       focus.push(state.focus ?? 100);
+      skillRanks.push(JSON.stringify(state.skillRanks ?? {}));
+      skillRevisions.push(state.skillRevision ?? 0);
       gems.push(state.weaponGem ?? null);
       items.push(JSON.stringify(state.items));
       weapons.push(state.weapon);
@@ -684,11 +698,12 @@ export class CharacterStore {
            expedition = v.expedition::jsonb, bag_slots = v.bag::jsonb, equipment = v.gear::jsonb,
            equipment_affixes = v.affixes::jsonb, equipment_enhance = v.enhance::jsonb, weapon_gem = v.gem,
            mana = v.mana, focus = v.focus, runes = v.runes::jsonb,
-           xp = v.xp, quests = v.quests::jsonb, updated_at = now()
-       FROM unnest($1::int[], $2::real[], $3::real[], $4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::int[], $11::text[], $12::text[], $13::float8[], $14::text[], $15::text[], $16::int[], $17::text[])
-         AS v(id, x, z, hp, items, weapon, expedition, bag, gear, xp, quests, affixes, mana, runes, enhance, focus, gem)
+           xp = v.xp, quests = v.quests::jsonb, skill_ranks = v.skill_ranks::jsonb, skill_revision = v.skill_revision,
+           updated_at = now()
+       FROM unnest($1::int[], $2::real[], $3::real[], $4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::int[], $11::text[], $12::text[], $13::float8[], $14::text[], $15::text[], $16::int[], $17::text[], $18::text[], $19::int[])
+         AS v(id, x, z, hp, items, weapon, expedition, bag, gear, xp, quests, affixes, mana, runes, enhance, focus, gem, skill_ranks, skill_revision)
        WHERE c.id = v.id`,
-      [ids, xs, zs, hps, items, weapons, expeditions, bags, equipment, xps, quests, equipmentAffixes, mana, runes, equipmentEnhance, focus, gems],
+      [ids, xs, zs, hps, items, weapons, expeditions, bags, equipment, xps, quests, equipmentAffixes, mana, runes, equipmentEnhance, focus, gems, skillRanks, skillRevisions],
     );
   }
 }

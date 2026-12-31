@@ -8,6 +8,8 @@ import tidebound from './assets/tidebound.svg';
 export type UiIcon = ItemId | import('@mmo/shared').SkillId
   | 'fire-bolt' | 'frost-spell' | 'arcane-shield' | 'arcane-burst' | 'frost-storm'
   | 'charged-strike' | 'guard' | 'battle-fury' | 'dodge' | 'armor-break' | 'repel' | 'target' | 'jump'
+  | 'earth-shatter' | 'execute' | 'axe-throw' | 'bloodlust' | 'judgment' | 'hammer-of-light' | 'consecration' | 'holy-light'
+  | 'frost-nova' | 'flame-storm' | 'blink' | 'arcane-empower' | 'explosive-shot' | 'hawk-strike' | 'windwalk' | 'snipe'
   | import('@mmo/shared').EquipSlot | TalentIconId
   | 'crest' | 'bag' | 'hotbar' | 'mouse' | 'sound' | 'mute' | 'fist' | 'shop' | 'close' | 'skull' | 'settings' | 'chat' | 'lock' | 'rotate-left' | 'rotate-right' | 'daily' | 'guide' | 'info' | 'gold';
 
@@ -108,7 +110,7 @@ export function weaponRangeLabel(item: ItemId, level: number, classId?: Characte
   const base = ITEMS[item].weapon?.range;
   if (!base) return;
   const range = classId === 'archer' && canEquipClass(classId, item)
-    ? attackProfile({ mainHand: item }, level).range : base;
+    ? attackProfile({ mainHand: item }, level, classId).range : base;
   return `${range} 米${range > base ? '（含鹰眼）' : ''}`;
 }
 

@@ -125,7 +125,7 @@ const DODGE_RUN_FADE_SECONDS = 0.04;
 const JUMP_TAKEOFF = { clip: 'Jump_Start', start: 0, end: JUMP_AIRBORNE_FROM_MS };
 const JUMP_AIR = { clip: 'Jump_Loop', start: JUMP_AIRBORNE_FROM_MS, end: JUMP_AIRBORNE_UNTIL_MS };
 const JUMP_LANDING = { clip: 'Jump_Land', start: JUMP_AIRBORNE_UNTIL_MS, end: SKILLS.jump.durationMs };
-const COMBAT_CLIPS = { dodge: 'Roll', repel: 'Kick', charge: 'Roll' } as const;
+const COMBAT_CLIPS = { dodge: 'Roll', repel: 'Kick', charge: 'Roll', blink: 'Roll' } as const;
 type CombatPose = keyof typeof COMBAT_CLIPS | 'jump';
 const COMBAT_ANIMATIONS = [...Object.values(COMBAT_CLIPS), JUMP_TAKEOFF.clip, JUMP_AIR.clip, JUMP_LANDING.clip];
 
@@ -1842,7 +1842,9 @@ export class EntityView {
     this.professionPose?.start('');
   }
 
-  performTechnique(skill: import('@mmo/shared').SkillId | 'attack', x: number, z: number): void {
+  performTechnique(action: import('@mmo/shared').ActionSkillId | 'attack', x: number, z: number): void {
+    const skill: import('@mmo/shared').SkillId | 'attack' = action === 'ultWarrior' ? 'whirlwind'
+      : action === 'ultKnight' ? 'blessing' : action === 'ultMage' ? 'starfall' : action === 'ultRanger' ? 'arrowRain' : action;
     this.interruptBow();
     if (!this.dead && this.weaponKind === 'bow' && (isBowShot(skill) || skill === 'arrowRain')) {
       // 喝药时武器被隐藏。先结束举瓶动作，再让本次射击采样可见的弓。

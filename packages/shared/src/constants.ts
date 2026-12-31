@@ -1,9 +1,9 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本，与 README 和 docs/RELEASE_NOTES.md 的最新版本同步。 */
-export const GAME_VERSION = '1.63.0';
+export const GAME_VERSION = '1.65.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
-export const GAME_PROTOCOL_VERSION = 55;
+export const GAME_PROTOCOL_VERSION = 57;
 
 // ---- 铁匠强化 ----
 export const ENHANCE_MAX = 10;
@@ -252,36 +252,39 @@ export const PVP_SUPPLY_RETAIN_MIN = 2;
 /** 物品落在怪物尸体周围这个半径内的随机位置。 */
 export const DROP_SCATTER_RADIUS = 1.2;
 /** 每只怪物必掉的金币数量范围（含两端）。 */
-export const GOLD_DROP_MIN = 3;
-export const GOLD_DROP_MAX = 8;
+export const GOLD_DROP_MIN = 4;
+export const GOLD_DROP_MAX = 10;
 /** 怪物掉落治疗药水的概率。 */
-export const POTION_DROP_CHANCE = 0.25;
+export const POTION_DROP_CHANCE = 0.16;
 /**
  * 野外普通池和珍品池里每件物品的单只掉率。装备已按怪物等级分档单独掉落，
  * 池内只剩材料、钥匙、消耗品和杂物，所以改成单件掉率：以后增删池内物品不会改动其它物品的爆率。
  */
-export const FIELD_LOOT_ITEM_CHANCE = 0.01;
-export const TREASURE_LOOT_ITEM_CHANCE = 0.00167;
-export const FIRE_TREASURE_LOOT_ITEM_CHANCE = 0.00524;
+export const FIELD_LOOT_ITEM_CHANCE = 0.006;
+export const TREASURE_LOOT_ITEM_CHANCE = 0.001;
+export const FIRE_TREASURE_LOOT_ITEM_CHANCE = 0.003;
 export const FIRE_LOOT_RADIUS = 12;
 /** 怪物掉落一把青铜剑的概率，以及能掉它的最高怪物等级。 */
-export const SWORD_DROP_CHANCE = 0.05;
+export const SWORD_DROP_CHANCE = 0.03;
 export const SWORD_DROP_MAX_LEVEL = 6;
 /**
  * 装备按怪物等级分档掉落：只有等级落在 [minLevel, maxLevel] 的怪物会掉该档装备，
  * 每只怪对每个可用档位按 chance 抽一次（互斥）。低等级怪物只掉低阶装备，档位越高越稀有。
  */
 export const EQUIPMENT_DROP_TIERS = [
-  { tier: 1, minLevel: 1, maxLevel: 6, chance: 0.1 },
-  { tier: 2, minLevel: 4, maxLevel: 12, chance: 0.03 },
-  { tier: 3, minLevel: 10, maxLevel: 18, chance: 0.012 },
-  { tier: 4, minLevel: 15, maxLevel: 24, chance: 0.006 },
-  { tier: 5, minLevel: 20, maxLevel: 29, chance: 0.0045 },
-  { tier: 6, minLevel: 25, maxLevel: 30, chance: 0.0035 },
-  { tier: 7, minLevel: 30, maxLevel: 30, chance: 0.0025 },
+  { tier: 1, minLevel: 1, maxLevel: 6, chance: 0.06 },
+  { tier: 2, minLevel: 4, maxLevel: 12, chance: 0.02 },
+  { tier: 3, minLevel: 10, maxLevel: 18, chance: 0.008 },
+  { tier: 4, minLevel: 15, maxLevel: 24, chance: 0.004 },
+  { tier: 5, minLevel: 20, maxLevel: 29, chance: 0.003 },
+  { tier: 6, minLevel: 25, maxLevel: 30, chance: 0.0025 },
+  { tier: 7, minLevel: 30, maxLevel: 30, chance: 0.002 },
 ] as const;
 /** 怪物掉落一枚战技徽记的概率。 */
-export const BATTLE_SIGIL_DROP_CHANCE = 0.35;
+export const BATTLE_SIGIL_DROP_CHANCE = 0.22;
+/** 常规与高阶怪物掉落守军骨片、裂隙结晶的概率。 */
+export const MATERIAL_DROP_CHANCE = 0.08;
+export const HIGH_LEVEL_MATERIAL_DROP_CHANCE = 0.1;
 /** 一瓶治疗药水回复的血量，以及两次喝药之间的最短间隔。 */
 export const POTION_HEAL = 40;
 export const POTION_COOLDOWN_MS = 5000;
@@ -363,3 +366,24 @@ export const CLOSE_ANTI_CHEAT = 4008;
 export const HUMAN_VERIFY_TIMEOUT_MS = 75_000;
 /** 客户端心跳把最近这么久内有可信输入视为“最近有人在操作”。 */
 export const HUMAN_INPUT_WINDOW_MS = 60_000;
+
+
+// ---- 职业资源、技能升级与大招 ----
+export const RAGE_MAX = 100;
+export const HOLY_MAX = 100;
+export const ULTIMATE_GAIN_HIT = 4;
+export const ULTIMATE_GAIN_SKILL = 5;
+export const ULTIMATE_GAIN_DAMAGE_TAKEN = 3;
+export const ULTIMATE_GAIN_KILL = 6;
+export const RAGE_GAIN_ATTACK = 16;
+export const RAGE_GAIN_HIT_TAKEN = 6;
+export const HOLY_GAIN_ATTACK = 16;
+export const HOLY_GAIN_HIT_TAKEN = 6;
+export const HOLY_GAIN_BLOCK = 8;
+export const RAGE_GAIN_SKILL = 4;
+export const HOLY_GAIN_SKILL = 4;
+export const REVIVE_RANGE = 8;
+export const REVIVE_CAST_MS = 1500;
+export const REVIVE_HEAL_FRACTION = .5;
+export const REVIVE_INVULNERABLE_MS = 2000;
+export const REVIVE_WINDOW_MS = 10_000;

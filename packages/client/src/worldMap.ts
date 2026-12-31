@@ -1,5 +1,5 @@
 import { loadMapFont, mapFont } from './mapFonts';
-import { MAP_SIZE, portals, teleportCost, TELEPORT_QUEST_GOLD, type ChestState, type GameMap, type Point, type TeleportCost, type TeleportQuestState, type WorldObject } from '@mmo/shared';
+import { MAP_SIZE, portals, teleportCost, TELEPORT_QUEST_GOLD, type ChestState, type GameMap, type Point, type PvpStateView, type TeleportCost, type TeleportQuestState, type WorldObject } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
 import { oreMark, riftMark, woodlandMark } from './worldMapArt';
@@ -100,7 +100,9 @@ export class WorldMapPanel {
   private hitResource?: (tap: Point) => MineMarker | undefined;
   private tap?: { start: Point; marker: MineMarker };
   private mineStates = new Map<string, ChestState>();
+  private pvp: PvpStateView | null = null;
   private clock = () => 0;
+  setPvp(state: PvpStateView | null): void { this.pvp = state; if (this.open) this.draw(); }
   setMines(states: ChestState[], clock: () => number) {
     for (const s of states) this.mineStates.set(s.id, s);
     this.clock = clock;
@@ -500,6 +502,7 @@ export class WorldMapPanel {
     this.hitResource = hitResource;
     this.hitPortal = undefined;
     if (this.teleportSession) this.drawPortals(ctx, side, scale);
+    this.drawPvp(ctx, side, scale);
     const now = this.clock();
     this.lastSecond = Math.floor(now / 1000);
     if (!markers.length) return;
@@ -540,6 +543,62 @@ export class WorldMapPanel {
       if (!at) continue;
       ctx.fillStyle = '#fff3d3'; ctx.strokeStyle = '#302316';
       ctx.strokeText(left, at.x, at.z + 4); ctx.fillText(left, at.x, at.z + 4);
+    }
+    ctx.restore();
+  }
+
+  private drawPvp(ctx: CanvasRenderingContext2D, side: number, scale: number): void {
+    const pvp = this.pvp;
+    if (!pvp) return;
+    const project = (x: number, z: number) => ({
+      x: side / 2 + (x - this.center.x) * scale, z: side / 2 + (z - this.center.z) * scale,
+    });
+    ctx.save();
+    ctx.font = mapFont('hud', 11);
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    const front = pvp.frontline;
+    if (front) {
+      for (const faction of ['stonewatch', 'tidebound'] as const) {
+        const camp = front.camps[faction];
+        const p = project(camp.x, camp.z);
+        const color = faction === 'stonewatch' ? '#f4b06f' : '#7ee4ee';
+        ctx.fillStyle = color; ctx.strokeStyle = '#2d2114'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(p.x, p.z, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = '#2a1d10'; ctx.fillStyle = '#fff3d3';
+        const label = faction === 'stonewatch' ? '石溪营地' : '晨潮营地';
+        ctx.strokeText(label, p.x, p.z + 17); ctx.fillText(label, p.x, p.z + 17);
+      }
+      const core = front.core;
+      if (core.state !== 'respawning') {
+        const p = project(core.x, core.z);
+        ctx.fillStyle = core.state === 'carried' ? '#fff2bd' : '#ffd15c';
+        ctx.strokeStyle = '#3a260d'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(p.x, p.z - 9); ctx.lineTo(p.x + 9, p.z);
+        ctx.lineTo(p.x, p.z + 9); ctx.lineTo(p.x - 9, p.z); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = '#2a1d10'; ctx.fillStyle = '#ffeab0';
+        const label = core.state === 'carried' ? `核心·${core.carrierName}` : '裂隙核心';
+        ctx.strokeText(label, p.x, p.z - 13); ctx.fillText(label, p.x, p.z - 13);
+      }
+    } else {
+      const site = pvp.nextSite;
+      const p = project(site.x, site.z);
+      ctx.strokeStyle = '#ffd98a'; ctx.fillStyle = '#5b3a16'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.z, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffe7ae'; ctx.fillRect(p.x - 1.5, p.z - 4, 3, 8);
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#2a1d10'; ctx.fillStyle = '#ffe2a4';
+      const label = `下次前线·${site.name}`;
+      ctx.strokeText(label, p.x, p.z + 18); ctx.fillText(label, p.x, p.z + 18);
+    }
+    for (const mark of pvp.wanted) {
+      const p = project(mark.x, mark.z);
+      ctx.fillStyle = '#ff8f72'; ctx.strokeStyle = '#3a1712'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.z, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffd9c4'; ctx.beginPath();
+      ctx.moveTo(p.x, p.z - 3); ctx.lineTo(p.x + 3, p.z + 2); ctx.lineTo(p.x - 3, p.z + 2); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#2a1310'; ctx.fillStyle = '#ffd0bd';
+      const label = `悬赏·${mark.name}（${mark.heat}）`;
+      ctx.strokeText(label, p.x, p.z - 12); ctx.fillText(label, p.x, p.z - 12);
     }
     ctx.restore();
   }

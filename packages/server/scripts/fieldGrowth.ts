@@ -1,7 +1,7 @@
 import {
   STARTING_ITEMS, BATTLE_SIGIL_DROP_CHANCE, ARMOR_SERIES, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MERIT_OFFERS,
   POTION_DROP_CHANCE, ARMOR_SLOTS, SWORD_DROP_CHANCE, SWORD_DROP_MAX_LEVEL,
-  EMPTY_ALLOCATION, attributeAccuracy, canEquip, equipmentAttributes, equipmentDrop, monsterHitPercent,
+  EMPTY_ALLOCATION, attributeAccuracy, canEquip, isNativeClassItem, equipmentAttributes, equipmentDrop, monsterHitPercent,
   rollMageWeaponDrop, seriesForLevel,
 } from '@mmo/shared';
 import type { CharacterClass, EnhanceMap, Equipment, ItemId } from '@mmo/shared';
@@ -18,7 +18,7 @@ const reserve = 3 * ITEMS.potion.buyPrice! + ITEMS.battle_sigil.buyPrice!;
 /** 只换实际拿到且当前可穿的部位。防具逐件比较基础护甲，同值优先本职业散件。 */
 export function wearDrop(gear: Equipment, item: ItemId, route: Route, level: number) {
   const def = ITEMS[item], slot = def.slot;
-  if (!slot || !canEquip(routeClass(route), level, item)) return;
+  if (!slot || !isNativeClassItem(routeClass(route), item) || !canEquip(routeClass(route), level, item)) return;
   const previous = gear[slot];
   const old = previous && ITEMS[previous];
   if (slot === 'mainHand') {

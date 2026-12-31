@@ -110,7 +110,7 @@ describe('吸血与反甲', () => {
   });
 
   it('倒地时触发的反甲保留伤害贡献，不重新写入已清掉的仇恨', () => {
-    const { w, player } = setup({ chest: 'plate_chest_4' }, { chest: [{ kind: 'thorns', tier: 3 }] }, 1);
+    const { w, player } = setup({ chest: 'dragon_mail' }, { chest: [{ kind: 'thorns', tier: 3 }] }, 1);
     const m = w['monstersById'].get(w.spawnMonster(101, 101, 'demon', 20, undefined, true))!;
     w['dealDamage'](player, m, 10, 0);
     w['dealDamage'](m, player, 50, 100);
@@ -120,7 +120,7 @@ describe('吸血与反甲', () => {
   });
 
   it('反甲只对近战生效，反弹减伤前伤害并让攻击者破甲 2 秒，坚守翻倍', () => {
-    const { w, player, monster } = setup({ chest: 'plate_chest_4' }, { chest: [{ kind: 'thorns', tier: 3 }] });
+    const { w, player, monster } = setup({ chest: 'dragon_mail' }, { chest: [{ kind: 'thorns', tier: 3 }] });
     const before = monster.hp;
     w['dealDamage'](monster, player, 50, 0, undefined, {}, 'melee');
     // 反弹 = round(50 × 7%) = 4，不超过最大生命的 5%（5 点）。
@@ -144,7 +144,7 @@ describe('吸血与反甲', () => {
       profile(1, 0, { equipment: { mainHand: 'axe_5' },
         equipmentAffixes: { mainHand: [{ kind: 'lifesteal', tier: 3 }, { kind: 'thorns', tier: 3 }] } }));
     const victimId = w.join('受击者', conn(), 0, { x: 82.5, z: 80.5 }, 100, {}, null,
-      { ...profile(2), faction: 'tidebound' as const, equipment: { chest: 'plate_chest_4' },
+      { ...profile(2), faction: 'tidebound' as const, equipment: { chest: 'dragon_mail' },
         equipmentAffixes: { chest: [{ kind: 'thorns', tier: 3 }] } });
     const attacker = w['players'].get(attackerId)!;
     const victim = w['players'].get(victimId)!;
@@ -160,7 +160,7 @@ describe('吸血与反甲', () => {
     const victimConn = conn();
     const attackerId = w.join('攻击者', attackerConn, 0, { x: 50.5, z: 50.5 }, 3, {}, null, profile(1));
     const victimId = w.join('受击者', victimConn, 0, { x: 51.5, z: 50.5 }, 100, {}, null,
-      profile(2, 0, { equipment: { chest: 'plate_chest_4' },
+      profile(2, 0, { equipment: { chest: 'dragon_mail' },
         equipmentAffixes: { chest: [{ kind: 'thorns', tier: 3 }] } }));
     w.duel(attackerId, { t: 'duelInvite', targetId: victimId }, 0);
     const invited = attackerConn.messages.filter((m) => m.t === 'duelState').at(-1);
@@ -183,7 +183,7 @@ describe('吸血与反甲', () => {
     const attackerConn = conn(), victimConn = conn();
     const attackerId = w.join('攻击者', attackerConn, 0, { x: 50.5, z: 50.5 }, 2, {}, null, profile(1));
     const victimId = w.join('受击者', victimConn, 0, { x: 51.5, z: 50.5 }, 3, {}, null,
-      profile(2, 0, { equipment: { chest: 'plate_chest_4' },
+      profile(2, 0, { equipment: { chest: 'dragon_mail' },
         equipmentAffixes: { chest: [{ kind: 'thorns', tier: 3 }] } }));
     w.duel(attackerId, { t: 'duelInvite', targetId: victimId }, 0);
     const state = attackerConn.messages.filter((m) => m.t === 'duelState').at(-1);

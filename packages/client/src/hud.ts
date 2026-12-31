@@ -1,5 +1,5 @@
 import type { ThreatMeter } from './threatMeter';
-import type { AttributeState, CharacterClass, CharacterInfo, MageCast, MonsterAffixId, TalentStateMessage } from '@mmo/shared';
+import type { AttributeState, CharacterClass, CharacterInfo, MageCast, MonsterAffixId, SkillLevelStateMessage, TalentStateMessage, UltimateId } from '@mmo/shared';
 import { isMageSpell, isPistol, SPARK_MAX_STACKS, TALENT_MIN_LEVEL ,
   MONSTERS, MONSTER_AFFIXES, monsterLevelTitle, monsterResistances } from '@mmo/shared';
 import type { SkillEffectId } from '@mmo/shared';
@@ -8,11 +8,11 @@ import { TouchControls } from './touchControls';
 import { MouseSkillBar } from './mouseSkills';
 import type { MouseAction, MouseSlot } from './mouseSkills';
 import {
-  attackDamage, bagTotals, canEquip, FACTION_NAMES, GAME_VERSION, ITEM_IDS, ITEMS, levelDamage, PLAYER_MAX_HP, SKILLS,
-  totalXpForLevel, xpForNextLevel,
+  attackDamage, bagTotals, canEquip, FACTION_NAMES, FRONTLINE, GAME_VERSION, ITEM_IDS, ITEMS, levelDamage, PLAYER_MAX_HP,
+  PVP_HEAT, SKILLS, ULTIMATES, ULTIMATE_CHARGE_MAX, ULTIMATE_LEVEL, isWantedHeat, totalXpForLevel, xpForNextLevel,
 } from '@mmo/shared';
 import type {
-  AffixMap, AvatarModel, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, Inventory, ItemId, MonsterKind, NewyearPhase, Point, SkillId, SkillState,
+  AffixMap, AvatarModel, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, Inventory, ItemId, MonsterKind, NewyearPhase, Point, PvpStateView, SkillId, SkillState,
   PartyRecruitApplicant, PartyRecruitPost, PartyState, TeleportQuestState, WorldObject,
 } from '@mmo/shared';
 import type { CharacterAssets } from './entities';
@@ -160,13 +160,23 @@ export class Hud {
   get characterLevel(): number { return this.level; }
   get characterClass(): CharacterClass { return this.classId; }
   private mana = 0; private maxMana = 0; private spellReadyAt = 0;
+  private rage = 0; private holy = 0; private arcaneCharge = 0; private arcaneMax = 3;
+  private ultimateCharge = 0; private ultimateReady = false;
+  private ultimateLevel = 1;
+  private reviveUntil = 0; private reviveStart = 0; private reviveName = '';
   private mageCast: MageCast | null = null;
   private readonly manaBar = document.createElement('div');
   private readonly manaFill = document.createElement('span');
   private readonly manaText = uiText('mage-mana-text', '');
+  private readonly arcaneText = uiText('arcane-charge', '');
+  private readonly classBar = document.createElement('div');
+  private readonly classFill = document.createElement('span');
+  private readonly classText = uiText('mage-mana-text', '');
   private readonly castBar = document.createElement('div');
   private readonly castFill = document.createElement('span');
   private readonly castText = uiText('mage-cast-text', '');
+  private readonly ultimateButton = document.createElement('button');
+  onUltimate: (() => void) | null = null;
   onCancelCast: (() => void) | null = null;
   setMana(mana: number, max: number): void {
     this.mana = mana; this.maxMana = max;
@@ -180,15 +190,80 @@ export class Hud {
     }
     this.updateCooldown(performance.now());
   }
-  setCast(cast: MageCast | null): void { this.mageCast = cast; this.castBar.hidden = !cast; }
-  updateCast(now: number): void {
-    const cast = this.mageCast; if (!cast) return;
+  setRage(value: number): void {
+    this.rage = Math.max(0, Math.min(100, value));
+    this.classFill.style.width = `${this.rage}%`;
+    this.classFill.style.backgroundColor = '#d4573b';
+    const text = `怒气 ${this.rage} / 100`;
+    if (this.classText.textContent !== text) { updateText(this.classText, text); this.classBar.setAttribute('aria-label', text); }
+    updateHidden(this.classBar, this.classId !== 'adventurer' || this.currentHp <= 0);
+    this.updateCooldown(performance.now());
+  }
+  setHoly(value: number): void {
+    this.holy = Math.max(0, Math.min(100, value));
+    this.classFill.style.width = `${this.holy}%`;
+    this.classFill.style.backgroundColor = '#d7b24a';
+    const text = `圣能 ${this.holy} / 100`;
+    if (this.classText.textContent !== text) { updateText(this.classText, text); this.classBar.setAttribute('aria-label', text); }
+    updateHidden(this.classBar, this.classId !== 'knight' || this.currentHp <= 0);
+    this.updateCooldown(performance.now());
+  }
+  setArcane(charge: number, max: number): void {
+    this.arcaneCharge = Math.max(0, Math.min(max, charge)); this.arcaneMax = Math.max(1, max);
+    const text = `奥术充能 ${this.arcaneCharge}/${this.arcaneMax}` + (this.arcaneCharge >= this.arcaneMax ? ' · 下一法术强化' : '');
+    if (this.arcaneText.textContent !== text) updateText(this.arcaneText, text);
+    updateHidden(this.arcaneText, this.classId !== 'mage');
+  }
+  setUltimate(state: { charge: number; ready: boolean; level: number; skill: UltimateId }): void {
+    this.ultimateCharge = Math.max(0, Math.min(ULTIMATE_CHARGE_MAX, state.charge));
+    this.ultimateReady = state.ready; this.ultimateLevel = state.level;
+    const locked = state.level < ULTIMATE_LEVEL;
+    const name = ULTIMATES[state.skill].name;
+    const label = locked ? `终极技能 ${ULTIMATE_LEVEL} 级解锁` : state.ready ? `${name} 已就绪` : `${name} 充能 ${this.ultimateCharge}%`;
+    if (!this.ultimateButton) return;
+    this.ultimateButton.textContent = locked ? `终极 ${ULTIMATE_LEVEL}级` : `${name} ${state.ready ? '就绪' : `${this.ultimateCharge}%`}`;
+    this.ultimateButton.disabled = locked || !state.ready || this.currentHp <= 0;
+    this.ultimateButton.classList.toggle('ready', !locked && state.ready && this.currentHp > 0);
+    this.ultimateButton.style.setProperty('--ultimate-charge', `${this.ultimateCharge}%`);
+    this.ultimateButton.title = label + '（快捷键 T）';
+    this.ultimateButton.setAttribute('aria-label', label);
+  }
+  setReviveCast(info: { until: number; name: string } | null, now = this.netServerNow): void {
+    if (!info || info.until <= 0) { this.reviveUntil = 0; this.reviveName = ''; this.syncCastBar(); return; }
+    this.reviveUntil = info.until;
+    this.reviveStart = now;
+    this.reviveName = info.name;
+    this.syncCastBar();
+    this.updateCast(now, true);
+  }
+  private netServerNow = 0;
+  setServerNow(now: number): void { this.netServerNow = now; }
+  private syncCastBar(): void {
+    if (!this.castBar) return;
+    this.castBar.hidden = !this.mageCast && this.reviveUntil <= 0;
+    const cancel = this.castBar.querySelector<HTMLButtonElement>('button');
+    if (cancel) cancel.hidden = !!this.mageCast;
+  }
+  setCast(cast: MageCast | null): void { this.mageCast = cast; this.syncCastBar(); }
+  updateCast(now: number, force = false): void {
+    if (this.reviveUntil > 0) {
+      if (now >= this.reviveUntil) { this.reviveUntil = 0; this.reviveName = ''; this.syncCastBar(); }
+      else {
+        const left = this.reviveUntil - now;
+        const total = Math.max(1, this.reviveUntil - this.reviveStart);
+        this.castFill.style.width = `${Math.min(100, Math.max(0, (1 - left / total) * 100))}%`;
+        updateText(this.castText, `圣誓·复生 · ${this.reviveName} · ${(left / 1000).toFixed(1)}秒`);
+        return;
+      }
+    }
+    const cast = this.mageCast; if (!cast) { if (force) this.syncCastBar(); return; }
     const left = Math.max(0, cast.until - now);
     this.castFill.style.width = `${Math.min(100, Math.max(0, (now - cast.start) / (cast.until - cast.start) * 100))}%`;
     updateText(this.castText, `${SKILLS[cast.skill].name} · ${(left / 1000).toFixed(1)}秒`);
   }
   readonly duel: DuelPanel;
   onDuel: ((msg: DuelRequest) => boolean) | null = null;
+  onPvpPanel: (() => void) | null = null;
   duelAvailability: ((id: number) => string | null | undefined) | null = null;
   readonly chat = new ChatPanel();
   readonly party = new PartyPanel();
@@ -273,6 +348,13 @@ export class Hud {
   private readonly bagButton = document.createElement('button');
   private readonly dailyButton = document.createElement('button');
   private readonly festivalButton = document.createElement('button');
+  private readonly pvpButton = document.createElement('button');
+  private readonly pvpTitle = uiText('hud-pvp-title', '裂隙前线');
+  private readonly pvpDetail = uiText('hud-pvp-detail', '');
+  private readonly pvpHeat = uiText('hud-pvp-heat', '');
+  private readonly pvpWeekly = uiText('hud-pvp-weekly', '');
+  private pvpState: PvpStateView | null = null;
+  private lastPvpSecond = -1;
   private festivalReady = false;
   private dailyNotice = false;
   private festivalPhase: NewyearPhase = 'before';
@@ -331,8 +413,15 @@ export class Hud {
     gold.append(itemIcon('gold'), this.gold);
     this.itemTooltip.bind(gold, () => ({ item: 'gold', count: this.goldCount }));
     this.manaBar.className = 'mage-mana'; this.manaBar.hidden = true;
-    this.manaBar.append(this.manaFill, this.manaText);
-    this.player.details.append(this.manaBar, gold);
+    this.manaBar.append(this.manaFill, this.manaText, this.arcaneText);
+    this.arcaneText.hidden = true;
+    this.classBar.className = 'mage-mana class-resource'; this.classBar.hidden = true;
+    this.classBar.append(this.classFill, this.classText);
+    this.ultimateButton.type = 'button';
+    this.ultimateButton.className = 'hud-button hud-ultimate';
+    this.ultimateButton.onclick = () => this.onUltimate?.();
+    this.ultimateButton.setAttribute('aria-keyshortcuts', 'T');
+    this.player.details.append(this.classBar, this.manaBar, gold);
     this.castBar.className = 'mage-cast'; this.castBar.hidden = true;
     const cancelCast = document.createElement('button'); cancelCast.type = 'button';
     cancelCast.textContent = '取消'; cancelCast.title = '取消施法（Esc）'; cancelCast.onclick = () => this.onCancelCast?.();
@@ -466,6 +555,18 @@ export class Hud {
     hangingPlaque(this.festivalButton, 'hud-festival', '岁启新元', 'festival-panel', '查看岁启新元活动');
     this.festivalButton.addEventListener('click', () => this.onFestival?.());
     this.setFestivalPhase('before');
+    this.pvpButton.type = 'button';
+    this.pvpButton.className = 'hud-button hud-frontline';
+    this.pvpButton.title = '打开对战面板（前线、决斗场与战功商店）';
+    const pvpMeta = document.createElement('span');
+    pvpMeta.className = 'hud-pvp-meta';
+    pvpMeta.append(this.pvpWeekly, this.pvpHeat);
+    this.pvpButton.append(this.pvpTitle, this.pvpDetail, pvpMeta);
+    this.pvpButton.addEventListener('click', () => {
+      if (this.onPvpPanel) this.onPvpPanel();
+      else this.toggleMap();
+    });
+    this.pvpButton.hidden = true;
 
     const setupPlatformButton = (
       el: HTMLButtonElement, cls: string, icon: string, label: string, title: string,
@@ -517,7 +618,7 @@ export class Hud {
       this.menuButton, this.mailButton, this.bountyButton, this.marketButton, this.allianceButton,
     );
     actions.append(this.bagButton, this.touch.more, this.touch.extras);
-    dock.append(this.comboHint, weapon, this.actionBar.element, this.touch.page, this.mouseSkills.element, actions);
+    dock.append(this.comboHint, weapon, this.actionBar.element, this.touch.page, this.mouseSkills.element, this.ultimateButton, actions);
     this.firearmPanel.className = 'hud-firearm';
     this.firearmPanel.hidden = true;
     const ammunition = document.createElement('div');
@@ -599,7 +700,7 @@ export class Hud {
     this.interactionPrompt.className = 'world-interaction';
     this.interactionPrompt.hidden = true;
     el.replaceChildren(frames, this.party.element, this.boss, this.duel.element, this.setStatus.element, this.minimap.element,
-      this.dailyButton, this.festivalButton, this.quest, panelLayer, bottom, this.actionBar.editor, this.mouseSkills.editor, this.interactionPrompt);
+      this.dailyButton, this.festivalButton, this.pvpButton, this.quest, panelLayer, bottom, this.actionBar.editor, this.mouseSkills.editor, this.interactionPrompt);
     new PartyLayout(el, this.party.element);
     new QuestTrackerLayout(el, this.quest, this.interactionPrompt);
     this.setPlayer('冒险者', 'male');
@@ -663,6 +764,10 @@ export class Hud {
     this.spellReadyAt = 0;
     this.setCast(null);
     this.setMana(0, 0);
+    this.rage = this.holy = 0; this.arcaneCharge = 0;
+    this.setUltimate({ charge: 0, ready: false, level: 1, skill: 'ultWarrior' });
+    updateHidden(this.classBar, true); updateHidden(this.arcaneText, true);
+    this.reviveUntil = 0; this.syncCastBar();
     this.duel.reset();
     this.party.reset();
     this.actionBar.editor.close();
@@ -725,6 +830,67 @@ export class Hud {
   setTargetHonor(text: string): void { this.targetHonor.textContent = text; this.targetHonor.hidden = !text; }
   private readonly targetHonor = uiText('target-honor', '');
   setCarrierMarkers(markers: import('@mmo/shared').CarrierMarker[]): void { this.minimap.setCarriers(markers); }
+
+  setPvpState(state: PvpStateView | null): void {
+    this.pvpState = state;
+    this.lastPvpSecond = -1;
+    this.minimap.setPvp(state);
+    this.worldMap.setPvp(state);
+    if (!state) {
+      updateHidden(this.pvpButton, true);
+      return;
+    }
+    updateHidden(this.pvpButton, false);
+    this.pvpDetail.textContent = `${state.nextSite.name} · ${state.nextModifier.name} 即将开启`;
+  }
+
+  private updatePvpPanel(serverNow: number, force = false): void {
+    const state = this.pvpState;
+    if (!state) { updateHidden(this.pvpButton, true); return; }
+    const second = Math.floor(serverNow / 1000);
+    if (!force && second === this.lastPvpSecond) return;
+    this.lastPvpSecond = second;
+    const front = state.frontline;
+    let title = '裂隙前线';
+    let detail = '';
+    let desc = '';
+    if (front) {
+      title = `${FRONTLINE.name} · ${front.site.name} · ${front.modifier.name}${front.phase === 'frenzy' ? ' · 余烬狂潮' : ''}`;
+      desc = front.modifier.desc;
+      const left = Math.max(0, Math.ceil((front.endsAt - serverNow) / 1000));
+      const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      const core = front.core.state === 'ground' ? '核心掉落中'
+        : front.core.state === 'carried' ? `核心：${front.core.carrierName}`
+        : `核心重生 ${Math.max(0, Math.ceil((front.core.until - serverNow) / 1000))} 秒`;
+      const supplies = front.supplies.length ? ` · 补给 ${front.supplies.length}` : '';
+      detail = `石溪 ${front.score.stonewatch} : ${front.score.tidebound} 晨潮 · ${clock} · ${core}${supplies}`;
+    } else if (!(state.nextFrontlineAt > 0)) {
+      detail = `${state.nextSite.name} · ${state.nextModifier.name} · 每半小时整点开启`;
+      desc = state.nextModifier.desc;
+    } else {
+      const left = Math.max(0, Math.ceil((state.nextFrontlineAt - serverNow) / 1000));
+      detail = left > 0
+        ? `${state.nextSite.name} · ${state.nextModifier.name} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} 后开启`
+        : `${state.nextSite.name} · ${state.nextModifier.name} 即将开启`;
+      desc = state.nextModifier.desc;
+    }
+    const heat = state.heat > 0
+      ? `热度 ${state.heat}/${PVP_HEAT.max}${isWantedHeat(state.heat) ? ' · 悬赏中' : ''}` : '';
+    const weekText = state.weekly
+      ? `本周战功 ${state.weekly.points}${state.weekly.next ? ` / ${state.weekly.next}` : ''}` : '';
+    if (this.pvpTitle.textContent !== title) this.pvpTitle.textContent = title;
+    if (this.pvpDetail.textContent !== detail) this.pvpDetail.textContent = detail;
+    if (this.pvpHeat.textContent !== heat) this.pvpHeat.textContent = heat;
+    if (this.pvpWeekly.textContent !== weekText) this.pvpWeekly.textContent = weekText;
+    updateHidden(this.pvpHeat, !heat);
+    updateHidden(this.pvpWeekly, !weekText);
+    this.pvpButton.classList.toggle('active', !!front);
+    this.pvpButton.classList.toggle('frenzy', front?.phase === 'frenzy');
+    this.pvpButton.classList.toggle('wanted', isWantedHeat(state.heat));
+    this.pvpButton.title = desc ? `${title}：${desc}` : title;
+    this.pvpButton.setAttribute('aria-label',
+      `${title}，${detail}${desc ? '，' + desc : ''}${heat ? '，' + heat : ''}${weekText ? '，' + weekText : ''}。点击打开世界地图。`);
+  }
 
   setMap(map: GameMap, atlases?: import('./prepareMap').MapAtlases): void {
     this.minimap.setMap(map, atlases?.mini);
@@ -902,6 +1068,10 @@ export class Hud {
     // 资源消息可能先于形象加载抵达，按本次职业刷新已经收到的数值、标签及颜色。
     if (this.classId === 'mage' || this.classId === 'archer') this.setMana(this.mana, this.maxMana);
     else this.setMana(0, 0);
+    if (this.classId === 'adventurer') this.setRage(this.rage);
+    else if (this.classId === 'knight') this.setHoly(this.holy);
+    else updateHidden(this.classBar, true);
+    updateHidden(this.arcaneText, this.classId !== 'mage');
     this.actionBar.setCharacter(name, this.classId);
     this.bag.setCharacter(name, profile, assets, items);
     this.menu.setCharacter(name, profile);
@@ -918,6 +1088,9 @@ export class Hud {
   finishEquip(requestId: number, reason?: EquipErrorReason): void { this.bag.finishEquip(requestId, reason); }
 
   get talents() { return this.bag.talents; }
+  get skills() { return this.bag.skills; }
+  setSkillLevels(state: SkillLevelStateMessage): void { this.bag.setSkillLevels(state); }
+  skillError(requestId: number, text: string): void { this.bag.skillError(requestId, text); }
   hasLearnedSkill(id: SkillId): boolean {
     return this.learned === null || this.learned.has(id);
   }
@@ -1161,9 +1334,11 @@ export class Hud {
       classId: this.classId, mana: this.mana, maxMana: this.maxMana, spellReadyAt: this.spellReadyAt,
       casting: !!this.mageCast, hp: this.currentHp, maxHp: this.maxHp, level: this.level, items: this.currentItems,
       cooldowns: this.skillCooldowns, potionReadyAt: this.potionReadyAt, comboNext: synergyNext,
+      rage: this.rage, holy: this.holy,
       firearm: this.currentWeapon && ITEMS[this.currentWeapon].weapon?.kind === 'pistol' ? this.firearm : undefined,
     };
     this.renderSynergy(now);
+    if (this.ultimateButton) this.ultimateButton.disabled = this.ultimateLevel < ULTIMATE_LEVEL || !this.ultimateReady || !alive;
     this.actionBar.update(state, now);
     this.touch.update(state, now);
     this.mouseSkills?.update(state, now);
@@ -1245,6 +1420,7 @@ export class Hud {
   /** 地图自己节流重绘，诊断文字每半秒更新。 */
   frame(now: number, data: HudData): void {
     this.targetMenu.update();
+    this.updatePvpPanel(data.serverNow ?? now);
     this.setStatus.update(now, data.serverNow ?? now);
     this.party.update(data.serverNow ?? now);
     this.updateCooldown(now);

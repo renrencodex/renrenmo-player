@@ -52,14 +52,15 @@ describe('物品属性提示数据', () => {
     expect(weapon.comparisons.find(row => row.label === '力量')).toMatchObject({ before: '19', after: '16' });
   });
 
-  it('拾荒者通用装备按当前职业计算减伤，跨职业物品不显示试穿属性', () => {
+  it('拾荒者通用装备按当前职业计算减伤，跨职业物品可试穿但提示仅基础属性生效', () => {
     const knight = { mainHand: 'knight_blade_1', offHand: 'shield_1', chest: 'plate_chest_1' } as const;
     const model = buildItemTooltip({ item: 'scavenger_chest' }, knight, 25, {}, {}, 'knight');
     expect(model.comparisons.find(row => row.label === '减伤')).toMatchObject({
       before: '20.6%', after: '22.5%', tone: 'good',
     });
-    expect(buildItemTooltip({ item: 'bow_1' }, knight, 25, {}, {}, 'knight'))
-      .toMatchObject({ status: '当前职业不可穿戴', comparisons: [] });
+    const bow = buildItemTooltip({ item: 'bow_1' }, knight, 25, {}, {}, 'knight');
+    expect(bow.stats).toContainEqual(expect.objectContaining({ label: '跨职业' }));
+    expect(bow.comparisons.length).toBeGreaterThan(0);
     const mage = buildItemTooltip({ item: 'scavenger_chest' }, {}, 25, {}, {}, 'mage');
     expect(mage.comparisons.find(row => row.label === '减伤')?.after).toBe('13%');
   });
@@ -329,9 +330,9 @@ describe('物品属性提示数据', () => {
     expect(replace.comparisons.length).toBeGreaterThan(0);
   });
 
-  it('没有发生替换（已装备同款、职业不符）时没有对比弹窗数据', () => {
+  it('已装备同款时没有对比弹窗数据，跨职业普通装备仍可对比基础属性', () => {
     expect(buildItemTooltip({ item: 'cloth_head_1' }, { head: 'cloth_head_1' }).comparison).toBeUndefined();
-    expect(buildItemTooltip({ item: 'cloth_head_1' }, {}, 5, {}, {}, 'knight').comparison).toBeUndefined();
+    expect(buildItemTooltip({ item: 'cloth_head_1' }, {}, 5, {}, {}, 'knight').comparison).toBeDefined();
   });
 });
 

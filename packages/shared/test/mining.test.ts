@@ -112,11 +112,11 @@ describe('矿石与铁匠', () => {
 
   it('普通与精锐符文独立判定并覆盖临界值，地面符文不能塞入普通格', () => {
     const seq = (...values:number[]) => () => values.shift()!;
-    expect(rollWildRune(false,seq(.01))).toBeUndefined();
-    expect(rollWildRune(false,seq(.009,.99))).toBe('rune_threat_1');
-    expect(rollWildRune(true,seq(.025))).toBeUndefined();
-    expect(rollWildRune(true,seq(.024,0,.299))).toBe('rune_critRate_2');
-    expect(rollWildRune(true,seq(.024,0,.3))).toBe('rune_critRate_1');
+    expect(rollWildRune(false,seq(.006))).toBeUndefined();
+    expect(rollWildRune(false,seq(.0059,.99))).toBe('rune_threat_1');
+    expect(rollWildRune(true,seq(.015))).toBeUndefined();
+    expect(rollWildRune(true,seq(.0149,0,.299))).toBe('rune_critRate_2');
+    expect(rollWildRune(true,seq(.0149,0,.3))).toBe('rune_critRate_1');
     expect(putInBag(readBag({}), 'rune_threat_1',1)).toBe(0);
   });
 

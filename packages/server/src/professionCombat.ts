@@ -1,10 +1,11 @@
-import { hasSetEffect, professionSpeed, MAX_FOCUS, SKILLS, attackProfile, isRangerWeapon, isPistol, isStaff, MOVING_PISTOL_DAMAGE_MULTIPLIER, SPARK_PVP_MULTIPLIER, isTwoHandedMelee, ITEMS, levelDamage, VOLLEY_RANGE, VOLLEY_TARGETS, PIERCING_RANGE, PIERCING_TARGETS,
+import { hasSetEffect, professionSpeed, MAX_FOCUS, SKILLS, attackProfile, isRangerWeapon, isPistol, isStaff, isNativeClassItem, MOVING_PISTOL_DAMAGE_MULTIPLIER, SPARK_PVP_MULTIPLIER, isTwoHandedMelee, ITEMS, levelDamage, VOLLEY_RANGE, VOLLEY_TARGETS, PIERCING_RANGE, PIERCING_TARGETS,
   WARRIOR_SHIELD_BASH_SHOUT_MULTIPLIER, REND_BLEED_SYNERGY_MULTIPLIER, KNIGHT_HOLY_SHOCK_STUN_MULTIPLIER,
   RANGER_CONTROLLED_MULTIPLIER, RANGER_HASTE_DAMAGE_MULTIPLIER } from '@mmo/shared';
 import type { Point, SkillErrorReason, SkillId, SetEffects } from '@mmo/shared';
 import type { Character, Player } from './entity';
 
-export type Technique = 'shieldBash' | 'holyShock' | 'whirlwind' | 'powerShot' | 'flurry' | 'arrowRain' | 'multiShot' | 'volleyShot' | 'piercingShot';
+export type Technique = 'shieldBash' | 'holyShock' | 'whirlwind' | 'powerShot' | 'flurry' | 'arrowRain' | 'multiShot' | 'volleyShot' | 'piercingShot'
+  | 'earthShatter' | 'axeThrow' | 'judgment' | 'hammerOfLight' | 'consecration' | 'hawkStrike' | 'explosiveShot' | 'snipe' | 'ultRanger';
 export interface Sequence {
   skill: Technique;
   center: Point;
@@ -21,6 +22,10 @@ export interface Sequence {
   /** 联动命中标记，只用于表现。 */
   synergyFx?: { shoutBonus?: boolean; bleedBonus?: boolean; controlledBonus?: boolean; haste?: boolean };
   weapon: Player['equipment']['mainHand'];
+  /** 技能等级与专精锁定的伤害倍率。 */
+  power?: number;
+  radiusBonus?: number;
+  targetsBonus?: number;
 }
 export interface Protection {
   from: number;
@@ -60,15 +65,29 @@ export const TECHNIQUES = {
   flurry: { power: .75, radius: 0, targets: 1, count: 3, interval: 400 },
   piercingShot: { power: 1.5, radius: PIERCING_RANGE, targets: PIERCING_TARGETS, count: 1, interval: 0 },
   arrowRain: { power: .55, radius: 4, targets: 6, count: 4, interval: 750 },
+  earthShatter: { power: 1.3, radius: 4, targets: 6, count: 1, interval: 0 },
+  axeThrow: { power: 1.1, radius: 0, targets: 1, count: 1, interval: 0 },
+  judgment: { power: 1.5, radius: 0, targets: 1, count: 1, interval: 0 },
+  hammerOfLight: { power: 1.3, radius: 0, targets: 1, count: 1, interval: 0 },
+  consecration: { power: .55, radius: 5, targets: 5, count: 5, interval: 1000 },
+  hawkStrike: { power: .6, radius: 0, targets: 1, count: 3, interval: 350 },
+  explosiveShot: { power: 1.3, radius: 3.5, targets: 5, count: 1, interval: 0 },
+  snipe: { power: 2, radius: 0, targets: 1, count: 1, interval: 0 },
+  ultRanger: { power: .6, radius: 6, targets: 8, count: 10, interval: 250 },
 } as const;
 
-export function checkGear(p: Player, skill: SkillId): SkillErrorReason | undefined {
+export function checkGear(p: Player, skill: SkillId, def = SKILLS[skill]): SkillErrorReason | undefined {
   const gear = p.publishedEquipment;
+  const main = gear.mainHand;
+  const nativeMain = !!main && isNativeClassItem(p.classId, main);
+  // 跨职业装备只提供基础攻击：手持非本职业主手时不能释放职业技能；空手仍可施放增益与嘲讽。
+  if (main && !nativeMain) return 'weapon';
   if ((skill === 'shieldBash' || skill === 'holyGuard') && !gear.offHand) return 'weapon';
   if (p.classId === 'archer' && skill !== 'backstep' && !isRangerWeapon(gear)) return 'weapon';
-  if (skill === 'rend' && (!gear.mainHand || isPistol(gear) || isStaff(gear))) return 'weapon';
-  if (skill === 'whirlwind' && !(gear.mainHand && isTwoHandedMelee(ITEMS[gear.mainHand]))) return 'weapon';
-  if ((SKILLS[skill].focusCost ?? 0) > p.focus) return 'focus';
+  if (p.classId === 'mage' && !isStaff(gear)) return 'weapon';
+  if (skill === 'rend' && (!main || isPistol(gear) || isStaff(gear))) return 'weapon';
+  if (skill === 'whirlwind' && !(main && isTwoHandedMelee(ITEMS[main]))) return 'weapon';
+  if ((def.focusCost ?? 0) > p.focus) return 'focus';
 }
 
 export function setFocus(p: Player, focus: number): void {
@@ -92,9 +111,9 @@ export function rangerMultiplier(p: Player, target: Character, now: number, sets
 }
 
 export function techniqueDamage(p: Player, target: Character, skill: Technique, now: number, sets: SetEffects, sparkBonus: number,
-  synergyMultiplier = 1): number {
+  synergyMultiplier = 1, rankPower = 1): number {
   const def = TECHNIQUES[skill];
-  let multiplier: number = def.power;
+  let multiplier: number = def.power * rankPower;
   if (p.classId === 'archer') multiplier *= rangerMultiplier(p, target, now, sets);
   if (synergyMultiplier !== 1) multiplier *= synergyMultiplier;
   if (sparkBonus) multiplier *= 1 + sparkBonus * (target.kind === 'player' ? SPARK_PVP_MULTIPLIER : 1);
@@ -111,7 +130,7 @@ export function techniqueDamage(p: Player, target: Character, skill: Technique, 
 }
 
 export function attackDistance(p: Player) {
-  return attackProfile(p.publishedEquipment, p.level).range;
+  return attackProfile(p.publishedEquipment, p.level, p.classId).range;
 }
 
 export function playerSpeed(p: Player, now: number) {

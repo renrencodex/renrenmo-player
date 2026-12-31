@@ -52,16 +52,19 @@ describe('法师的权威战斗与资源', () => {
     expect(s.world.useItem(s.id, 'greater_mana_potion', usedAt + 5000)).toBe(true);
   });
 
-  it('即使读到未转换的旧主手，法师也不能以枪施法、射击或换弹', () => {
+  it('跨职业持枪可做基础射击与换弹，但不能释放法师技能', () => {
     const s = setup(30, undefined, 'mage_pistol_7');
     expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(false);
     expect(s.messages.at(-1)).toMatchObject({ reason: 'weapon' });
     s.world.tick(50);
-    expect(s.p.firearm.reloadUntil).toBeNull();
+    // 非游侠持枪只走基础射击：空匣会自动开始换弹，也能消耗一发基础弹药。
+    expect(s.p.firearm.reloadUntil).not.toBeNull();
+    s.p.firearm.reloadUntil = null;
     s.p.firearm.rounds = 1;
+    const hp = s.m.hp;
     s.world.attackInput(s.id, true, 100);
-    expect(s.p.firearm.rounds).toBe(1);
-    expect(s.m.hp).toBe(s.m.maxHp);
+    expect(s.p.firearm.rounds).toBe(0);
+    expect(s.m.hp).toBeLessThan(hp);
   });
   it('持法杖可立即施法，扣法力不扣子弹，并延后普通攻击', () => {
     const s = setup(15), before = s.p.mana;
@@ -262,11 +265,17 @@ describe('法师的权威战斗与资源', () => {
     expect([...world['drops'].values()].some(drop => drop.item.startsWith('mage_staff_') ||
       drop.item.startsWith('mage_pistol_'))).toBe(false);
   });
-  it('只允许法杖与布甲，战士不能穿戴骑士单手剑', () => {
-    const s = setup(); expect(s.world.equip(s.id, 'sword')).toBe(false);
+  it('跨职业可穿戴剑与布甲，但非法师主手无法释放法师技能且不触发跨职词条', () => {
+    const s = setup(); expect(s.world.equip(s.id, 'sword')).toBe(true);
+    expect(s.world['players'].get(s.id)!.publishedEquipment.mainHand).toBe('sword');
+    // 持剑时火球等法术被武器校验拒绝；空手仍可开奥术护盾。
+    s.p.skillCooldowns = {};
+    expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(false);
+    s.p.publishedEquipment = {};
+    expect(s.world.useSkill(s.id, 'arcaneShield', 0)).toBe(true);
     expect(s.world.equip(s.id, 'cloth_chest_1')).toBe(true);
     const a = s.world.join('原角色', { send() {} }, 0, undefined, undefined, { sword: 1 });
-    expect(s.world.equip(a, 'sword')).toBe(false);
+    expect(s.world.equip(a, 'sword')).toBe(true);
     const staff = s.world.join('法杖法师', { send() {} }, 0, undefined, undefined, { mage_staff_1: 1 }, null,
       { characterId: 9, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male') });
     expect(s.world.equip(staff, 'mage_staff_1')).toBe(true);

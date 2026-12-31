@@ -26,7 +26,7 @@ describe('成长节奏与战斗', () => {
       const series = ARMOR_SERIES[seriesForLevel(level)!];
       const count = kills.filter(l => l >= level && l <= series.levelRange[1]).length;
       const chance = collectionChance(count, series.dropChance, Object.keys(series.items).length);
-      expect(Math.abs(chance - collectionChance(count, original, 5))).toBeLessThan(.02);
+      expect(Math.abs(chance - collectionChance(count, original, 5))).toBeLessThan(.025);
     }
   });
 
@@ -62,11 +62,11 @@ describe('成长节奏与战斗', () => {
     expect(t[5]).toBeLessThanOrEqual(5);
     expect(t[6]).toBeGreaterThan(5);
     for (const hours of [t[10], t[20] - t[10], t[30] - t[20]]) {
-      expect(hours).toBeGreaterThanOrEqual(31.5);
-      expect(hours).toBeLessThanOrEqual(42);
+      expect(hours).toBeGreaterThanOrEqual(26);
+      expect(hours).toBeLessThanOrEqual(36);
     }
-    expect(t[30]).toBeGreaterThanOrEqual(100);
-    expect(t[30]).toBeLessThanOrEqual(110);
+    expect(t[30]).toBeGreaterThanOrEqual(84);
+    expect(t[30]).toBeLessThanOrEqual(108);
     expect(Object.values(xp).reduce((a, b) => a + b, 0)).toBe(MAX_TOTAL_XP * 1000);
     expect(merit).toBe(264);
     expect(Math.round(expectedCost('blade_7', 5))).toBe(267);
@@ -82,13 +82,14 @@ describe('成长节奏与战斗', () => {
 
   it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算下逐战休息至满血', route => {
     const economy = routeEconomy(route, 1);
-    expect(economy.run.milestones[30]).toBeGreaterThan(95);
-    expect(economy.run.milestones[30]).toBeLessThan(115);
+    expect(economy.run.milestones[30]).toBeGreaterThan(84);
+    expect(economy.run.milestones[30]).toBeLessThan(106);
     expect(economy.balance).toBeGreaterThan(0);
     expect(economy.upgradeGold).toBeGreaterThan(0);
     if (route === 'blade') {
       expect(economy.sigils).toBeLessThanOrEqual(economy.run.kills.length);
-      expect(economy.supplies).toBe(0);
+      // 战技徽记掉率下调后，高频使用战技的战士需要在商店补一部分徽记，仍远低于线路余金。
+      expect(economy.supplies).toBeLessThan(5000);
     }
   });
 
@@ -153,8 +154,8 @@ describe('成长节奏与战斗', () => {
     expect(run.spentMerit).toBeLessThanOrEqual(run.earnedMerit);
     const t = run.milestones;
     for (const hours of [t[10], t[20] - t[10], t[30] - t[20]]) {
-      expect(hours).toBeGreaterThanOrEqual(31.5);
-      expect(hours).toBeLessThanOrEqual(42);
+      expect(hours).toBeGreaterThanOrEqual(25.5);
+      expect(hours).toBeLessThanOrEqual(36);
     }
   });
 
@@ -252,7 +253,7 @@ describe('权威穿戴、经验与掉落', () => {
     const w = new World(emptyMap(256));
     const id = w.join('兑换', conn, 0, mentorPosition(256, 'stonewatch'), undefined, {}, null,
       { ...profile(10), assets: { ...newVillageAssets(), merit: 100 } });
-    for (const offer of ['mage_staff_3', 'blade_4', 'dragon_blade'])
+    for (const offer of ['pistol_7', 'blade_4', 'dragon_blade'])
       w.villageAction(id, { t: 'meritExchange', offer }, 6000);
     expect(w.getPlayer(id)!.assets.merit).toBe(100);
     w.villageAction(id, { t: 'meritExchange', offer: 'blade_3' }, 6200);

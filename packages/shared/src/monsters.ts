@@ -488,7 +488,7 @@ export const ANCIENT_DRAGON = {
   tail: { warningMs: 900, radius: 4 },
   roar: { warningMs: 1_200, radius: 6 },
   reward: {
-    contributionRatio: 0.01, xp: 250, goldMin: 100, goldMax: 160, sigils: 6,
+    contributionRatio: 0.01, xp: 250, goldMin: 120, goldMax: 190, sigils: 7,
     embers: 1, privateDropMs: 120_000,
     /** 达标者每人一份的锻造材料，缓解精铁矿等材料的瓶颈。 */
     materials: [{ item: 'refined_iron', count: 2 }, { item: 'rift_crystal', count: 3 }, { item: 'guard_bone', count: 3 }],
@@ -576,17 +576,17 @@ export function dragonLegendaryPercent(level: number): number {
  * 25 级和 30 级对应玩家换装的档位，所以生命在这两级上一个台阶。
  */
 export const DRAGON_LEVEL_STATS = [
-  { maxHp: 78_000, damage: 40, breath: 55, slam: 60 },
-  { maxHp: 79_000, damage: 41, breath: 56, slam: 61 },
-  { maxHp: 80_000, damage: 42, breath: 57, slam: 62 },
-  { maxHp: 81_000, damage: 43, breath: 58, slam: 63 },
-  { maxHp: 82_000, damage: 44, breath: 59, slam: 64 },
-  { maxHp: 96_000, damage: 45, breath: 60, slam: 65 },
-  { maxHp: 97_000, damage: 46, breath: 61, slam: 66 },
-  { maxHp: 98_000, damage: 47, breath: 62, slam: 67 },
-  { maxHp: 99_000, damage: 48, breath: 63, slam: 68 },
-  { maxHp: 100_000, damage: 49, breath: 64, slam: 69 },
-  { maxHp: 110_000, damage: 50, breath: 65, slam: 70 },
+  { maxHp: 86_000, damage: 42, breath: 58, slam: 63 },
+  { maxHp: 87_000, damage: 43, breath: 59, slam: 64 },
+  { maxHp: 88_000, damage: 44, breath: 60, slam: 65 },
+  { maxHp: 89_000, damage: 45, breath: 61, slam: 66 },
+  { maxHp: 90_000, damage: 46, breath: 62, slam: 67 },
+  { maxHp: 106_000, damage: 47, breath: 63, slam: 68 },
+  { maxHp: 107_000, damage: 48, breath: 64, slam: 69 },
+  { maxHp: 108_000, damage: 49, breath: 65, slam: 70 },
+  { maxHp: 109_000, damage: 50, breath: 66, slam: 71 },
+  { maxHp: 110_000, damage: 51, breath: 67, slam: 72 },
+  { maxHp: 121_000, damage: 53, breath: 68, slam: 74 },
 ] as const;
 
 export function dragonStats(level: number) {

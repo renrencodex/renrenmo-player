@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ARMOR_CLASS, ARMOR_SLOTS, BAG_SIZE, EQUIPMENT_DROP_POOLS, EQUIPMENT_DROP_TIERS, EQUIP_SLOTS, HIGH_ARMOR_DROPS,
   ARMOR_SERIES, CHARACTER_CLASSES, CLASS_SERIES, DRAGON_LEGENDARIES, ITEMS, SEPARATE_ARMOR_SLOTS,
-  SET_PIECE_SLOTS, SHOP_GOODS, canEquip, canEquipClass, chestRewards,
+  SET_PIECE_SLOTS, SHOP_GOODS, canEquip, isNativeClassItem, chestRewards,
   combatStats, decodeClientMsg, equipFromBag, equipmentDrop, readEquipment, readRuneTarget,
   runeSockets, setEffects, unequipToBag,
 } from '../src/index';
@@ -17,19 +17,20 @@ describe('独立护肩和腰带', () => {
       const role = ARMOR_CLASS[material];
       for (const [tier,level] of [[1,1],[2,5],[4,15],[5,20],[6,25],[7,30]] as const) {
         const high = HIGH_ARMOR_DROPS.find(b => b.tier === tier);
-        const pool = (high?.items ?? EQUIPMENT_DROP_POOLS[tier]).filter(id => canEquipClass(role,id));
+        const pool = (high?.items ?? EQUIPMENT_DROP_POOLS[tier]).filter(id => isNativeClassItem(role,id));
         const offset = EQUIPMENT_DROP_TIERS.filter(b => (high || b.tier < tier) && level >= b.minLevel && level <= b.maxLevel)
           .reduce((sum,b) => sum + b.chance, 0);
+        const bandChance = high ? high.chance : EQUIPMENT_DROP_TIERS.find(b => b.tier === tier)!.chance;
         for (const slot of SEPARATE_ARMOR_SLOTS) {
           const id = `${material}_${slot}_${tier}` as const;
           expect(ITEMS[id]).toMatchObject({ slot, material, tier, requiredLevel:level, classOnly:role });
           expect(SHOP_GOODS.includes(id)).toBe(tier === 1);
           if (tier === 1) expect(ITEMS[id].buyPrice).toBe(20);
-          for (const other of Object.values(ARMOR_CLASS)) expect(canEquip(other,level,id)).toBe(other === role);
+          for (const other of Object.values(ARMOR_CLASS)) { expect(canEquip(other,level,id)).toBe(true); expect(isNativeClassItem(other,id)).toBe(other === role); }
           expect(canEquip(role,level-1,id)).toBe(false);
           expect(runeSockets(id)).toBe(2);
           expect(pool).toContain(id);
-          const rolls = [offset + .001, (pool.indexOf(id)+.5) / pool.length];
+          const rolls = [offset + bandChance / 2, (pool.indexOf(id)+.5) / pool.length];
           expect(equipmentDrop(level,()=>rolls.shift()!,()=>1,role)).toBe(id);
         }
       }

@@ -19,12 +19,12 @@ describe('成长与任务存档', () => {
 
   it('八章共 9950，委托按类型和难度计算，周悬赏按生成等级分档', () => {
     expect(STORY_CHAPTERS.reduce((total, c) => total + c.xp, 0)).toBe(9950);
-    for (const [kind, xp] of [['hunt', [50, 66, 83]], ['patrol', [20, 33, 46]], ['supply', [7, 17, 26]]] as const)
+    for (const [kind, xp] of [['hunt', [41, 55, 68]], ['patrol', [16, 27, 38]], ['supply', [5, 14, 22]]] as const)
       expect((['easy', 'normal', 'hard'] as const).map(d => contractXp(kind, d, 15))).toEqual(xp);
-    expect(weeklyReward('hunt', 1, 5).xp).toBe(39);
-    expect(weeklyReward('hunt', 2, 5).xp).toBe(65);
-    expect(weeklyReward('hunt', 3, 15).xp).toBe(396);
-    expect(weeklyReward('dragon', 3, 20).xp).toBe(645);
+    expect(weeklyReward('hunt', 1, 5).xp).toBe(32);
+    expect(weeklyReward('hunt', 2, 5).xp).toBe(54);
+    expect(weeklyReward('hunt', 3, 15).xp).toBe(328);
+    expect(weeklyReward('dragon', 3, 20).xp).toBe(533);
     expect([20,25,30].map(l => dragonStats(l).xp)).toEqual([250,350,450]);
   });
 
@@ -41,7 +41,7 @@ describe('成长与任务存档', () => {
     expect(readQuestState(JSON.parse(JSON.stringify(saved)), 15, now)).toEqual(saved);
     const view = questSnapshot(saved, 900002, 15);
     expect(view.storyXp).toBe(1400);
-    expect(view.offers[0].xp).toBe(594);
+    expect(view.offers[0].xp).toBe(491);
     expect(view.weekly.offers[0]?.xp).toBe(990);
     expect(storyXp(readQuestState({ storyVersion: 1, storyAccepted: true }, 1))).toBe(600);
     expect(storyXp(readQuestState({}, 1))).toBe(700);
@@ -54,7 +54,7 @@ describe('成长与任务存档', () => {
     const offer = { ...weeklyOffer(1, state.weekly.week, 4, 0, 25), ...weeklyReward('dragon', 3, 25), kind: 'dragon' as const };
     state.weekly.carried.push({ offerId: offer.id, slot: 4, offer, count: offer.required, carried: true });
     const view = questSnapshot(state, 1, 26);
-    expect(view.weekly.carried[0].offer).toMatchObject({ tier: 1, xp: 275, merit: 8, ember: 0 });
+    expect(view.weekly.carried[0].offer).toMatchObject({ tier: 1, xp: 227, merit: 8, ember: 0 });
     expect(offer.ember).toBe(1);
     expect(offer.tier).toBe(3);
   });
@@ -117,8 +117,9 @@ describe('装备成长', () => {
     }
     const bag = readBag({});
     expect(exchangeMerit(bag, 75, 'mage_staff_7', 'mage', 29)).toBeNull();
-    expect(exchangeMerit(bag, 75, 'mage_staff_7', 'adventurer', 30)).toBeNull();
-    expect(exchangeMerit(bag, 75, 'mage_staff_7', 'mage', 30)?.merit).toBe(0);
+    expect(exchangeMerit(bag, 75, 'mage_staff_7', 'adventurer', 30)?.merit).toBe(0);
+    const bag2 = readBag({});
+    expect(exchangeMerit(bag2, 75, 'mage_staff_7', 'mage', 30)?.merit).toBe(0);
     expect(exchangeMerit(bag, 75, 'dragon_pistol', 'mage', 30)).toBeNull();
     expect(exchangeMerit(bag, 75, 'moonveil_head', 'mage', 30)).toBeNull();
   });

@@ -1,7 +1,7 @@
 import { ATTRIBUTE_KEYS } from './attributes';
 import type { AttributePoints } from './attributes';
 import type { CharacterClass } from './classes';
-import { MAX_LEVEL, SKILL_DESCRIPTIONS } from './progression';
+import { MAX_LEVEL, SKILLS, SKILL_DESCRIPTIONS, SKILL_MASTERY_POWER, SKILL_MASTERY_COOLDOWN, CLASS_SKILLS } from './progression';
 import type { SkillId } from './progression';
 
 export const TALENT_MIN_LEVEL = 2;
@@ -711,18 +711,28 @@ export function nodeRank(state: Pick<TalentState, 'investment'>, nodeId: string)
   return Number.isSafeInteger(rank) && rank > 0 ? rank : 0;
 }
 
-/** 基础翻滚和跳跃始终可用；职业主动技能必须先在任一职业路线中学习。 */
-export function learnedSkills(classId: CharacterClass, state: Pick<TalentState, 'investment'>): SkillId[] {
-  const learned = new Set<SkillId>(['dodge', 'jump']);
-  for (const node of allTalentNodes(classId)) {
-    if (node.kind === 'skill' && node.skillId && nodeRank(state, node.id) > 0) learned.add(node.skillId);
+/** 主动技能随角色等级自动解锁（1 级）；技能点用于把已解锁技能升到 2–5 级。 */
+export function learnedSkills(classId: CharacterClass, level: number): SkillId[] {
+  const learned: SkillId[] = ['dodge', 'jump'];
+  for (const skill of CLASS_SKILLS[classId]) {
+    if (SKILLS[skill].level <= level) learned.push(skill);
   }
-  return [...learned];
+  return learned;
 }
 
-export function hasLearnedSkill(classId: CharacterClass, state: Pick<TalentState, 'investment'>, skill: SkillId): boolean {
+export function hasLearnedSkill(classId: CharacterClass, level: number, skill: SkillId): boolean {
   if (skill === 'dodge' || skill === 'jump') return true;
-  return learnedSkills(classId, state).includes(skill);
+  return (CLASS_SKILLS[classId] as readonly string[]).includes(skill) && SKILLS[skill].level <= level;
+}
+
+/** 天赋树中的主动技能节点现在提供路线专精：每个使该技能伤害/效果 +12%、冷却 -8%，最多叠两处。 */
+export function skillMastery(classId: CharacterClass, investment: Readonly<Record<string, number>>, skill: SkillId): { power: number; cooldown: number } {
+  let count = 0;
+  for (const spec of TALENT_SPECS[classId]) for (const node of spec.nodes) {
+    if (node.kind === 'skill' && node.skillId === skill && nodeRank({ investment }, node.id) > 0) count++;
+  }
+  count = Math.min(2, count);
+  return { power: count * SKILL_MASTERY_POWER, cooldown: count * SKILL_MASTERY_COOLDOWN };
 }
 
 /** 节点加点 + 路线里程碑加成的合计效果。 */
@@ -751,7 +761,10 @@ export function talentEffects(classId: CharacterClass, state: Pick<TalentState, 
 }
 
 export function talentNodeDescription(node: TalentNode): string {
-  if (node.kind === 'skill' && node.skillId) return SKILL_DESCRIPTIONS[node.skillId];
+  if (node.kind === 'skill' && node.skillId) {
+    const base = SKILL_DESCRIPTIONS[node.skillId];
+    return `技能专精：使${SKILLS[node.skillId].name}伤害与效果 +12%、冷却 -8%（最多叠两处）。${base}`;
+  }
   return node.description ?? '';
 }
 

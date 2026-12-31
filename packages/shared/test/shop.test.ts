@@ -75,7 +75,7 @@ describe('价格', () => {
     expect(buyProblem({ gold: 239 }, 'axe_3', 1)).toBe('gold');
     expect(buyProblem({ gold: 240 }, 'axe_3', 1)).toBeNull();
     expect(canEquip('adventurer', 9, 'axe_3')).toBe(false);
-    expect(canEquip('mage', 10, 'axe_3')).toBe(false);
+    expect(canEquip('mage', 10, 'axe_3')).toBe(true); // 跨职业可作基础武器使用
   });
 
   it('七阶法杖只上架初星法杖，售价 80 金、回收 15 金', () => {

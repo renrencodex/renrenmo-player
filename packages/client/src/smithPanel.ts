@@ -1,5 +1,5 @@
 import {
-  bagRoom, bagTotals, canEquipClass, enhanceName, gemCost, GEM_COLORS, GEM_NAMES, GEM_STATS,
+  bagRoom, bagTotals, isNativeClassItem, enhanceName, gemCost, GEM_COLORS, GEM_NAMES, GEM_STATS,
   ITEMS, ORE_PER_INGOT, PICKAXE_COST, prepareSmith, runeEffect, weaponGem,
 } from '@mmo/shared';
 import type { Affix, AffixMap, Bag, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, Pickaxe, SmithAction } from '@mmo/shared';
@@ -68,12 +68,12 @@ export class SmithPanel {
   private weaponOptions(ctx: SmithRenderContext): WeaponOption[] {
     const options: WeaponOption[] = [];
     const main = ctx.gear.mainHand;
-    if (main && ITEMS[main].weapon && canEquipClass(ctx.role, main)) {
+    if (main && ITEMS[main].weapon && isNativeClassItem(ctx.role, main)) {
       options.push({ pick: { kind: 'equipped', slot: 'mainHand' }, item: main, enhance: ctx.enhances.mainHand ?? 0,
         gem: ctx.equippedGem, affixes: ctx.affixes?.mainHand });
     }
     ctx.bag.slots.forEach((stack, index) => {
-      if (!stack || !ITEMS[stack.item].weapon || !canEquipClass(ctx.role, stack.item)) return;
+      if (!stack || !ITEMS[stack.item].weapon || !isNativeClassItem(ctx.role, stack.item)) return;
       options.push({ pick: { kind: 'bag', index }, item: stack.item, enhance: stack.enhance ?? 0,
         gem: stack.gem, affixes: stack.affixes });
     });

@@ -48,14 +48,18 @@ describe('World', () => {
     const conn = new FakeConn();
     const id = world.join('  小明 ', conn, 1000, { x: 100, z: 100 });
 
-    const [welcome, inv, firearm, progression, attributes, talents, quests, festivalWorld, skills, merit, mailState, enter, ...rest] = conn.take();
+    const [welcome, inv, firearm, progression, attributes, talents, quests, festivalWorld, skills, pvpState, merit, skillLevels, rage, ultimate, mailState, enter, ...rest] = conn.take();
     expect(rest).toEqual([]);
+    expect(pvpState).toMatchObject({ t: 'pvpState', state: { heat: 0, wanted: [], frontline: null, nextFrontlineAt: 0 } });
     expect(welcome).toEqual({ t: 'welcome', selfId: id, seed: 4242, mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION, serverTime: 1000, dayPhaseMs: 450_000, monsterSpawns: [] });
     expect(firearm).toEqual({ t: 'firearmState', rounds: 0, reloadUntil: null, charge: 0, chargeUntil: null });
     expect(inv).toEqual({ t: 'inv', gold: 0, slots: [], equipment: {} });
     expect(progression).toEqual({ t: 'progression', level: 1, xp: 0 });
     expect(attributes).toMatchObject({ t: 'attributeState', level: 1, remaining: 0, maxHp: PLAYER_MAX_HP });
     expect(talents).toMatchObject({ t: 'talentState', classId: 'adventurer', level: 1, spec: null, investment: {}, spent: 0, available: 0, revision: 0 });
+    expect(skillLevels).toMatchObject({ t: 'skillLevelState', classId: 'adventurer', level: 1, ranks: {}, spent: 0, available: 0, revision: 0 });
+    expect(rage).toEqual({ t: 'rageState', value: 100 });
+    expect(ultimate).toMatchObject({ t: 'ultimateState', charge: 0, ready: false, level: 1, skill: 'ultWarrior' });
     expect(quests).toMatchObject({ t: 'quests', state: { storyChapter: 0, active: [] } });
     expect(festivalWorld).toEqual({ t: 'festivalWorld', sparks: 0 });
     expect(merit).toEqual({ t: 'merit', balance: 0, earned: 0 });

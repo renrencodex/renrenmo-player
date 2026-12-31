@@ -115,7 +115,7 @@ export const WOLF_GUARD = {
   legs: 'wolf_guard_legs', feet: 'wolf_guard_feet',
   shoulders: 'wolf_guard_shoulders', belt: 'wolf_guard_belt',
 } as const satisfies Record<ArmorSlot, WolfGuardItem>;
-export const WOLF_GUARD_CHANCE = { normal: .02, elite: .05 } as const;
+export const WOLF_GUARD_CHANCE = { normal: .012, elite: .03 } as const;
 export function isWolfGuard(id: ItemId): id is WolfGuardItem {
   return id.startsWith('wolf_guard_');
 }
@@ -698,14 +698,14 @@ export const EQUIPMENT_DROP_POOLS: Readonly<Record<EquipmentDropTier, readonly I
 
 /** 高等级普通护肩、腰带使用原有各档之后的空白区间，不挤占武器、盾牌或胸甲。 */
 export const HIGH_ARMOR_DROPS = [
-  { tier: 5, minLevel: 20, maxLevel: 24, chance: .003, items: armorOf(5) },
-  { tier: 6, minLevel: 25, maxLevel: 29, chance: .002, items: armorOf(6) },
-  { tier: 7, minLevel: 30, maxLevel: 30, chance: .00125, items: armorOf(7) },
+  { tier: 5, minLevel: 20, maxLevel: 24, chance: .002, items: armorOf(5) },
+  { tier: 6, minLevel: 25, maxLevel: 29, chance: .0015, items: armorOf(6) },
+  { tier: 7, minLevel: 30, maxLevel: 30, chance: .001, items: armorOf(7) },
 ] as const;
 
 // 每次只在所属职业的普通装备中抽一次，避免绕过职业散件的独立掉率。
 function equipmentDropPool(tier: EquipmentDropTier, classId: CharacterClass): readonly ItemId[] {
-  return EQUIPMENT_DROP_POOLS[tier].filter(id => !ITEMS[id].set && canEquipClass(classId, id));
+  return EQUIPMENT_DROP_POOLS[tier].filter(id => !ITEMS[id].set && isNativeClassItem(classId, id));
 }
 
 /** 怪物等级对应的散件阶位，超出散件掉落区间时无匹配。 */
@@ -739,7 +739,7 @@ export function equipmentDrop(level: number, random: () => number, setRandom: ()
   }
   for (const band of HIGH_ARMOR_DROPS) {
     if (level < band.minLevel || level > band.maxLevel || roll >= band.chance) continue;
-    const pool = band.items.filter(id => canEquipClass(classId, id));
+    const pool = band.items.filter(id => isNativeClassItem(classId, id));
     return pool[Math.floor(random() * pool.length)]!;
   }
   return null;
@@ -836,8 +836,8 @@ export function isRangerWeapon(gear: Equipment): boolean {
 }
 
 /** 客户端提前停步，鹰眼同时扩展服务端和客户端的射程。 */
-export function attackProfile(gear: Equipment, level = 1) {
-  const eagleEye = level >= 20 ? 1 : 0;
+export function attackProfile(gear: Equipment, level = 1, classId: CharacterClass = 'archer') {
+  const eagleEye = level >= 20 && classId === 'archer' ? 1 : 0;
   if (isBow(gear)) {
     const range = 12 + eagleEye;
     return { range, stopRange: range - .5, holdRange: range - .2 };
@@ -891,49 +891,62 @@ export function attackDamage(weapon: ItemId | null, enhance = 0, classId: Charac
   const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
   return Math.round((PLAYER_ATTACK_DAMAGE + weaponDamage) * CLASS_INFO[classId].attack);
 }
-export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId: CharacterClass = 'adventurer', level = 1, armorBonus = 0) {
+export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0) {
   const weapon = gear.mainHand ?? null;
+  const role = classId ?? 'adventurer';
+  const nativeOf = (id: ItemId) => !classId || isNativeClassItem(classId, id);
   let armor = 0;
   let campHealBonus = 0;
   let critRate = BASE_CRIT_RATE;
   let critDamage = BASE_CRIT_DAMAGE;
   let lifesteal = 0;
   let thorns = 0;
-  const effects = setEffects(gear);
-  const setStats = setStatBonuses(gear, effects);
+  // 跨职业装备只提供基础护甲和基础攻击：套装、词条、强化和法杖特效仅在穿戴本职业装备时生效。
+  // 不传职业时保持旧调用方（工具与单测）的全装备计算口径。
+  const nativeGear: Equipment = {};
+  for (const slot of EQUIP_SLOTS) {
+    const id = gear[slot];
+    if (id && nativeOf(id)) nativeGear[slot] = id;
+  }
+  const effects = setEffects(nativeGear);
+  const setStats = setStatBonuses(nativeGear, effects);
   const mage = { ...setStats.mage };
   for (const slot of EQUIP_SLOTS) {
     const id = gear[slot];
     if (!id) continue;
-    const bonus = enhanceBonuses(enhance[slot] ?? 0);
+    const native = nativeOf(id);
+    const bonus = native ? enhanceBonuses(enhance[slot] ?? 0) : { damage: 0, armor: 0, spellPower: 0 };
     armor += (ITEMS[id].armor ?? 0) * (1 + bonus.armor);
-    campHealBonus += ITEMS[id].regen ?? 0;
-    const staffWeapon = ITEMS[id].staffWeapon;
-    if (staffWeapon) {
-      mage.spellPower += staffWeapon.spellPower + bonus.spellPower;
-      mage.manaRegen += staffWeapon.manaRegen;
-    }
-    for (const affix of affixes[slot] ?? []) {
-      const value = affixValue(affix);
-      if (affix.kind === 'critRate') critRate += value;
-      else if (affix.kind === 'critDamage') critDamage += value;
-      else if (affix.kind === 'lifesteal') lifesteal += value;
-      // 仇恨符文只影响怪物目标，不进战斗属性。
-      else if (affix.kind === 'thorns') thorns += value;
+    if (native) {
+      campHealBonus += ITEMS[id].regen ?? 0;
+      const staffWeapon = ITEMS[id].staffWeapon;
+      if (staffWeapon) {
+        mage.spellPower += staffWeapon.spellPower + bonus.spellPower;
+        mage.manaRegen += staffWeapon.manaRegen;
+      }
+      for (const affix of affixes[slot] ?? []) {
+        const value = affixValue(affix);
+        if (affix.kind === 'critRate') critRate += value;
+        else if (affix.kind === 'critDamage') critDamage += value;
+        else if (affix.kind === 'lifesteal') lifesteal += value;
+        // 仇恨符文只影响怪物目标，不进战斗属性。
+        else if (affix.kind === 'thorns') thorns += value;
+      }
     }
   }
   if (hasSetEffect(effects, 'shadow', 4)) critDamage += .1;
-  if (classId === 'archer' && level >= 20) critRate += .05;
-  if (classId === 'mage' && level >= 25) mage.spellCritRate += .05;
-  armor = Math.round(armor * setStats.armorMultiplier * CLASS_INFO[classId].armor * (1 + armorBonus));
+  if (role === 'archer' && level >= 20) critRate += .05;
+  if (role === 'mage' && level >= 25) mage.spellCritRate += .05;
+  armor = Math.round(armor * setStats.armorMultiplier * CLASS_INFO[role].armor * (1 + armorBonus));
   campHealBonus += setStats.regen;
   critRate += setStats.critRate;
   lifesteal += setStats.lifesteal;
   thorns *= setStats.thornsMultiplier;
   mage.spellPower = Math.min(SET_SPELL_POWER_CAP, mage.spellPower);
+  const nativeWeapon = weapon && nativeOf(weapon) ? weapon : null;
   return {
-    damage: attackDamage(weapon, weapon ? enhance.mainHand ?? 0 : 0, classId),
-    interval: ((weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS) * (hasSetEffect(effects, 'dragonfang', 5) && isRangerWeapon(gear) ? .9 : 1),
+    damage: attackDamage(weapon, weapon ? (nativeWeapon ? enhance.mainHand ?? 0 : 0) : 0, role),
+    interval: ((weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS) * (hasSetEffect(effects, 'dragonfang', 5) && isRangerWeapon(nativeGear) ? .9 : 1),
     armor,
     campHealBonus,
     critRate: Math.min(AFFIX_CAPS.critRate, critRate),
@@ -952,12 +965,17 @@ export function carriedItems(items: Inventory, gear: Equipment): Inventory {
   return total;
 }
 
-/** 拾取与交易不限制职业；所有穿戴和试穿入口共用此判定。 */
-export function canEquipClass(classId: CharacterClass, item: ItemId): boolean {
+/** 该装备是否属于职业的原生装备：决定掉落池、套装/词条/强化特效和职业专精是否生效。 */
+export function isNativeClassItem(classId: CharacterClass, item: ItemId): boolean {
   const def = ITEMS[item];
   if (!def.slot) return false;
   if (def.classOnly) return def.classOnly === classId;
   return def.set === 'scavenger';
+}
+
+/** 跨职业装备可以穿戴，但只生效基础护甲和基础攻击。 */
+export function canEquipClass(_classId: CharacterClass, item: ItemId): boolean {
+  return !!ITEMS[item].slot;
 }
 
 /** 未授衔时不能穿任何一件套装。列兵的编号为零，不能当作缺省值。 */
@@ -968,7 +986,10 @@ export function meetsRank(item: ItemId, rank?: number): boolean {
 }
 
 export function canEquip(classId: CharacterClass, level: number, item: ItemId, rank?: number): boolean {
-  const requiredLevel = ITEMS[item].requiredLevel;
+  const def = ITEMS[item];
+  // 军装仍按职业制作与授衔，普通装备才允许跨职业穿戴。
+  if (def.set?.startsWith('mil_') && def.classOnly !== classId) return false;
+  const requiredLevel = def.requiredLevel;
   return canEquipClass(classId, item) && meetsRank(item, rank) &&
     (requiredLevel === undefined || level >= requiredLevel);
 }
@@ -985,9 +1006,9 @@ export function duplicateSeriesChance(item: ItemId): number {
 export function mageWeaponTierForLevel(level: number): number {
   return Math.max(1, Math.min(7, Math.floor(Math.max(1, level) / 5) + 1 || 1));
 }
-export const MAGE_WEAPON_DROP_CHANCES = [.01, .008, .006, .004, .0025, .0015, .0008] as const;
+export const MAGE_WEAPON_DROP_CHANCES = [.008, .006, .0045, .003, .002, .0012, .0006] as const;
 export const ELITE_MAGE_WEAPON_DROP_MULTIPLIER = 5;
-export const ANCIENT_DRAGON_MAGE_WEAPON_CHANCE = .02;
+export const ANCIENT_DRAGON_MAGE_WEAPON_CHANCE = .015;
 
 /**
  * 一次法师额外掉落判定，命中时只出对应阶级的法杖。

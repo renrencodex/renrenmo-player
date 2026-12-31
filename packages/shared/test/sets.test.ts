@@ -156,15 +156,16 @@ describe('军衔套装和职业散件', () => {
       let index = 0;
       return () => values[Math.min(index++, values.length - 1)]!;
     };
-    expect(equipmentDrop(1, () => 0.999, seq(0.399, 0), 'mage')).toBe('firststar_head');
-    expect(equipmentDrop(1, () => 0.999, seq(0.401, 0), 'mage')).toBeNull();
-    expect(equipmentDrop(5, () => 0.999, seq(0.299, 0), 'mage')).toBe('frostwhisper_head');
-    expect(equipmentDrop(10, () => 0.999, seq(0.159, 0), 'mage')).toBe('firefly_head');
-    expect(equipmentDrop(15, () => 0.999, seq(0.059, 0), 'mage')).toBe('riftweaver_head');
-    expect(equipmentDrop(20, () => 0.999, seq(0.03149, 0), 'mage')).toBe('moonveil_head');
-    expect(equipmentDrop(25, () => 0.999, seq(0.02399, 0), 'mage')).toBe('sundrake_head');
-    expect(equipmentDrop(30, () => 0.999, seq(0.024, 0), 'mage')).toBeNull();
-    expect(equipmentDrop(12, () => 0.999, seq(0.159, 0))).toBe('windstalker_head');
+    const chance = (id: keyof typeof ARMOR_SERIES) => ARMOR_SERIES[id].dropChance;
+    expect(equipmentDrop(1, () => 0.999, seq(chance('firststar') - 1e-4, 0), 'mage')).toBe('firststar_head');
+    expect(equipmentDrop(1, () => 0.999, seq(chance('firststar') + 1e-4, 0), 'mage')).toBeNull();
+    expect(equipmentDrop(5, () => 0.999, seq(chance('frostwhisper') - 1e-4, 0), 'mage')).toBe('frostwhisper_head');
+    expect(equipmentDrop(10, () => 0.999, seq(chance('firefly') - 1e-4, 0), 'mage')).toBe('firefly_head');
+    expect(equipmentDrop(15, () => 0.999, seq(chance('riftweaver') - 1e-4, 0), 'mage')).toBe('riftweaver_head');
+    expect(equipmentDrop(20, () => 0.999, seq(chance('moonveil') - 1e-4, 0), 'mage')).toBe('moonveil_head');
+    expect(equipmentDrop(25, () => 0.999, seq(chance('sundrake') - 1e-4, 0), 'mage')).toBe('sundrake_head');
+    expect(equipmentDrop(30, () => 0.999, seq(chance('sundrake'), 0), 'mage')).toBeNull();
+    expect(equipmentDrop(12, () => 0.999, seq(chance('windstalker') - 1e-4, 0))).toBe('windstalker_head');
   });
 
   it('一、二阶通用装备池按职业过滤掉对方的散件', () => {
@@ -189,26 +190,27 @@ describe('军衔套装和职业散件', () => {
       let index = 0;
       return () => values[Math.min(index++, values.length - 1)]!;
     };
-    // 拓荒者 1–4 级 40%，5 级起换成守备军 30%。
-    expect(equipmentDrop(1, () => 0.999, seq(0.399, 0))).toBe('pioneer_head');
-    expect(equipmentDrop(1, () => 0.999, seq(0.401, 0))).toBeNull();
-    expect(equipmentDrop(4, () => 0.999, seq(0.399, 0))).toBe('pioneer_head');
-    expect(equipmentDrop(5, () => 0.999, seq(0.299, 0))).toBe('garrison_head');
-    expect(equipmentDrop(5, () => 0.999, seq(0.301, 0))).toBeNull();
-    expect(equipmentDrop(9, () => 0.999, seq(0.299, 0))).toBe('garrison_head');
-    // 10–14 级猎风者 16%，15–19 级破军者 6%。
-    expect(equipmentDrop(10, () => 0.999, seq(0.159, 0))).toBe('windstalker_head');
-    expect(equipmentDrop(10, () => 0.999, seq(0.161, 0))).toBeNull();
-    expect(equipmentDrop(14, () => 0.999, seq(0.159, 0))).toBe('windstalker_head');
-    expect(equipmentDrop(15, () => 0.999, seq(0.059, 0))).toBe('breaker_head');
-    expect(equipmentDrop(15, () => 0.999, seq(0.061, 0))).toBeNull();
-    expect(equipmentDrop(19, () => 0.999, seq(0.059, 0))).toBe('breaker_head');
-    // 20–24 级守誓者 3.15%，25–30 级龙裔 2.4%。
-    expect(equipmentDrop(20, () => 0.999, seq(0.03149, 0))).toBe('oathkeeper_head');
-    expect(equipmentDrop(20, () => 0.999, seq(0.0315, 0))).toBeNull();
-    expect(equipmentDrop(24, () => 0.999, seq(0.03149, 0))).toBe('oathkeeper_head');
-    expect(equipmentDrop(25, () => 0.999, seq(0.02399, 0))).toBe('dragonspawn_head');
-    expect(equipmentDrop(25, () => 0.999, seq(0.024, 0))).toBeNull();
-    expect(equipmentDrop(30, () => 0.999, seq(0.02399, 0.99))).toBe('dragonspawn_belt');
+    const chance = (id: keyof typeof ARMOR_SERIES) => ARMOR_SERIES[id].dropChance;
+    // 拓荒者 1–4 级，5 级起换成守备军。
+    expect(equipmentDrop(1, () => 0.999, seq(chance('pioneer') - 1e-4, 0))).toBe('pioneer_head');
+    expect(equipmentDrop(1, () => 0.999, seq(chance('pioneer') + 1e-4, 0))).toBeNull();
+    expect(equipmentDrop(4, () => 0.999, seq(chance('pioneer') - 1e-4, 0))).toBe('pioneer_head');
+    expect(equipmentDrop(5, () => 0.999, seq(chance('garrison') - 1e-4, 0))).toBe('garrison_head');
+    expect(equipmentDrop(5, () => 0.999, seq(chance('garrison') + 1e-4, 0))).toBeNull();
+    expect(equipmentDrop(9, () => 0.999, seq(chance('garrison') - 1e-4, 0))).toBe('garrison_head');
+    // 10–14 级猎风者，15–19 级破军者。
+    expect(equipmentDrop(10, () => 0.999, seq(chance('windstalker') - 1e-4, 0))).toBe('windstalker_head');
+    expect(equipmentDrop(10, () => 0.999, seq(chance('windstalker') + 1e-4, 0))).toBeNull();
+    expect(equipmentDrop(14, () => 0.999, seq(chance('windstalker') - 1e-4, 0))).toBe('windstalker_head');
+    expect(equipmentDrop(15, () => 0.999, seq(chance('breaker') - 1e-4, 0))).toBe('breaker_head');
+    expect(equipmentDrop(15, () => 0.999, seq(chance('breaker') + 1e-4, 0))).toBeNull();
+    expect(equipmentDrop(19, () => 0.999, seq(chance('breaker') - 1e-4, 0))).toBe('breaker_head');
+    // 20–24 级守誓者，25–30 级龙裔。
+    expect(equipmentDrop(20, () => 0.999, seq(chance('oathkeeper') - 1e-4, 0))).toBe('oathkeeper_head');
+    expect(equipmentDrop(20, () => 0.999, seq(chance('oathkeeper'), 0))).toBeNull();
+    expect(equipmentDrop(24, () => 0.999, seq(chance('oathkeeper') - 1e-4, 0))).toBe('oathkeeper_head');
+    expect(equipmentDrop(25, () => 0.999, seq(chance('dragonspawn') - 1e-4, 0))).toBe('dragonspawn_head');
+    expect(equipmentDrop(25, () => 0.999, seq(chance('dragonspawn'), 0))).toBeNull();
+    expect(equipmentDrop(30, () => 0.999, seq(chance('dragonspawn') - 1e-4, 0.99))).toBe('dragonspawn_belt');
   });
 });

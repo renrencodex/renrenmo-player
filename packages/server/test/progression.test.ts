@@ -232,7 +232,7 @@ describe('生态、贡献和世界首领', () => {
     expect(cast).toMatchObject({ t: 'bossCast', id: bossId, cast: { resolvesAt: 11_200 } });
     expect(world.getPlayer(player)!.hp).toBe(100);
     sim.runMs(1_200);
-    expect(world.getPlayer(player)!.hp).toBe(45);
+    expect(world.getPlayer(player)!.hp).toBe(42);
   });
 
   it('首领伤害达到 1% 能获得奖励，满背包溢出为仅本人可见的 120 秒持久掉落', () => {
@@ -264,7 +264,7 @@ describe('生态、贡献和世界首领', () => {
     sim.tick();
 
     expect(world.getMonster(bossId)!.dead).toBe(true);
-    expect(world.getPlayer(owner)).toMatchObject({ xp: 250, items: { gold: 130 } });
+    expect(world.getPlayer(owner)).toMatchObject({ xp: 250, items: { gold: 155 } });
     expect(world.dropCount).toBe(6);
     const ownerDrops = ownerConn.messages.flatMap((message) => message.t === 'enter' ? message.entities : [])
       .filter((entity) => entity.kind === 'drop');
@@ -272,7 +272,7 @@ describe('生态、贡献和世界首领', () => {
     // 贡献分第一名多 1 份龙心余烬，这里只有屠龙者有有效贡献。
     expect(ownerDrops).toMatchObject([
       { item: 'mage_staff_5', count: 1, reservedFor: { characterId: 31 } },
-      { item: 'battle_sigil', count: 6, ownerOnly: true },
+      { item: 'battle_sigil', count: 7, ownerOnly: true },
       { item: 'dragon_ember', count: 2, ownerOnly: true },
       { item: 'refined_iron', count: 2, ownerOnly: true },
       { item: 'rift_crystal', count: 3, ownerOnly: true },

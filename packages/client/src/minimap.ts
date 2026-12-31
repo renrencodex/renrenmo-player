@@ -1,7 +1,7 @@
 import { loadMapFont, mapFont } from './mapFonts';
 import { paintAtlas } from './atlas';
 import { dayPeriod, IRON_ISLE, bridgeCenter, merchantPosition, serviceVillages, warehousePosition } from '@mmo/shared';
-import type { GameMap, Point } from '@mmo/shared';
+import type { GameMap, Point, PvpStateView } from '@mmo/shared';
 import { uiText } from './ui';
 
 const RADIUS = 32;
@@ -55,6 +55,8 @@ export class Minimap {
   private treasureHint: (Point & { until: number }) | null = null;
   private carriers: import('@mmo/shared').CarrierMarker[] = [];
   setCarriers(markers: import('@mmo/shared').CarrierMarker[]): void { this.carriers = markers; this.lastX = -Infinity; }
+  private pvp: PvpStateView | null = null;
+  setPvp(state: PvpStateView | null): void { this.pvp = state; this.lastX = -Infinity; }
   private lastPaint = -Infinity;
   private lastX = -Infinity;
   private lastZ = -Infinity;
@@ -197,6 +199,59 @@ export class Minimap {
         ctx.rotate(Math.atan2(dz,dx)); ctx.moveTo(9,0); ctx.lineTo(-6,6); ctx.lineTo(-6,-6);
       } else { ctx.moveTo(0,-7); ctx.lineTo(7,0); ctx.lineTo(0,7); ctx.lineTo(-7,0); }
       ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+    const pvp = this.pvp;
+    if (pvp) {
+      const at = (px: number, pz: number) => {
+        const dx = px - x, dz = pz - z, distance = Math.hypot(dx, dz);
+        const s = half / Math.max(RADIUS, distance / .9);
+        return { x: half + dx * s, z: half + dz * s, dx, dz, distance };
+      };
+      const front = pvp.frontline;
+      if (front) {
+        for (const faction of ['stonewatch', 'tidebound'] as const) {
+          const camp = front.camps[faction];
+          const marker = at(camp.x, camp.z);
+          ctx.fillStyle = faction === 'stonewatch' ? '#f4b06f' : '#7ee4ee';
+          ctx.strokeStyle = '#302719'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(marker.x, marker.z, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+        const core = front.core;
+        if (core.state !== 'respawning') {
+          const marker = at(core.x, core.z);
+          ctx.save(); ctx.translate(marker.x, marker.z);
+          ctx.fillStyle = core.state === 'carried' ? '#fff1b8' : '#ffd15c';
+          ctx.strokeStyle = '#3a260d'; ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, -7); ctx.lineTo(7, 0); ctx.lineTo(0, 7); ctx.lineTo(-7, 0);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+        for (const supply of front.supplies) {
+          const marker = at(supply.x, supply.z);
+          ctx.fillStyle = '#9ce88a'; ctx.strokeStyle = '#1f3a1e'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(marker.x, marker.z, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+      } else {
+        const site = pvp.nextSite;
+        const marker = at(site.x, site.z);
+        ctx.save(); ctx.translate(marker.x, marker.z);
+        ctx.strokeStyle = '#ffd98a'; ctx.fillStyle = '#5b3a16'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffe7ae'; ctx.fillRect(-1, -3, 2, 6);
+        ctx.restore();
+      }
+      for (const mark of pvp.wanted) {
+        const marker = at(mark.x, mark.z);
+        ctx.save(); ctx.translate(marker.x, marker.z);
+        if (marker.distance > RADIUS) ctx.rotate(Math.atan2(marker.dz, marker.dx));
+        ctx.fillStyle = '#ff8f72'; ctx.strokeStyle = '#3a1712'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        if (marker.distance > RADIUS) { ctx.moveTo(8, 0); ctx.lineTo(-5, 5); ctx.lineTo(-5, -5); }
+        else { ctx.moveTo(0, -6); ctx.lineTo(5, 0); ctx.lineTo(0, 6); ctx.lineTo(-5, 0); }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
     }
     if (this.treasureHint) {
       if (this.treasureHint.until <= now) this.treasureHint = null;

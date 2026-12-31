@@ -10,7 +10,7 @@ export type DuelRequest =
 export type DuelEndReason = 'defeated' | 'surrender' | 'declined' | 'cancelled' | 'expired' |
   'timeout' | 'distance' | 'safeZone' | 'disconnected' | 'interrupted' | 'unavailable';
 
-interface DuelIdentity { duelId: number; opponentId: number; opponentName: string }
+interface DuelIdentity { duelId: number; opponentId: number; opponentName: string; arena?: true }
 export type DuelState = DuelIdentity & (
   | { phase: 'pending'; incoming: boolean; until: number }
   | { phase: 'active'; until: number }
@@ -37,6 +37,12 @@ export function duelInvitationProblem(self: DuelCandidate, other: DuelCandidate)
 }
 
 export function duelResultText(state: Extract<DuelState, { phase: 'ended' }>): string {
+  if (state.arena) {
+    if (state.result === 'win') return state.reason === 'surrender'
+      ? `${state.opponentName} 已认输，你赢得了决斗场对决。` : `你赢得了与 ${state.opponentName} 的对决。`;
+    if (state.result === 'loss') return state.reason === 'surrender'
+      ? '你已认输，决斗场对决结束。' : `${state.opponentName} 赢得了本次对决。`;
+  }
   if (state.result === 'win') return state.reason === 'surrender'
     ? `${state.opponentName} 已认输，你赢得了单挑。` : `你赢得了与 ${state.opponentName} 的单挑。`;
   if (state.result === 'loss') return state.reason === 'surrender'

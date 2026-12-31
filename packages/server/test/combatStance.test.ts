@@ -89,7 +89,7 @@ describe('战士双手武器交战握姿', () => {
     }, 'stonewatch', 1, 20); // 25 级后嗜血会在反伤前回血。
     const b = world.join('反甲战士', { send() {} }, 0, { x: 81, z: 80 }, undefined, {}, null, {
       characterId: 2, faction: 'tidebound', appearance: defaultAppearance('female'), xp: totalXpForLevel(30),
-      equipment: { chest: 'plate_chest_4' }, equipmentAffixes: { chest: [{ kind: 'thorns', tier: 3 }] },
+      equipment: { chest: 'dragon_mail' }, equipmentAffixes: { chest: [{ kind: 'thorns', tier: 3 }] },
     });
     const watch = join(world, 3);
     world.setTarget(a.id, b);

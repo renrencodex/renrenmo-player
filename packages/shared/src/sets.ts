@@ -170,8 +170,8 @@ function armorSeries() {
     result[id] = { id, name, color, tier: (i + 1) as ArmorSeries['tier'], items: slots(id),
       quality: i === 0 ? 'common' : i < 3 ? 'fine' : 'rare',
       levelRange: [Math.max(1, i * 5), i === 5 ? 30 : i * 5 + 4],
-      // Ⅴ、Ⅵ 阶按标准路线的 648、724 次击杀校准七件集齐率，见 GROWTH_BALANCE.md。
-      dropChance: [.4, .3, .16, .06, .0315, .024][i]! };
+      // Ⅰ–Ⅳ 阶适当降低前期掉落密度；Ⅴ、Ⅵ 阶按标准路线的 648、724 次击杀校准七件集齐率，见 GROWTH_BALANCE.md。
+      dropChance: [.2, .15, .08, .04, .0315, .024][i]! };
   });
   return result;
 }

@@ -17,6 +17,7 @@ import {
   bagTotals, buyProblem, clonePlatformStack, cloneSlots, mailGoldFee, mailGoldNet,
   marketSellerIncome, marketTotalCost, platformSystemGoods, putInBag, readPlatformStack, systemBuybackPrice, takeFromBag,
   rollAllianceShop, rollAllianceTasks, validAllianceName, validAllianceTag, validPlatformPrice,
+  PVP_WEEKLY, PVP_SHOP_OFFERS, pvpShopOffer, pvpWeekKey,
 } from '@mmo/shared';
 import type {
   AllianceBossView, AllianceChatView, AllianceJoinMode, AllianceLeaderboardView, AllianceLeagueMatchView,
@@ -24,6 +25,7 @@ import type {
   AllianceSummary, AllianceTaskKind, AllianceTaskView, AllianceWarView, AllianceWelfare, BagSlots, BagStack,
   BountyState, BountyView, ItemId, MailState, MailView, MarketListingView, MarketOfferView, MarketState,
   MarketThreadView, MyMarketListingView, PlatformClientMsg, PlatformErrorReason, PlatformFeature,
+  ArenaRecord, PvpWeeklyView,
 } from '@mmo/shared';
 import type { Player } from './entity';
 
@@ -44,6 +46,12 @@ export interface PlatformSnapshot {
   seasonIndex?: number;
   dividendWeek?: number;
   leaguePlannedDay?: string;
+  /** 每周对战积分与已发门槛奖励；按北京时间自然周保存，切周自动清空。 */
+  pvpWeek?: string;
+  pvpPoints?: [number, number][];
+  pvpSpent?: [number, number][];
+  pvpClaims?: [number, number[]][];
+  pvpRecord?: [number, [number, number, number]][];
 }
 
 interface PlatformIds {
@@ -267,6 +275,12 @@ class PlatformsImpl {
   private dividendWeek = -1;
   private leaguePlannedDay = '';
   private dirty = false;
+  private pvpWeek = '';
+  private readonly pvpPoints = new Map<number, number>();
+  private readonly pvpSpent = new Map<number, number>();
+  private readonly pvpClaims = new Map<number, number[]>();
+  private readonly pvpRecord = new Map<number, [number, number, number]>();
+  private pvpDirty = false;
 
   constructor(private readonly host: PlatformHost) {}
 
@@ -275,6 +289,8 @@ class PlatformsImpl {
     this.alliances.clear(); this.wars.clear(); this.memberships.clear();
     this.listings.clear(); this.offers.clear(); this.bounties.clear();
     this.mails.clear(); this.killCooldowns.clear(); this.leagueMatches.clear();
+    this.pvpPoints.clear(); this.pvpSpent.clear(); this.pvpClaims.clear(); this.pvpRecord.clear();
+    this.pvpWeek = ''; this.pvpDirty = false;
     this.nextIds = { listing: 1, offer: 1, bounty: 1, alliance: 1, war: 1, chat: 1, mail: 1, report: 1, match: 1 };
     this.seasonIndex = -1; this.dividendWeek = -1; this.leaguePlannedDay = '';
     if (!snapshot || (snapshot.version !== 1 && snapshot.version !== 2)) return;
@@ -288,6 +304,28 @@ class PlatformsImpl {
     this.seasonIndex = Number.isSafeInteger(snapshot.seasonIndex) ? snapshot.seasonIndex as number : -1;
     this.dividendWeek = Number.isSafeInteger(snapshot.dividendWeek) ? snapshot.dividendWeek as number : -1;
     this.leaguePlannedDay = typeof snapshot.leaguePlannedDay === 'string' ? snapshot.leaguePlannedDay : '';
+    const currentPvpWeek = pvpWeekKey(this.now);
+    this.pvpWeek = currentPvpWeek;
+    if (snapshot.pvpWeek === currentPvpWeek) {
+      for (const raw of snapshot.pvpPoints ?? []) {
+        if (Array.isArray(raw) && Number.isSafeInteger(raw[0]) && Number.isFinite(raw[1]))
+          this.pvpPoints.set(raw[0]!, Math.max(0, Math.floor(raw[1])));
+      }
+      for (const raw of snapshot.pvpSpent ?? []) {
+        if (Array.isArray(raw) && Number.isSafeInteger(raw[0]) && Number.isFinite(raw[1]))
+          this.pvpSpent.set(raw[0]!, Math.max(0, Math.floor(raw[1])));
+      }
+      for (const raw of snapshot.pvpClaims ?? []) {
+        if (Array.isArray(raw) && Number.isSafeInteger(raw[0]) && Array.isArray(raw[1]))
+          this.pvpClaims.set(raw[0]!, raw[1]!.filter(v => Number.isSafeInteger(v) && v > 0));
+      }
+    }
+    for (const raw of snapshot.pvpRecord ?? []) {
+      if (Array.isArray(raw) && Number.isSafeInteger(raw[0]) && Array.isArray(raw[1])) {
+        const [wins = 0, losses = 0, draws = 0] = raw[1].map(v => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+        this.pvpRecord.set(raw[0]!, [wins, losses, draws]);
+      }
+    }
     for (const raw of snapshot.alliances ?? []) {
       if (!raw || typeof raw.id !== 'number' || !validAllianceName(raw.name) || !validAllianceTag(raw.tag)) continue;
       const members: StoredMember[] = [];
@@ -443,6 +481,11 @@ class PlatformsImpl {
       seasonIndex: this.seasonIndex,
       dividendWeek: this.dividendWeek,
       leaguePlannedDay: this.leaguePlannedDay,
+      pvpWeek: this.pvpWeek,
+      pvpPoints: [...this.pvpPoints.entries()],
+      pvpSpent: [...this.pvpSpent.entries()],
+      pvpClaims: [...this.pvpClaims.entries()].map(([id, list]) => [id, [...list]]),
+      pvpRecord: [...this.pvpRecord.entries()].map(([id, record]) => [id, [...record]]),
     };
   }
 
@@ -824,6 +867,11 @@ class PlatformsImpl {
     this.expireMails(this.now);
     this.pushMailState(p);
     if (this.expiredChanged) { this.expiredChanged = false; this.save(); }
+  }
+
+  /** 活动奖励通过系统邮件离线投递；写信记录与平台快照一起保存。 */
+  systemMail(toCharId: number, toName: string, text: string, gold = 0, items: BagStack[] = []): void {
+    if (this.deliverSystemMail(toCharId, toName, text, gold, items)) this.save();
   }
 
   // ---- 交易行 ----
@@ -1883,7 +1931,94 @@ class PlatformsImpl {
     changed = this.dividendTick(now) || changed;
     if (changed || this.dirty) {
       this.dirty = false;
+      this.pvpDirty = false;
       this.broadcast();
+    } else if (this.pvpDirty) {
+      this.pvpDirty = false;
+      this.save();
+    }
+  }
+
+  private ensurePvpWeek(wallNow: number): void {
+    const week = pvpWeekKey(wallNow);
+    if (this.pvpWeek === week) return;
+    this.pvpWeek = week;
+    this.pvpPoints.clear();
+    this.pvpSpent.clear();
+    this.pvpClaims.clear();
+    this.pvpDirty = true;
+  }
+
+  /** 本周对战积分、可消费余额与下一个未达到的门槛。切周时自动清空。 */
+  pvpWeekStatus(characterId: number, wallNow: number): PvpWeeklyView {
+    this.ensurePvpWeek(wallNow);
+    const points = this.pvpPoints.get(characterId) ?? 0;
+    const balance = Math.max(0, points - (this.pvpSpent.get(characterId) ?? 0));
+    const next = PVP_WEEKLY.thresholds.find(t => t.points > points);
+    return {
+      week: this.pvpWeek, points, balance,
+      next: next?.points ?? null,
+      ...(next ? { nextGold: next.gold } : {}),
+    };
+  }
+
+  /** 用本周战功余额兑换商店物品，物品通过系统邮件发放。 */
+  buyPvpOffer(characterId: number, name: string, offerId: string, wallNow: number): { ok: boolean; text: string } {
+    const offer = pvpShopOffer(offerId);
+    if (!offer || !PVP_SHOP_OFFERS.some(o => o.id === offer.id)) return { ok: false, text: '没有这个兑换项。' };
+    this.ensurePvpWeek(wallNow);
+    const points = this.pvpPoints.get(characterId) ?? 0;
+    const spent = this.pvpSpent.get(characterId) ?? 0;
+    if (points - spent < offer.cost) return { ok: false, text: '本周战功不足。' };
+    this.pvpSpent.set(characterId, spent + offer.cost);
+    this.pvpDirty = true;
+    if (this.deliverSystemMail(characterId, name, '对战商店兑换成功，物品已随邮件发放。', 0,
+      [{ item: offer.item, count: offer.count }])) {
+      this.pvpDirty = false;
+      this.save();
+    }
+    return { ok: true, text: '兑换成功，物品已通过邮箱发放。' };
+  }
+
+  arenaRecord(characterId: number): ArenaRecord {
+    const [wins = 0, losses = 0, draws = 0] = this.pvpRecord.get(characterId) ?? [];
+    return { wins, losses, draws };
+  }
+
+  recordArenaResult(characterId: number, result: 'win' | 'loss' | 'draw'): void {
+    const record = this.pvpRecord.get(characterId) ?? [0, 0, 0];
+    if (result === 'win') record[0]++;
+    else if (result === 'loss') record[1]++;
+    else record[2]++;
+    this.pvpRecord.set(characterId, record);
+    this.pvpDirty = true;
+  }
+
+  /** 记录对战积分；跨过门槛时自动通过系统邮件发奖，同一门槛每周只发一次。 */
+  addPvpPoints(characterId: number, name: string, amount: number, wallNow: number): void {
+    if (!(amount > 0) || !Number.isSafeInteger(characterId) || characterId <= 0) return;
+    this.ensurePvpWeek(wallNow);
+    const before = this.pvpPoints.get(characterId) ?? 0;
+    const after = Math.min(999_999, before + Math.max(1, Math.floor(amount)));
+    if (after === before) return;
+    this.pvpPoints.set(characterId, after);
+    this.pvpDirty = true;
+    let mailed = false;
+    for (const threshold of PVP_WEEKLY.thresholds) {
+      if (before >= threshold.points || after < threshold.points) continue;
+      const claims = this.pvpClaims.get(characterId) ?? [];
+      if (claims.includes(threshold.points)) continue;
+      claims.push(threshold.points);
+      this.pvpClaims.set(characterId, claims);
+      const items: BagStack[] = [];
+      if (threshold.sigils > 0) items.push({ item: 'battle_sigil', count: threshold.sigils });
+      if (threshold.potions > 0) items.push({ item: 'greater_potion', count: threshold.potions });
+      if (this.deliverSystemMail(characterId, name,
+        `本周对战积分达到 ${threshold.points}，奖励已随邮件发放。`, threshold.gold, items)) mailed = true;
+    }
+    if (mailed) {
+      this.pvpDirty = false;
+      this.save();
     }
   }
 

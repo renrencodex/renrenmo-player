@@ -4,7 +4,7 @@ import type { AttributePoints } from './attributes';
 import { cloneSlots, putInBag, takeFromBag } from './bag';
 import type { Bag } from './bag';
 import type { CharacterClass } from './classes';
-import { BAG_SIZE, EQUIP_SLOTS, ITEMS, isGem, isItemId, weaponGem } from './items';
+import { BAG_SIZE, EQUIP_SLOTS, ITEMS, isGem, isItemId, weaponGem, isNativeClassItem } from './items';
 import type { Equipment, GemId, ItemId, RuneDrop } from './items';
 
 export const MINING_MS = 4000;
@@ -52,10 +52,12 @@ export function gemAttributes(role: CharacterClass, points: AttributePoints, gem
 
 /** 只汇总实际占用的格位；永久点优先，装备与主手宝石共享剩余敏捷额度。 */
 export function equipmentAttributes(role: CharacterClass, points: AttributePoints, gear: Equipment, gem?: GemId): AttributePoints {
-  const bonus = gemAttributes(role, points, weaponGem(gear.mainHand, gem));
+  const nativeGem = gear.mainHand && isNativeClassItem(role, gear.mainHand) ? weaponGem(gear.mainHand, gem) : undefined;
+  const bonus = gemAttributes(role, points, nativeGem);
   for (const slot of EQUIP_SLOTS) {
     const id = gear[slot];
-    const attrs = id && ITEMS[id].attributes;
+    if (!id || !isNativeClassItem(role, id)) continue;
+    const attrs = ITEMS[id].attributes;
     if (!attrs) continue;
     bonus.strength += attrs.strength;
     bonus.dexterity += attrs.dexterity;
@@ -133,7 +135,7 @@ export function prepareSmith(bag: Bag, pickaxe: Pickaxe, req: SmithAction): stri
 }
 
 export function rollWildRune(elite: boolean, random: () => number): RuneDrop | undefined {
-  if (random() >= (elite ? .025 : .01)) return;
+  if (random() >= (elite ? .015 : .006)) return;
   const kind = AFFIX_KINDS[Math.floor(random() * AFFIX_KINDS.length)]!;
   return `rune_${kind}_${elite && random() < .30 ? 2 : 1}`;
 }

@@ -1,6 +1,6 @@
 import { type OwnRank, rankEmblem, rankRequirement, setOwnRank } from './militaryBadge';
 import { canEquip, canEquipClass, meetsRank, setProgress, activeSetBonuses, CLASS_NAMES } from '@mmo/shared';
-import type { AttributeState, CharacterClass, SkillId, TalentStateMessage } from '@mmo/shared';
+import type { AttributeState, CharacterClass, SkillId, SkillLevelStateMessage, TalentStateMessage } from '@mmo/shared';
 import { ACTION_DRAG_TYPE } from './actionBindings';
 import {
   BAG_SIZE,
@@ -35,6 +35,7 @@ import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
 import { EquipCompareDialog } from './equipCompareDialog';
 import { TalentPanel } from './talentPanel';
+import { SkillPanel } from './skillPanel';
 import type { CharacterAssets } from './entities';
 import type { ItemAssets } from './drops';
 import { equipmentContextActions, itemContextActions } from './bagActions';
@@ -65,9 +66,13 @@ function button(className: string, label: string, click: () => void): HTMLButton
 export class BagPanel {
   readonly element = block('bag game-panel armory');
   readonly talents = new TalentPanel();
+  readonly skills = new SkillPanel();
   private readonly attributeButton = button('armory-action attribute-open', '天赋', () =>
     this.tab(this.element.dataset.tab === 'talents' ? 'character' : 'talents'));
+  private readonly skillButton = button('armory-action skill-open', '技能', () =>
+    this.tab(this.element.dataset.tab === 'skills' ? 'character' : 'skills'));
   private talentAvailable = 0;
+  private skillAvailable = 0;
   onBindSkill?: (id: SkillId) => void;
   onMilitary?: () => void;
   onShortcut?: (item: ItemId) => void;
@@ -155,10 +160,11 @@ export class BagPanel {
     close.ariaLabel = '关上背包';
     close.append(uiIcon('close'));
     const military = button('armory-action military-open', '军衔', () => this.onMilitary?.());
-    header.append(title, this.attributeButton, military, coins, close);
+    header.append(title, this.attributeButton, this.skillButton, military, coins, close);
     for (const [id, text] of [
       ['character', '人物'],
       ['talents', '天赋'],
+      ['skills', '技能'],
       ['pack', '背包'],
     ]) {
       const tab = button('armory-tab', text, () => this.tab(id));
@@ -217,9 +223,11 @@ export class BagPanel {
     }
     this.grid.ariaLabel = '背包格子';
     pack.append(packHeader, this.filters, this.grid);
-    body.append(character, pack, this.talents.element);
+    body.append(character, pack, this.talents.element, this.skills.element);
     this.talents.element.hidden = true;
+    this.skills.element.hidden = true;
     this.talents.onBindSkill = id => this.onBindSkill?.(id);
+    this.skills.onBindSkill = id => this.onBindSkill?.(id);
     this.detail.setAttribute('aria-live', 'polite');
     this.forgeReturn.hidden = true;
     this.notice.setAttribute('role', 'status');
@@ -282,6 +290,9 @@ export class BagPanel {
 
   resetBagRequests(): void {
     this.talents.disconnect();
+    this.skills?.disconnect();
+    this.skillAvailable = 0;
+    this.updateSkillButton();
     this.tooltip.setAllocation(undefined);
     this.strength.textContent = this.dexterity.textContent = this.intelligence.textContent = '—';
     this.pendingEquip = undefined;
@@ -304,6 +315,19 @@ export class BagPanel {
     this.attributeButton.textContent = this.element.dataset.tab === 'talents' ? '返回行囊'
       : this.talentAvailable > 0 ? `天赋 · ${this.talentAvailable} 点` : '天赋';
     this.attributeButton.classList.toggle('has-points', this.talentAvailable > 0);
+  }
+  setSkillLevels(state: SkillLevelStateMessage): void {
+    this.classId = state.classId;
+    this.skillAvailable = state.available;
+    this.skills.update(state);
+    this.updateSkillButton();
+  }
+  skillError(requestId: number, text: string): void { this.skills.error(requestId, text); }
+  private updateSkillButton(): void {
+    if (!this.skillButton) return;
+    this.skillButton.textContent = this.element.dataset.tab === 'skills' ? '返回行囊'
+      : this.skillAvailable > 0 ? `技能 · ${this.skillAvailable} 点` : '技能';
+    this.skillButton.classList.toggle('has-points', this.skillAvailable > 0);
   }
   setAttributes(state: AttributeState): void {
     this.classId = state.classId;
@@ -354,6 +378,7 @@ export class BagPanel {
   }
   hide(): void {
     this.talents.closeDialogs();
+    this.skills?.closeDialogs();
     this.tooltip.hide();
     this.discardDialog.close();
     this.actionDialog?.close();
@@ -411,6 +436,7 @@ export class BagPanel {
       canUseOther === this.canUseOther && canRestoreMana === this.canRestoreMana) return;
     this.alive = alive;
     this.talents.setAlive(alive);
+    this.skills?.setAlive(alive);
     this.canHeal = canHeal;
     this.canUseOther = canUseOther;
     this.canRestoreMana = canRestoreMana;
@@ -432,17 +458,20 @@ export class BagPanel {
   }
 
   private tab(id: string): void {
-    if (id === 'talents') {
+    if (id === 'talents' || id === 'skills') {
       this.closeContextMenu();
       this.tooltip.hide();
       this.discardDialog.close();
-    } else {
-      this.talents.closeDialogs();
     }
+    if (id !== 'talents') this.talents.closeDialogs();
+    if (id !== 'skills') this.skills?.closeDialogs();
     this.element.dataset.tab = id;
     this.talents.element.hidden = id !== 'talents';
+    if (this.skills) this.skills.element.hidden = id !== 'skills';
     this.updateTalentButton();
+    this.updateSkillButton();
     this.attributeButton.ariaPressed = String(id === 'talents');
+    if (this.skillButton) this.skillButton.ariaPressed = String(id === 'skills');
     for (const el of this.mobileTabs.querySelectorAll('button')) el.ariaPressed = String(el.dataset.tab === id);
   }
   private selectSlot(slot: EquipSlot): void {
