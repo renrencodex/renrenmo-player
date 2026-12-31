@@ -122,6 +122,8 @@ export class QuestView {
   private readonly hint = document.createElement('p');
   private readonly navigationNotice = document.createElement('p');
   private readonly navigation: QuestNavigation;
+  private readonly rendered = { story: '', weekly: '', active: '', offers: '' };
+  private markerSignature = '';
   private state: QuestSnapshot | null = null;
   private nearMentor = false;
   private nearBoard = false;
@@ -462,8 +464,39 @@ export class QuestView {
       this.weeklyBoard = null; this.weeklyMine = false; this.weekly.hidden = true;
       this.active.replaceChildren();
       this.offers.replaceChildren();
+      this.rendered.story = this.rendered.weekly = this.rendered.active = this.rendered.offers = '';
       return;
     }
+    // 击杀、拾取等进度变化会频繁推送任务快照；按区块比较内容，只重建真正变化的部分。
+    const level = this.level();
+    const storyKey = `${state.storyChapter}|${state.storyCount}|${state.storyAccepted}|${state.storyClues.join(',')}`;
+    if (storyKey !== this.rendered.story) {
+      this.renderStory(state);
+      this.rendered.story = storyKey;
+    }
+    const weeklyKey = `${JSON.stringify(state.weekly)}|${state.storyChapter}|${level}`;
+    if (weeklyKey !== this.rendered.weekly) {
+      this.renderWeekly(state);
+      this.rendered.weekly = weeklyKey;
+    }
+    const active = state.active;
+    const offersJson = JSON.stringify(state.offers);
+    const activeKey = `${JSON.stringify(active)}|${offersJson}`;
+    if (activeKey !== this.rendered.active) {
+      this.renderActive(state);
+      this.rendered.active = activeKey;
+    }
+    const acceptedIds = active.map((entry) => entry.offerId).join(',');
+    const offersKey = `${offersJson}|${acceptedIds}|${active.length}`;
+    if (offersKey !== this.rendered.offers) {
+      this.renderOffers(state);
+      this.rendered.offers = offersKey;
+    }
+    this.renderActions();
+    this.updateMarkers();
+  }
+
+  private renderStory(state: QuestSnapshot): void {
     const chapter = STORY_CHAPTERS[state.storyChapter];
     const clue = storyClue(state.storyChapter);
     if (chapter) {
@@ -480,8 +513,9 @@ export class QuestView {
     this.clueText.textContent = this.clueDetails.hidden ? '' : clue!.discovery;
     this.reviewButton.hidden = false;
     for (const site of this.landmarks) if (site.site) site.mesh.visible = state.storyAccepted && site.site.clue === clue?.id;
+  }
 
-    this.renderWeekly(state);
+  private renderActive(state: QuestSnapshot): void {
     this.active.replaceChildren();
     if (!state.active.length) this.active.textContent = '当前没有进行中的委托';
     for (const progress of state.active) {
@@ -505,7 +539,9 @@ export class QuestView {
       row.append(text, turnIn, abandon);
       this.active.append(row);
     }
+  }
 
+  private renderOffers(state: QuestSnapshot): void {
     this.offers.replaceChildren();
     for (const offer of state.offers) {
       const active = state.active.some((entry) => entry.offerId === offer.id);
@@ -523,8 +559,6 @@ export class QuestView {
       row.append(text, accept);
       this.offers.append(row);
     }
-    this.renderActions();
-    this.updateMarkers();
   }
 
   private monsterButton(kind: MonsterKind, minLevel?: number): HTMLButtonElement {
@@ -740,6 +774,9 @@ export class QuestView {
       if (entry.offer.kind !== 'patrol') continue;
       for (const site of entry.offer.sites ?? []) if (!entry.visited?.includes(site)) markers.push(this.sites[site]);
     }
+    const signature = markers.map((point) => `${point.x.toFixed(2)},${point.z.toFixed(2)}`).join('|');
+    if (signature === this.markerSignature) return;
+    this.markerSignature = signature;
     this.hud.setQuestMarkers(markers);
   }
 
@@ -747,6 +784,7 @@ export class QuestView {
     this.disposed = true;
     this.navigation.clear(); this.pendingVisit = null; this.huntVisit = null;
     this.dialog.dispose();
+    this.markerSignature = '';
     this.hud.setQuestMarkers([]);
     this.hud.quest.hidden = true;
     this.hud.quest.replaceChildren();

@@ -47,17 +47,28 @@ interface FloatingText {
 }
 
 /** 伤害飘字：从被打中的角色头上冒出来，往上飘并淡出。 */
+const MAX_POOLED_FLOATS = 32;
+
 export class FloatingTexts {
   private readonly active: FloatingText[] = [];
+  private readonly pool: WorldLabel[] = [];
 
   constructor(private readonly scene: THREE.Scene) {}
 
   /** 在 (x, y, z) 冒出一段文字。className 用来区分“我打出的伤害”和“我受到的伤害”。 */
   spawn(x: number, y: number, z: number, text: string, className: string): void {
-    const element = document.createElement('div');
+    let object = this.pool.pop();
+    if (!object) {
+      object = new WorldLabel(document.createElement('div'));
+    } else {
+      object.visible = true;
+      object.position.y = 0;
+    }
+    const element = object.element;
     element.className = className;
     element.textContent = text;
-    const object = new WorldLabel(element);
+    element.style.opacity = '1';
+    element.style.display = '';
     // 稍微错开一点，连续几次命中的数字不会完全叠在一起。
     object.position.set(x + (Math.random() - 0.5) * 0.5, y, z);
     this.scene.add(object);
@@ -72,6 +83,9 @@ export class FloatingTexts {
       if (t >= 1) {
         item.object.removeFromParent();
         item.object.element.remove();
+        item.object.visible = false;
+        item.object.element.style.opacity = '';
+        if (this.pool.length < MAX_POOLED_FLOATS) this.pool.push(item.object);
         this.active.splice(i, 1);
         continue;
       }

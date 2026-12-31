@@ -274,6 +274,7 @@ export class Hud {
   private readonly dailyButton = document.createElement('button');
   private readonly festivalButton = document.createElement('button');
   private festivalReady = false;
+  private dailyNotice = false;
   private festivalPhase: NewyearPhase = 'before';
   private readonly bountyButton = document.createElement('button');
   private readonly marketButton = document.createElement('button');
@@ -681,11 +682,14 @@ export class Hud {
   setMenuStyleNote(text: string | null): void { this.menu.setStyleNote(text); }
   setTargetStyle(frame?: FrameId | null, title?: TitleId | null): void { this.target.setStyle(frame, title); }
   setFestivalNotice(ready: boolean): void {
+    if (this.festivalReady === ready) return;
     this.festivalReady = ready;
     this.festivalButton.classList.toggle('notice', ready && this.festivalPhase === 'active');
   }
   /** 每日任务有可领取奖励时，在 HUD 的「每日任务」挂牌上显示红点。 */
   setDailyNotice(ready: boolean): void {
+    if (this.dailyNotice === ready) return;
+    this.dailyNotice = ready;
     const title = ready ? '打开每日任务（有可领取奖励）' : '打开每日任务（每日任务、长期成就与每周悬赏）';
     this.dailyButton.classList.toggle('notice', ready);
     this.dailyButton.title = title;

@@ -279,7 +279,12 @@ export class Game {
   private nextCrowdAt = 0;
   private foregroundIds = new Set<number>();
   private readonly nearbyPlayers: EntityView[] = [];
-  private readonly deferredCreatures: EntityView[] = [];
+  private readonly deferredCreatures: { id: number; view: EntityView }[] = [];
+  private readonly pendingDrops = new Map<number, DropInfo>();
+  private readonly touchInput: boolean;
+  private frameCount = 0;
+  private dropFrame = -1;
+  private dropsCreated = 0;
   private attackerId = 0;
   private attackerUntil = 0;
   private targetSeq = 0;
@@ -324,6 +329,7 @@ export class Game {
   private readonly interactions: InteractionView;
   private quest: QuestView | null = null;
   private questState: QuestSnapshot | null = null;
+  private menuStyleSignature = '';
   private readonly military: MilitaryPanel;
   private readonly festival: FestivalPanel;
   private readonly daily: DailyPanel;
@@ -383,6 +389,7 @@ export class Game {
     private readonly sceneModels?: SceneModels,
     private readonly monsterSpawns: readonly MonsterSpawn[] = [],
   ) {
+    this.touchInput = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     // 用服务器下发的种子生成和服务端完全相同的地图。
     const map = preparedMap ?? generateMap(seed);
     this.map = map;
@@ -399,6 +406,12 @@ export class Game {
     this.renderer.domElement.dataset.renderer = isWebGPU(this.renderer) ? 'webgpu' : 'webgl';
     profile?.mark('setup');
     this.world = new WorldScene(map, landscape, this.renderer, nature, terrainData, sceneModels);
+    // 击杀掉落常在首次出现时创建受环境光影响的材质副本；在开场预备好常用物品，避免死亡帧同步编译。
+    for (const [item, model] of Object.entries(this.itemAssets)) {
+      if (!model) continue;
+      this.world.reflections.lightItem(model.object);
+      this.world.reflections.surfaces.programs?.queue(`drop-${item}`, model.object);
+    }
     profile?.mark('world');
     this.soundtrack = new ValleyAudio(map,this.villages,this.dragonPoint);
     this.world.footprints.onStep = (x, z, boots, landing) => {
@@ -638,14 +651,13 @@ export class Game {
 
   private syncMenuStyle(): void {
     const meta = this.questState?.meta;
-    this.hud.setMenuStyle({
-      frame: this.selfFrame,
-      title: this.selfTitle,
-      frames: meta?.frames ?? (this.selfFrame ? [this.selfFrame] : []),
-      titles: meta?.titles ?? (this.selfTitle ? [this.selfTitle] : []),
-      mount: this.selfMount,
-      mounts: meta?.mounts ?? (this.selfMount ? [this.selfMount] : []),
-    });
+    const frames = meta?.frames ?? (this.selfFrame ? [this.selfFrame] : []);
+    const titles = meta?.titles ?? (this.selfTitle ? [this.selfTitle] : []);
+    const mounts = meta?.mounts ?? (this.selfMount ? [this.selfMount] : []);
+    const signature = JSON.stringify([this.selfFrame, this.selfTitle, this.selfMount, frames, titles, mounts]);
+    if (signature === this.menuStyleSignature) return;
+    this.menuStyleSignature = signature;
+    this.hud.setMenuStyle({ frame: this.selfFrame, title: this.selfTitle, frames, titles, mount: this.selfMount, mounts });
   }
 
   handleMessage(msg: ServerMsg): void {
@@ -864,11 +876,15 @@ export class Game {
             this.remotes.delete(id);
             continue;
           }
+          const pendingDrop = this.pendingDrops.delete(id);
           const drop = this.drops.get(id);
           if (drop) {
             this.hud.hideItemTooltip(id);
             drop.dispose();
             this.drops.delete(id);
+            if (this.autoPickupMove?.id === id) this.cancelAutoPickup();
+          } else if (pendingDrop) {
+            this.hud.hideItemTooltip(id);
             if (this.autoPickupMove?.id === id) this.cancelAutoPickup();
           }
         }
@@ -1056,18 +1072,22 @@ export class Game {
         this.hud.setHp(this.selfHp, this.selfMaxHp);
         break;
       }
-      case 'quests':
+      case 'quests': {
         if (this.questState && msg.state.storyChapter > this.questState.storyChapter) this.sound.play('chapter');
         this.questState = msg.state;
         this.quest?.setState(msg.state);
         this.festival?.setState(msg.state);
         this.daily?.setState(msg.state);
-        this.selfFrame = msg.state.meta.frame;
-        this.selfTitle = msg.state.meta.title;
-        this.hud.setOwnStyle(this.selfFrame, this.selfTitle);
-        this.selfView?.setTitle?.(this.selfTitle ?? undefined);
+        const frame = msg.state.meta.frame, title = msg.state.meta.title;
+        if (frame !== this.selfFrame || title !== this.selfTitle) {
+          this.selfFrame = frame;
+          this.selfTitle = title;
+          this.hud.setOwnStyle(this.selfFrame, this.selfTitle);
+          this.selfView?.setTitle?.(this.selfTitle ?? undefined);
+        }
         this.syncMenuStyle();
         break;
+      }
       case 'storyError':
         this.quest?.dialog.error(msg.chapter, msg.reason);
         break;
@@ -1318,6 +1338,7 @@ export class Game {
     this.selfFrame = null;
     this.selfTitle = null;
     this.hud.setMenuStyle(null);
+    this.menuStyleSignature = '';
     this.hud.setExternalPanel(false);
     this.appearanceEditor.dispose();
     this.hud.closePanels();
@@ -1331,6 +1352,7 @@ export class Game {
     this.interactions.dispose();
     this.quest?.dispose();
     for (const remote of this.remotes.values()) remote.view.dispose();
+    this.pendingDrops.clear();
     for (const drop of this.drops.values()) drop.dispose();
     for (const merchant of this.merchants) merchant.view.dispose();
     for (const warehouse of this.warehouses) warehouse.view.dispose();
@@ -1359,9 +1381,16 @@ export class Game {
     disposeRenderer(this.renderer);
   }
 
-  private needsCreatureNow(id: number, x: number, z: number, target?: number): boolean {
-    return !this.selfView || id === this.selectedId || target === this.selfId ||
-      (x - this.local.x) ** 2 + (z - this.local.z) ** 2 <= 24 ** 2 || this.world.creatureInView(x, z);
+  /** 手机上自动档和流畅档同时降低怪物材质与投影；显式精细、超清保留完整效果。 */
+  private creatureDetail(): { reduced: boolean; shadows: boolean } {
+    const touch = this.touchInput;
+    const reduced = this.quality.lowDetail || (touch && this.quality.selected === 'auto');
+    const shadows = !(touch && (this.quality.selected === 'auto' || this.quality.selected === 'low'));
+    return { reduced, shadows };
+  }
+
+  private dropBudget(): number {
+    return this.quality.lowDetail || this.touchInput ? 1 : 2;
   }
 
   private onEnter(info: EntityInfo): void {
@@ -1435,8 +1464,8 @@ export class Game {
 
     let remote = this.remotes.get(info.id);
     if (!remote) {
-      const defer = info.kind === 'monster' && info.monsterKind !== 'ancientDragon' &&
-        !this.needsCreatureNow(info.id, info.x, info.z, info.combatTargetId);
+      // 所有普通怪物都分帧装配，连首次入画也遵守预算，避免刷新一批怪物时同帧克隆骨架。
+      const defer = info.kind === 'monster' && info.monsterKind !== 'ancientDragon';
       remote = {
         view: new EntityView(info, false, this.assets, this.itemAssets, this.world.reflections,
           Boolean(this.selfFaction && info.faction && this.selfFaction !== info.faction), defer),
@@ -1456,6 +1485,10 @@ export class Game {
         combatTargetId: info.combatTargetId,
       };
       remote.view.setReducedDetail(this.quality.lowDetail);
+      if (info.kind === 'monster') {
+        const detail = this.creatureDetail();
+        remote.view.setCreatureDetail(detail.reduced, detail.shadows);
+      }
       this.remotes.set(info.id, remote);
       this.world.scene.add(remote.view.root);
     }
@@ -1508,10 +1541,55 @@ export class Game {
   }
 
   private onDropEnter(info: DropInfo): void {
-    if (this.drops.has(info.id)) return;
-    const drop = new DropView(info, this.itemAssets, this.world.reflections);
-    this.drops.set(info.id, drop);
-    this.world.scene.add(drop.root);
+    if (this.drops.has(info.id) || this.pendingDrops.has(info.id)) return;
+    // 掉落物也进入帧预算；击杀瞬间多个 enter 连续到达时不在消息回调里克隆模型和标签。
+    this.pendingDrops.set(info.id, info);
+  }
+
+  private flushPendingDrops(): void {
+    if (!this.pendingDrops.size) return;
+    if (this.dropFrame !== this.frameCount) {
+      this.dropFrame = this.frameCount;
+      this.dropsCreated = 0;
+    }
+    const budget = this.dropBudget();
+    while (this.dropsCreated < budget) {
+      const next = this.pendingDrops.entries().next();
+      if (next.done) break;
+      const [id, info] = next.value;
+      this.pendingDrops.delete(id);
+      if (this.drops.has(id)) continue;
+      const drop = new DropView(info, this.itemAssets, this.world.reflections);
+      this.drops.set(id, drop);
+      this.world.scene.add(drop.root);
+      this.dropsCreated++;
+    }
+  }
+
+  private installDeferredCreatures(now: number): void {
+    const deferred = this.deferredCreatures;
+    if (!deferred.length) return;
+    const budget = this.dropBudget();
+    if (deferred.length > 1) {
+      const scores = new Map<number, number>();
+      for (const { id, view } of deferred) {
+        const remote = this.remotes.get(id), { x, z } = view.root.position;
+        const urgent = id === this.selectedId || id === this.targeting.targetId || remote?.combatTargetId === this.selfId;
+        const visible = this.world.creatureInView(x, z);
+        const distance2 = (x - this.local.x) ** 2 + (z - this.local.z) ** 2;
+        scores.set(id, (urgent ? 0 : visible ? 2e9 : 4e9) + distance2);
+      }
+      deferred.sort((a, b) => scores.get(a.id)! - scores.get(b.id)! || a.id - b.id);
+    }
+    let installed = 0;
+    for (const { view } of deferred) {
+      if (installed >= budget) break;
+      if (!view.creaturePending) continue;
+      view.installPendingCreature();
+      view.update(0, this.rig.screenUp, now);
+      installed++;
+    }
+    deferred.length = 0;
   }
 
   private onAppearance(id: number, appearance: Appearance): void {
@@ -3240,6 +3318,9 @@ export class Game {
       this.selfView?.setReducedDetail(reduced);
       for (const remote of this.remotes.values()) remote.view.setReducedDetail(reduced);
     }
+    const detail = this.creatureDetail();
+    for (const remote of this.remotes.values())
+      if (remote.kind === 'monster') remote.view.setCreatureDetail(detail.reduced, detail.shadows);
     this.world.setSurfaceDetail(this.quality.detailedSurfaces());
   }
 
@@ -3259,6 +3340,10 @@ export class Game {
     // 切到后台再回来时 dt 会很大，限制一下避免一步跨太远。
     const dt = Math.min(0.1, (now - this.lastFrameAt) / 1000);
     this.lastFrameAt = now;
+    this.frameCount++;
+    this.dropFrame = this.frameCount;
+    this.dropsCreated = 0;
+    this.flushPendingDrops();
 
     const wasReduced = this.quality.lowDetail;
     if (this.quality.update(now, document.visibilityState === 'visible')) {
@@ -3336,13 +3421,7 @@ export class Game {
           remote.view.setResting(true); remote.view.turnTo(remote.restAt.x, remote.restAt.z);
         } else if (!remote.restAt) remote.view.setResting(false);
       }
-      if (remote.view.creaturePending) {
-        if (!this.needsCreatureNow(id, remote.x, remote.z, remote.combatTargetId)) {
-          this.deferredCreatures.push(remote.view);
-          continue;
-        }
-        remote.view.installPendingCreature();
-      }
+      if (remote.view.creaturePending) this.deferredCreatures.push({ id, view: remote.view });
       remote.view.update(dt, this.rig.screenUp, now);
       if (remote.kind === 'player') remote.view.updateShadow(this.world.crowdShadows);
     }
@@ -3385,13 +3464,8 @@ export class Game {
     this.skillEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId,
       now < this.attackerUntil ? this.attackerId : 0, this.quality.lowDetail);
     this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt, this.interactions.sceneryBounds);
-    // 转镜头可能让刚才的画外怪物在本帧入画。用最新视锥和插值位置复核，画外每帧预装两只。
-    for (let i = 0; i < this.deferredCreatures.length; i++) {
-      const view = this.deferredCreatures[i], { x, z } = view.root.position;
-      if (i < 2 || this.world.creatureInView(x, z)) view.installPendingCreature();
-      view.update(dt, this.rig.screenUp, now);
-    }
-    this.deferredCreatures.length = 0;
+    // 用最新视锥和插值位置复核；优先选中、交战目标和入画怪物，按每帧预算装配。
+    this.installDeferredCreatures(now);
     if (this.quality.lowDetail) {
       const camera = this.rig.camera;
       const scale = camera.projectionMatrix.elements[5] * this.renderer.domElement.height / 2;

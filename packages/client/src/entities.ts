@@ -505,6 +505,9 @@ export class EntityView {
   private readonly npc: boolean;
   private readonly monsterKind?: MonsterKind;
   private readonly creatureMaterials = new CreatureMaterials();
+  private hpShown = NaN;
+  private readonly creatureMeshes: THREE.Mesh[] = [];
+  private creatureShadows = true;
   private foreground = true;
   private simpleShadow = false;
   private playerLod?: PlayerLod;
@@ -760,6 +763,13 @@ export class EntityView {
     this.setGlow?.setReduced(reduced);
   }
 
+  /** 手机低画质单独控制怪物材质和投影；玩家、NPC 的衣装质量仍由 setReducedDetail 决定。 */
+  setCreatureDetail(reduced: boolean, castShadow: boolean): void {
+    this.creatureShadows = castShadow;
+    this.creatureMaterials.setReducedDetail(reduced);
+    for (const mesh of this.creatureMeshes) mesh.castShadow = castShadow;
+  }
+
   setForeground(foreground: boolean): void {
     if (this.foreground === foreground) return;
     this.foreground = foreground;
@@ -864,8 +874,9 @@ export class EntityView {
     model.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = true;
+      mesh.castShadow = this.creatureShadows;
       mesh.receiveShadow = true;
+      this.creatureMeshes.push(mesh);
       // 通用人物包围球只覆盖人形动作，巨龙的翼展和尾巴远大于它；场上只有一只，关闭裁剪更稳妥。
       if (this.monsterKind === 'ancientDragon') mesh.frustumCulled = false;
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1273,7 +1284,10 @@ export class EntityView {
   }
 
   setHp(hp: number): void {
-    updateMeterFill(this.hpFill, this.maxHp > 0 ? Math.round(hp / this.maxHp * 100) / 100 : 0);
+    const fraction = this.maxHp > 0 ? Math.round(hp / this.maxHp * 100) / 100 : 0;
+    if (fraction === this.hpShown) return;
+    this.hpShown = fraction;
+    updateMeterFill(this.hpFill, fraction);
   }
 
   setMaxHp(maxHp: number, hp: number): void {
@@ -2305,6 +2319,7 @@ export class EntityView {
   private clearOutfit(): void {
     this.unbatchOutfit();
     this.outfitDirty = false;
+    this.creatureMeshes.length = 0;
     this.contacts = undefined;
     this.relicBag?.removeFromParent();
     for (const slot of EQUIP_SLOTS) {
