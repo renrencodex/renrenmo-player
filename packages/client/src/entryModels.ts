@@ -1,6 +1,6 @@
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { SceneModelLoader } from './sceneModelLoader';
-import { protectedVillage, storyClue, villagePositions, type CharacterInfo, type ServerMsg } from '@mmo/shared';
+import { newyearCityActive, protectedVillage, storyClue, villagePositions, type CharacterInfo, type ServerMsg } from '@mmo/shared';
 import { creatureModel, type CharacterAssets } from './entities';
 import { loadItemModel, type ItemAssets } from './drops';
 
@@ -93,6 +93,7 @@ export async function prepareEntryModels(
   const jobs = visibleModels(characters, view);
   jobs.push(() => characters.loadNpcOutfit('male'));
   for (const file of SCENE_FILES) jobs.push(() => queueModel(file, models));
+  if (newyearCityActive()) jobs.push(() => queueModel('newyear-city/festival.glb', models));
   for (const item of [storyClue(0)?.model, storyClue(1)?.model, 'bottle'] as const) {
     if (item) jobs.push(() => loadItemModel(items, item));
   }

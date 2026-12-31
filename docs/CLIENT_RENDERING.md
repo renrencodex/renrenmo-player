@@ -168,6 +168,7 @@ pnpm render:profile --renderer webgpu --scene mixed --device landscape --gpu --f
 pnpm render:profile --scene spread --device landscape --quality high --gpu --frames 24
 pnpm render:profile --scene camp --device desktop --quality high --cpu-only
 pnpm render:profile --scene arrival --device landscape --quality high --cpu-only
+pnpm render:profile --scene newyear --device desktop --quality high --frames 60
 ```
 
 测试脚本仅监听本机回环地址，拦截该页面的 WebSocket 并构造固定场景。采样钩子只插入 Playwright 收到的页面资源，测试不创建真实账号，不写游戏数据库。结束后关闭预览服务，原始采样保存在 `test/render-profile/`，完整绘制模式还会保存截图。
@@ -175,17 +176,17 @@ pnpm render:profile --scene arrival --device landscape --quality high --cpu-only
 | 选项 | 含义 |
 |---|---|
 | `--renderer` | `webgl` 为默认后端，`webgpu` 测试实验后端。实际后端不匹配时终止，避免混入回退结果 |
-| `--scene` | `solo` 只有本人，`camp` 在村庄跑动时放行迟到的营地包，`arrival` 同时放行五份模型，`surfaces` 固定像素比先降档再升档，`travel` 单人穿过村边照明范围，在桥区转一圈后原路返回，`meters` 每 18 帧更新本人、头顶、目标血条和仇恨条，每 180 帧重复，`crowd` 加入 96 名移动玩家，`battle` 每三帧再触发八次命中，`mixed` 在战斗场景中混合四种穿戴组合，`spread` 将混合穿戴的玩家起始间距从 1.55 米拉开至 5.4 米 |
+| `--scene` | `solo` 只有本人，`camp` 在村庄跑动时放行迟到的营地包，`arrival` 同时放行五份模型，`surfaces` 固定像素比先降档再升档，`travel` 单人穿过村边照明范围，在桥区转一圈后原路返回，`meters` 每 18 帧更新本人、头顶、目标血条和仇恨条，每 180 帧重复，`crowd` 加入 96 名移动玩家，`battle` 每三帧再触发八次命中，`mixed` 在战斗场景中混合四种穿戴组合，`spread` 将混合穿戴的玩家起始间距从 1.55 米拉开至 5.4 米，`newyear` 在新年主城中心实拍限时装饰、三维飘雪与三维烟花 |
 | `--device` | `desktop` 为 1280×720，`landscape` 为 844×390，`portrait` 为 390×844。后两者开启触屏模拟。设备像素比为 1 |
 | `--quality` | `low` 固定流畅档（默认），`high` 固定精细档，`ultra` 固定超清档。实际游戏默认为自动档 |
 | `--gpu` | 完整绘制时用 WebGL 2 的 `EXT_disjoint_timer_query_webgl2` 或 WebGPU 的 `timestamp-query` 异步计时，不能与 `--cpu-only` 同用 |
 | `--cpu-only` | 仅支持 WebGL 2。跳过 WebGL 的四个绘制入口，仍执行场景更新、可见性判断、渲染队列和材质设置。用于比较主线程开销。此模式的帧间隔不可用于推算游戏帧率 |
-| `--frames` | 稳态样本数，范围 1–3600。`camp` 和 `arrival` 默认 240 帧，`surfaces` 默认 480 帧，其余场景默认完整绘制 24 帧，CPU 测试 180 帧 |
+| `--frames` | 稳态样本数，范围 1–3600。`camp` 和 `arrival` 默认 240 帧，`surfaces` 默认 480 帧，`newyear` 默认 80 帧，其余场景默认完整绘制 24 帧，CPU 测试 180 帧 |
 | `--system-gpu` | 让 Chromium 自选渲染后端。默认用 SwiftShader。查看报告中的 `renderer` 确认实际使用的设备 |
 
 `mainDraws`、`mainTriangles` 统计主画面，`shadowDraws`、`shadowTriangles` 统计阴影图。`lodPlayers` 是实际切换了至少一个远景网格的玩家数。采样前等待已排队的远景任务完成，各项按帧独立计算分位数。启用计时后，`timing` 为 `ok` 时输出 `gpu` 毫秒数，WebGL 2 计时覆盖地图提交的绘制命令，WebGPU 按帧累加各渲染通道的时间。两者都包含阴影，不计页面合成、显示和标签，计时边界略有差别。WebGL 2 最后一帧结束后最多等待 90 秒收回查询。WebGPU 分批读取，末帧等待尚未完成的批次。扩展不可用、计时中断、超时或查询失效时保留绘制统计，整轮省略 `gpu` 数据。软件渲染耗时只能用于相同环境的对照。
 
-地图种子固定为 20261127。`camp` 用 Playwright 暂缓最后一个营地包，等铁匠铺加载。`arrival` 暂缓原木、柴捆、基础交互包、灰脊狼和男式锁甲，等蛮牛到场。这两个场景至少运行 90 帧，再预热八帧。在第 13 个采样点放行暂缓的请求。真实解析和装配使用本机资源，不访问正式服。
+地图种子固定为 20261127。`newyear` 把本人放在归桥城中心，等 `newyear-city/festival.glb` 装饰包就绪后再预热采样，默认采样 80 帧。`camp` 用 Playwright 暂缓最后一个营地包，等铁匠铺加载。`arrival` 暂缓原木、柴捆、基础交互包、灰脊狼和男式锁甲，等蛮牛到场。这两个场景至少运行 90 帧，再预热八帧。在第 13 个采样点放行暂缓的请求。真实解析和装配使用本机资源，不访问正式服。
 
 留意 `rows[].interval` 和 `intervalOver50ms`，模型处理可能发生在游戏回调之外。`rows[].propBatches` 记录批次数，`firstBatchFrame` 为首次显示合批结果的采样序号，从 1 开始。`arrival` 的 `forest`、`wolf`、`mail` 分别记录林场、狼和四件锁甲就绪情况。缺少预期请求或未覆盖替换过程时测试会报错。
 

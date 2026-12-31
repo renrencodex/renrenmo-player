@@ -131,6 +131,17 @@ HUD「每日任务」按钮的「长期成就」页列出六类长期成就，�
 - 骑乘时人物固定在鞍座（`y≈0.64`、前后 `z≈-0.16`），待机、移动、挥击、装填与施法全程不下坐骑：坐骑按移动状态在 `Idle` 与 `Gallop` 间平滑混合，骑手随步相在鞍上轻微起伏并前倾；人物不再播放跑步/走路等全身位移动作，挥剑与装填只叠加 `punchUpper` / `pistolReloadUpper` 上身片段，大腿、小腿与脚踝在每次动画推进后覆盖为弯腿坐姿，待机时双手自然垂在鞍桥前。
 - 坐骑模型与 `mountState` 在整个骑乘期间保持可见；攻击、施放技能与跳跃不会触发下马或隐藏坐骑，只有主动下马与死亡才会清除坐骑状态。
 
+## 新年主城限时场景
+
+**展示时间：北京时间每年 12 月 31 日 00:00 至次年 2 月 15 日 00:00**，即 12 月 31 日至次年 2 月 14 日（含 2 月 14 日全天）。本季对应 2026 年 12 月 31 日 00:00 至 2027 年 2 月 15 日 00:00。规则在 `packages/shared/src/newyearCity.ts` 的 `newyearCityWindow` / `newyearCityActive`，客户端由 `newyearCityEnabled` 判断是否启用；只对标准布局 21 的归桥城生效，旧地图、迁移重建图和活动窗口外都不加载。在线期间走到展示结束时刻会在 20 秒内检查到并自动收起，重新进入或刷新后按当前时间决定是否显示。纯客户端表现，不改协议、存档、碰撞、怪物和掉率。
+
+- **主城装饰**：四座城门的石塔内侧挂上四副春联与横批，门楼内侧悬大宫灯、锦幡、流苏与两串鞭炮，并叠加城门、角楼、门侧塔、城墙女墙的积雪与檐角冰凌；四座牌楼横跨十字主街，分别题「岁启新元」「瑞雪迎春」「福满归桥」「春回河谷」，带彩绘额枋、斗拱、宝顶、双面匾额、宫灯和前后中国结。八栋商铺门口有春联、福字、檐下灯笼，真实窗格贴上红色剪纸窗花，屋顶按原屋顶坡度覆盖积雪与冰凌；四面城墙内侧挂八幅年画（门神、锦鲤、瑞狮、牡丹）。六处原有集市摊位换上织锦棚顶、垂幔、花灯与积雪，另设冰糖葫芦、团圆水饺、年货花灯、热茶暖酒四个年货摊，拐角新增糖画与炒货两辆小推车，城墙根设挂满许愿牌和红丝带的祈福墙，广场上空横拉一串 17 面彩旗，街面散落红纸爆竹屑。三株挂满红丝带、许愿牌、梅花的许愿树、六个雪人、初火台旁的双狮戏台（大鼓、后屏福字与两只会点头起伏的醒狮）、八道花灯绳与十六根红漆灯柱把十字主街连成灯街，街面散布不规则积雪。
+- **四组主题花灯**：西北小广场「锦鲤跃莲」由石台水盘、发光莲花荷叶、弯曲灯杆、明珠和两尾会上下轻摆的大锦鲤组成；东北小广场「花开富贵」是三层粉红牡丹花灯与花苞、叶片；西南小广场「盘龙灯」沿红漆柱盘旋一条金红巨龙（龙首、龙角、龙须、前爪、背鳍俱全，运行时绕柱缓缓旋转，柱顶托明珠）；东南小广场「走马宫灯」是重檐灯亭，内胆六面剪影灯片围绕灯轴慢慢转动，带铜铃流苏和檐角小灯。四组灯组各自位于原有广场空位，避开主街、牌楼、摊位、焰火架与戏台，只在主城范围显示。
+- **灯谜与祈福互动**：东北广场灯谜架挂三张 1.2×1.6 米的双面大灯谜牌，正面是红底金字谜面；点击/轻触任意灯谜牌会绕竖轴翻到背面的金色谜底，再点翻回。南城墙祈福墙前挂一块大福字祈福牌，点击时牌身晃动并从祈福墙前放起一盏新的孔明灯。两类点击只在没有点中玩家、怪物、掉落物、NPC、任务点或场景交互物时由 `WorldScene.newyearCity` 处理（`Game.pickAt` / `handleScenePick` 接入，编号为负数节庆专用），不发送服务器消息，不移动角色、不改变选敌，也不影响 WASD 鼠标技能槽里的正常点选。
+- **三维飘雪、烟花与孔明灯**：特效都在 `newyearEffects.ts`，由 `NewyearCity` 挂到世界场景的 `effects` 分组下，不是镜头挂件、Canvas 或 DOM 叠层。飘雪使用 720 个世界空间相机朝向实例面片，带深度测试，围绕本人 54×54 米范围在归桥城石板地附近循环，低画质降到 302 片。主城四角与四门内侧共设 8 处地面焰火架（`fireworkRackPack`：石台、木橇、五管红漆发射筒、金箍、备用礼花弹、盘好的引线、信号幡和小红灯笼），节点位置与 `FIREWORK_LAUNCH_POINTS` 一一对应；烟花从架上筒口升空，斜向城心一侧，在城内屋顶上方 7.4–10 米的可视空域炸开，包含牡丹、菊花、环形和垂柳四种花型与六组配色。每个粒子有三维速度、阻力、重力和渐隐，轨迹写入同一个深度测试实例网格，高画质实例上限 760、低画质粒子上限 320。孔明灯使用装饰包内 `NewyearKongming` 网格做实例网格（高画质最多 18 盏、低画质最多 8 盏），从城内八处空地缓慢升空，随风摆动并在 15 米以上渐隐回收；点击祈福牌会额外从祈福墙放起一盏。节日装饰不进阴影通道，画面整体在离开归桥城 190 米后停止更新并隐藏，静态装饰 155 米外隐藏。
+- **素材生成**：`node tools/models/build-newyear-city.mjs` 用程序几何与原创 SVG 贴图生成 `packages/client/public/models/newyear-city/festival.glb` 和 `manifest.json`（约 7.9 MB、27.4 万三角形、20 个节点、19 个网格、40 个材质、16 张贴图，含 `KHR_mesh_quantization`）；贴图图集包含城门/商铺春联、城门与牌楼匾、八张摊位招牌、福字、剪纸窗花、四幅年画、六组灯谜正反面、走马灯剪影和原有材质贴图，均由文泉驿微米黑渲染为原创贴图。修改布局、文字或材质后重新运行脚本，并把脚本和清单同步到图鉴仓库及其交付验收；本机没有图鉴仓库时先记作待同步。运行时不新增网络消息、音频或点光源。
+- **验收**：`pnpm typecheck`、`pnpm test`、`pnpm fonts:check`；构建后用 `pnpm render:profile --scene newyear --device desktop --quality high --frames 60` 实拍主城（等待装饰包就绪后采样）。低画质和移动端尺寸可在同命令换 `--quality low --device portrait` 复测。
+
 ## 协议与代码位置
 
 - 客户端消息：`{ t: 'festival', op, a?, b? }`（15 种操作：`dailyGoal`、`dailyChest`、`dailyStreak`、`achieve`、`imprint`、`monthly`、`weeklyBonus`、`newyearSign`、`newyearFortune`、`newyearTask`、`newyearClaimAll`、`newyearShop`、`newyearWorld`、`selectFrame`、`selectTitle`）和 `{ t: 'mount', on: boolean }`，均在 `decodeClientMsg` 严格校验类型与数值范围。
@@ -138,4 +149,5 @@ HUD「每日任务」按钮的「长期成就」页列出六类长期成就，�
 - 规则与数值只写在 `packages/shared/src/festival.ts`；`packages/shared/src/weekly.ts` 增加 `WEEKLY_BONUS_THRESHOLDS` 与 `bonusClaimed`；`packages/shared/src/protocol.ts` 与 `quests.ts` 负责类型与快照。
 - 服务端逻辑在 `packages/server/src/world.ts`（`festivalAction`、`mountAction`、`touchFestivalEvent`、领奖与外观广播）和 `packages/server/src/index.ts`；实体与投影在 `packages/server/src/entity.ts`、`entityProjection.ts`。
 - 客户端面板在 `packages/client/src/festivalPanel.ts`，接线在 `game.ts`、`hud.ts`、`entities.ts` 与 `style.css`；美术资源在 `packages/client/public/ui/newyear-frame.png`、`newyear-title.png` 与 `models/mount_newyear.glb`。
-- 测试：`packages/shared/test/festival.test.ts`、`packages/server/test/festival.test.ts`、`packages/client/test/{autoAttack,militaryTarget,typography}.test.ts` 等。
+- 新年主城规则在 `packages/shared/src/newyearCity.ts`；客户端实现在 `packages/client/src/{newyearCity,newyearEffects}.ts`，接线在 `scene.ts`（`WorldScene.newyearCity` 与每帧更新/释放）和 `entryModels.ts`（展示窗口内把 `newyear-city/festival.glb` 加入首次进场预下载）；素材生成脚本为 `tools/models/build-newyear-city.mjs`，产物在 `packages/client/public/models/newyear-city/`。
+- 测试：`packages/shared/test/festival.test.ts`、`packages/shared/test/newyearCity.test.ts`、`packages/server/test/festival.test.ts`、`packages/client/test/{newyearCity,autoAttack,militaryTarget,typography}.test.ts` 等。

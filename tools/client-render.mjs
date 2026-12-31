@@ -17,12 +17,12 @@ const { values } = parseArgs({ options: {
 const { scene, device, quality, renderer: backend } = values;
 if (!['webgl', 'webgpu'].includes(backend)) throw new Error('--renderer 只支持 webgl 或 webgpu。');
 const delayed = scene === 'camp' || scene === 'arrival';
-const cpuOnly = !!values['cpu-only'], frames = Number(values.frames ?? (scene === 'surfaces' ? 480 : delayed ? 240 : cpuOnly ? 180 : 24));
+const cpuOnly = !!values['cpu-only'], frames = Number(values.frames ?? (scene === 'surfaces' ? 480 : delayed ? 240 : scene === 'newyear' ? 80 : cpuOnly ? 180 : 24));
 if (scene === 'surfaces' && quality !== 'high') throw new Error('贴图切档回归请使用 --quality high。');
 if (cpuOnly && backend === 'webgpu') throw new Error('--cpu-only 只能拦截 WebGL 2 绘制。');
 if (cpuOnly && values.gpu) throw new Error('--gpu 需要完整绘制，不能与 --cpu-only 一起使用。');
 const sizes = { desktop: [1280, 720], landscape: [844, 390], portrait: [390, 844] };
-if (!Object.hasOwn(sizes, device) || !['solo', 'crowd', 'battle', 'mixed', 'spread', 'travel', 'camp', 'arrival', 'surfaces', 'meters'].includes(scene) ||
+if (!Object.hasOwn(sizes, device) || !['solo', 'crowd', 'battle', 'mixed', 'spread', 'travel', 'camp', 'arrival', 'surfaces', 'meters', 'newyear'].includes(scene) ||
   !['low', 'high', 'ultra'].includes(quality) ||
   !Number.isInteger(frames) || frames < 1 || frames > 3600) {
   throw new Error('请检查场景、设备、画质和帧数，详见 docs/CLIENT_RENDERING.md。');
@@ -46,7 +46,7 @@ function install({ scene, frames, cpuOnly, gpu, quality, backend, delayed }) {
       window.profile = { error: '实际渲染后端与请求不符，拒绝将回退的绘制数据计入报告。' };
       return;
     }
-    const count = ['solo', 'travel', 'camp', 'arrival', 'surfaces', 'meters'].includes(scene) ? 0 : 96;
+    const count = ['solo', 'travel', 'camp', 'arrival', 'surfaces', 'meters', 'newyear'].includes(scene) ? 0 : 96;
     const surfaces = scene === 'surfaces' ? game.world.reflections.surfaces : null;
     const mixed = scene === 'mixed' || scene === 'spread';
     const spacing = scene === 'spread' ? 5.4 : 1.55;
@@ -285,7 +285,9 @@ function install({ scene, frames, cpuOnly, gpu, quality, backend, delayed }) {
         let ready;
         if (surfaces) ready = index >= 90 && game.interactions.batches.length && row.detailMaps === 11;
         else if (delayed) ready = index >= 90 && (scene === 'camp' ? game.interactions.loaded.has('smith') : game.remotes.get(2)?.view.mixer);
-        else ready = game.remotes.size === count && !waiting &&
+        else if (scene === 'newyear') {
+          ready = !!game.world.newyearCity?.isLoaded;
+        } else ready = game.remotes.size === count && !waiting &&
           [...game.remotes.values()].every(({ view }) => view.mixer && view.worn.size === view.equipmentCount);
         if (ready) readyAt = index;
       }
@@ -342,11 +344,12 @@ async function run(browser, origin) {
     const msg = JSON.parse(raw);
     const send = reply => ws.send(JSON.stringify(reply));
     if (msg.t === 'join') {
-      send({ t: 'welcome', selfId: 1, seed: 20261127, dayPhaseMs: 0, serverTime: 1,
+      send({ t: 'welcome', selfId: 1, seed: 20261127, dayPhaseMs: scene === 'newyear' ? 3000000 : 0, serverTime: 1,
         mapVersion: msg.mapVersion, protocolVersion: msg.protocolVersion });
       const village = scene === 'travel' || delayed || scene === 'surfaces';
+      const newyear = scene === 'newyear';
       const self = { id: 1, name: '旅人', kind: 'player', state: 0, hp: 100, maxHp: 100,
-        x: village ? 249 : 90, z: village ? 362 : 360, level: 1,
+        x: newyear ? 362 : village ? 249 : 90, z: newyear ? 365 : village ? 362 : 360, level: 1,
         appearance: { model: 'male', body: 'superhero', hair: 'simple-parted' },
         faction: 'stonewatch', classId: 'adventurer' };
       const entities = [self];

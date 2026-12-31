@@ -30,6 +30,7 @@ export * from './protocol';
 export * from './quests';
 export * from './weekly';
 export * from './festival';
+export * from './newyearCity';
 export * from './story';
 export * from './shop';
 export * from './villages';

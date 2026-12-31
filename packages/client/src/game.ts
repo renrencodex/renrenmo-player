@@ -2533,7 +2533,10 @@ export class Game {
     for (const t of this.interactions.targets) if (t.marker.visible)
       add(t.pickId, t.object.x, t.object.z, t.object.mine ? t.marker.position.y : 1.2);
     // 名称边缘的容错区只在点空时生效，不能抢走旁边怪物或交互对象的点击。
-    return pickEntity(candidates, px, py) || label?.id || vein?.id || 0;
+    const picked = pickEntity(candidates, px, py) || label?.id || vein?.id || 0;
+    if (picked) return picked;
+    // 主城限时年俗物件（灯谜牌、祈福牌）在点空地时生效。
+    return this.world?.newyearCity?.pickAt(px, py, camera, width, height, touch) ?? 0;
   }
 
   /** 按下时先看有没有点中怪物或地上的物品。px、py 是相对画布左上角的像素坐标。 */
@@ -2552,6 +2555,7 @@ export class Game {
       this.onMoveInput(drop.x, drop.z);
       return true;
     }
+    if (this.world?.newyearCity?.interact(id)) return true;
     this.quest?.interrupt();
     if (this.relics.select(id)) return true;
     this.relics.interrupt();
