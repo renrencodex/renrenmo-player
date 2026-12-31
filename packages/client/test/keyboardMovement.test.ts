@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyMap, Pathfinder } from '@mmo/shared';
-import { directionalMovePlan, isMoveKey, KeyboardMovement, shouldRefreshKeyboardGoal, straightMoveGoal } from '../src/keyboardMovement';
+import { directionalMovePlan, isMoveKey, KeyboardMovement, moveKeyFor, shouldRefreshKeyboardGoal, straightMoveGoal } from '../src/keyboardMovement';
 
 describe('屏幕方向键盘移动', () => {
   it('镜头旋转后四向仍对应屏幕，斜向速度不叠加', () => {
@@ -40,6 +40,18 @@ describe('屏幕方向键盘移动', () => {
       expect(shortcut.direction(0)).toBeNull();
     }
     expect(isMoveKey('KeyR')).toBe(false);
+  });
+
+  it('WASD 与方向键布局各用各的键位，Q/E 斜向两种布局都保留', () => {
+    expect(moveKeyFor('KeyW', 'wasd')).toBe('KeyW');
+    expect(moveKeyFor('ArrowUp', 'wasd')).toBeNull();
+    expect(moveKeyFor('ArrowUp', 'arrows')).toBe('KeyW');
+    expect(moveKeyFor('ArrowLeft', 'arrows')).toBe('KeyA');
+    expect(moveKeyFor('ArrowDown', 'arrows')).toBe('KeyS');
+    expect(moveKeyFor('ArrowRight', 'arrows')).toBe('KeyD');
+    expect(moveKeyFor('KeyW', 'arrows')).toBeNull();
+    expect(moveKeyFor('KeyQ', 'arrows')).toBe('KeyQ');
+    expect(moveKeyFor('KeyE', 'arrows')).toBe('KeyE');
   });
 
   it('Q/E 同时按下向正前方跑，松开其中一个立即恢复另一侧斜跑', () => {

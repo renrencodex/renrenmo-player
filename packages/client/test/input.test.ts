@@ -864,6 +864,28 @@ it('切换操作模式会丢弃未完成的鼠标技能与地面导航，旧默�
   input.dispose();
 });
 
+it('左键走位方案下左键点地移动、右键攻击，松开后不再续报', () => {
+  const canvas = makeCanvas();
+  const move = vi.fn(), pick = vi.fn(() => false), attackPick = vi.fn(() => true), attackState = vi.fn();
+  const input = new Input(canvas, groundCamera(), move, pick, undefined, undefined, undefined, undefined,
+    attackPick, attackState);
+  input.controlMode = 'mouse';
+  input.mouseMoveButton = 'left';
+  mouse(canvas, 'pointerdown', 50, 50, 0, 1);
+  expect(pick).toHaveBeenCalledWith(45, 42, 'mouse');
+  expect(move).toHaveBeenCalledOnce();
+  expect(attackPick).not.toHaveBeenCalled();
+  mouse(canvas, 'pointerup', 50, 50, 0, 0);
+  move.mockClear();
+  mouse(canvas, 'pointerdown', 50, 50, 2, 2);
+  expect(attackPick).toHaveBeenCalledOnce();
+  expect(attackState).toHaveBeenLastCalledWith(true);
+  expect(move).not.toHaveBeenCalled();
+  mouse(canvas, 'pointerup', 50, 50, 2, 0);
+  expect(attackState).toHaveBeenLastCalledWith(false);
+  input.dispose();
+});
+
 function attackControls(mode: 'mouse' | 'wasd') {
   const canvas = makeCanvas();
   const send = vi.fn().mockReturnValue(true);

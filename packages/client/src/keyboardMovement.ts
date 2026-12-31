@@ -1,4 +1,5 @@
 import type { Point } from '@mmo/shared';
+import type { MovementKeys } from './settings';
 
 type MoveKey = 'KeyW' | 'KeyA' | 'KeyS' | 'KeyD' | 'KeyQ' | 'KeyE';
 const LOOK_AHEAD = 4;
@@ -13,6 +14,18 @@ export const DIRECTIONAL_PATH_MAX_EXPANSIONS = 256;
 export function isMoveKey(code: string): code is MoveKey {
   return code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD' ||
     code === 'KeyQ' || code === 'KeyE';
+}
+
+/** 按当前键盘布局把按键翻译成内部方向键；不改动 KeyboardMovement 保存的意图。 */
+export function moveKeyFor(code: string, layout: MovementKeys): MoveKey | null {
+  if (layout === 'wasd') return isMoveKey(code) ? code : null;
+  if (code === 'ArrowUp') return 'KeyW';
+  if (code === 'ArrowLeft') return 'KeyA';
+  if (code === 'ArrowDown') return 'KeyS';
+  if (code === 'ArrowRight') return 'KeyD';
+  if (code === 'KeyQ') return 'KeyQ';
+  if (code === 'KeyE') return 'KeyE';
+  return null;
 }
 
 /** 只保存键盘意图；位置和碰撞仍由现有的 moveTo 路线处理。 */

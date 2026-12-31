@@ -3,7 +3,8 @@ import type { DamageTag, MonsterAffixId } from '@mmo/shared';
 import type { CharacterProfile, FrameId, MountId, TitleId } from '@mmo/shared';
 import type { CameraRig } from './camera';
 import { DEFAULT_SETTINGS, VOLUME_KEYS, VOLUME_LABELS } from './settings';
-import type { ControlMode, GameSettings, HudScale, QualityMode, SpaceAction } from './settings';
+import { controlPreset, matchingControlPreset } from './controlPresets';
+import type { GameSettings, HudScale, QualityMode, SpaceAction } from './settings';
 import { factionCrest, uiIcon } from './ui';
 import { setPortraitImage } from './portraits';
 import { PasswordForm } from './passwordForm';
@@ -53,7 +54,7 @@ export class GameMenu {
   private readonly quality: NodeListOf<HTMLInputElement>;
   private readonly scales: NodeListOf<HTMLInputElement>;
   private readonly spaceActions: NodeListOf<HTMLInputElement>;
-  private readonly controlModes: NodeListOf<HTMLInputElement>;
+  private readonly controlPresets: NodeListOf<HTMLInputElement>;
   private readonly controlHint: HTMLElement;
 
   constructor(readonly element: HTMLDialogElement) {
@@ -159,7 +160,7 @@ export class GameMenu {
     this.quality = element.querySelectorAll('input[name="quality"]');
     this.scales = element.querySelectorAll('input[name="hudScale"]');
     this.spaceActions = element.querySelectorAll('input[name="spaceAction"]');
-    this.controlModes = element.querySelectorAll('input[name="controlMode"]');
+    this.controlPresets = element.querySelectorAll('input[name="controlPreset"]');
     this.controlHint = element.querySelector('#control-mode-hint')!;
     this.showStats.onchange = () => this.onChange?.({ showStats: this.showStats.checked });
     this.autoAttack.onchange = () => this.onChange?.({ autoAttack: this.autoAttack.checked });
@@ -167,7 +168,10 @@ export class GameMenu {
     for (const radio of this.quality) radio.onchange = () => this.onChange?.({ quality: radio.value as QualityMode });
     for (const radio of this.scales) radio.onchange = () => this.onChange?.({ hudScale: Number(radio.value) as HudScale });
     for (const radio of this.spaceActions) radio.onchange = () => this.onChange?.({ spaceAction: radio.value as SpaceAction });
-    for (const radio of this.controlModes) radio.onchange = () => this.onChange?.({ controlMode: radio.value as ControlMode });
+    for (const radio of this.controlPresets) radio.onchange = () => {
+      const preset = controlPreset(radio.value);
+      if (preset) this.onChange?.({ ...preset.settings });
+    };
     this.button('#camera-left').onclick = () => this.camera?.rotateBy(-CAMERA_STEP, 0);
     this.button('#camera-right').onclick = () => this.camera?.rotateBy(CAMERA_STEP, 0);
     this.button('#camera-up').onclick = () => this.camera?.rotateBy(0, CAMERA_STEP);
@@ -387,11 +391,17 @@ export class GameMenu {
     for (const radio of this.quality) radio.checked = radio.value === settings.quality;
     for (const radio of this.scales) radio.checked = Number(radio.value) === settings.hudScale;
     for (const radio of this.spaceActions) radio.checked = radio.value === settings.spaceAction;
-    for (const radio of this.controlModes) radio.checked = radio.value === settings.controlMode;
+    const matched = matchingControlPreset(settings);
+    for (const radio of this.controlPresets) {
+      const preset = controlPreset(radio.value);
+      radio.checked = !!preset && preset.id === matched?.id;
+    }
     const spaceAction = settings.spaceAction === 'jump' ? '跳跃' : '闪避';
-    this.controlHint.textContent = settings.controlMode === 'wasd'
-      ? `WASD 走位 · 鼠标左右键释放动作栏「鼠标键」中的技能，默认都是普通攻击 · F 交互 · Space ${spaceAction}`
-      : `鼠标走位 · 右键点或按住地面移动 · 左键攻击 · 数字键 1–9 放技能和喝药 · Space ${spaceAction}`;
+    this.controlHint.textContent = matched
+      ? `${matched.name} · ${matched.detail}`
+      : settings.controlMode === 'wasd'
+        ? `${settings.movementKeys === 'arrows' ? '方向键' : 'WASD'} 走位 · 鼠标左右键释放动作栏「鼠标键」中的技能 · F 交互 · 空格${spaceAction}`
+        : `${settings.mouseMoveButton === 'left' ? '左键走位 · 右键攻击' : '右键走位 · 左键攻击'} · 数字键 1–9 放技能和喝药 · 空格${spaceAction}`;
   }
 
   show(): void {

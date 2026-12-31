@@ -97,7 +97,7 @@ import type { HoverPoint } from './input';
 import { SnapshotBuffer } from './interpolation';
 import type { Sample } from './interpolation';
 import { LocalPlayer } from './localPlayer';
-import { DIRECTIONAL_PATH_MAX_EXPANSIONS, directionalMovePlan, KeyboardMovement, isMoveKey, sameHeading, shouldRefreshKeyboardGoal } from './keyboardMovement';
+import { DIRECTIONAL_PATH_MAX_EXPANSIONS, directionalMovePlan, KeyboardMovement, moveKeyFor, sameHeading, shouldRefreshKeyboardGoal } from './keyboardMovement';
 import type { Net } from './net';
 import { pickDropLabel, pickEntity, screenPickCandidate } from './picking';
 import type { PickCandidate } from './picking';
@@ -105,7 +105,7 @@ import { RenderQuality } from './renderQuality';
 import type { RenderProfile } from './renderProfile';
 import { foregroundPlayers, installPlayerModels } from './crowd';
 import type { CrowdMember } from './crowd';
-import type { QualityMode, SpaceAction } from './settings';
+import type { MouseMoveButton, MovementKeys, QualityMode, SpaceAction } from './settings';
 import type { MouseSlot } from './mouseSkills';
 import { WorldScene } from './scene';
 import type { SceneModels } from './entryModels';
@@ -264,6 +264,8 @@ export class Game {
   private autoPickupRetryAt = 0;
   private spaceAction: SpaceAction = 'dodge';
   private controlMode: 'mouse' | 'wasd' = 'wasd';
+  private movementKeys: MovementKeys = 'wasd';
+  private mouseMoveButton: MouseMoveButton = 'right';
   private mouseAttackSlot: MouseSlot | null = null;
   /** 目标栏也可以查看友方和安全区玩家，只有可交战的点选才进入追击。 */
   private selectedId = 0;
@@ -506,7 +508,8 @@ export class Game {
       this.hud.chat.collapse();
       // 模式二的鼠标键是技能，不能把正在按住的 WASD 让给指针。
       if (ev.pointerType !== 'mouse' ||
-        (this.controlMode === 'mouse' && ev.button === 2 && !ev.altKey)) this.yieldKeyboard();
+        (this.controlMode === 'mouse' && !ev.altKey &&
+          ev.button === (this.mouseMoveButton === 'left' ? 0 : 2))) this.yieldKeyboard();
     });
     // 只在进场时读取样式中的默认距离，转屏或回正不能覆盖玩家选好的缩放。
     const cameraDistance = parseFloat(getComputedStyle(container).getPropertyValue('--camera-default-distance'));
@@ -2114,9 +2117,10 @@ export class Game {
   }
 
   private readonly onKeyUp = (ev: KeyboardEvent): void => {
-    if (!isMoveKey(ev.code)) return;
+    const code = moveKeyFor(ev.code, this.movementKeys);
+    if (!code) return;
     const wasActive = this.movementActive;
-    if (!this.keyboard.release(ev.code) || !wasActive) return;
+    if (!this.keyboard.release(code) || !wasActive) return;
     if (this.movementActive) this.updateKeyboard(performance.now(), true);
     else this.stopKeyboardOrder();
   };
@@ -2184,12 +2188,13 @@ export class Game {
       }
       return;
     }
-    if (isMoveKey(ev.code)) {
+    const moveCode = moveKeyFor(ev.code, this.movementKeys);
+    if (moveCode) {
       if (!this.keyboardAllowed(ev)) return;
       ev.preventDefault();
       if (ev.repeat) return;
       const wasActive = this.movementActive;
-      if (!this.keyboard.press(ev.code)) return;
+      if (!this.keyboard.press(moveCode)) return;
       if (!wasActive && this.movementActive) this.beginKeyboard();
       this.updateKeyboard(performance.now(), true);
       return;
@@ -3106,6 +3111,19 @@ export class Game {
   }
 
   setSpaceAction(action: SpaceAction): void { this.spaceAction = action; }
+
+  /** 切换 W 方向键布局和鼠标走位键位只清理当前输入，不改角色状态。 */
+  setMovementKeys(layout: MovementKeys): void {
+    if (this.movementKeys === layout) return;
+    this.movementKeys = layout;
+    this.cancelKeyboard();
+  }
+
+  setMouseMoveButton(button: MouseMoveButton): void {
+    if (this.mouseMoveButton === button) return;
+    this.mouseMoveButton = button;
+    this.input.mouseMoveButton = button;
+  }
 
   /** 切换战斗操作模式只丢弃正在按下的键和未完成的鼠标输入，不重置目标、冷却或战斗状态。 */
   setControlMode(mode: 'mouse' | 'wasd'): void {

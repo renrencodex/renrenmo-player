@@ -2,6 +2,10 @@ export type QualityMode = 'auto' | 'low' | 'high' | 'ultra';
 export type HudScale = 85 | 100 | 115;
 export type SpaceAction = 'dodge' | 'jump';
 export type ControlMode = 'mouse' | 'wasd';
+/** 键盘走位使用的方向键布局：经典 WASD 或方向键。 */
+export type MovementKeys = 'wasd' | 'arrows';
+/** 鼠标走位时移动和攻击分别落在哪个鼠标键。 */
+export type MouseMoveButton = 'right' | 'left';
 
 export const VOLUME_LABELS = {
   volume: '总音量', musicVolume: '音乐音量', combatVolume: '战斗音效', ambientVolume: '环境音效', uiVolume: '界面音效',
@@ -20,13 +24,15 @@ export interface GameSettings extends Record<VolumeKey, number> {
   combatFeedback: boolean;
   spaceAction: SpaceAction;
   controlMode: ControlMode;
+  movementKeys: MovementKeys;
+  mouseMoveButton: MouseMoveButton;
 }
 
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = {
   sfxEnabled: true, musicEnabled: true,
   volume: 100, musicVolume: 35, combatVolume: 80, ambientVolume: 40, uiVolume: 60,
   quality: 'auto', hudScale: 100, showStats: false, autoAttack: true, autoPickup: true, combatFeedback: true,
-  spaceAction: 'dodge', controlMode: 'wasd',
+  spaceAction: 'dodge', controlMode: 'wasd', movementKeys: 'wasd', mouseMoveButton: 'right',
 };
 export const SETTINGS_KEY = 'mmo25d.settings';
 const settingNames = Object.keys(DEFAULT_SETTINGS) as (keyof GameSettings)[];
@@ -62,6 +68,8 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): GameSettings {
     if (saved.hudScale === 85 || saved.hudScale === 100 || saved.hudScale === 115) settings.hudScale = saved.hudScale;
     if (saved.spaceAction === 'dodge' || saved.spaceAction === 'jump') settings.spaceAction = saved.spaceAction;
     if (saved.controlMode === 'mouse' || saved.controlMode === 'wasd') settings.controlMode = saved.controlMode;
+    if (saved.movementKeys === 'wasd' || saved.movementKeys === 'arrows') settings.movementKeys = saved.movementKeys;
+    if (saved.mouseMoveButton === 'right' || saved.mouseMoveButton === 'left') settings.mouseMoveButton = saved.mouseMoveButton;
     if (typeof saved.showStats === 'boolean') settings.showStats = saved.showStats;
     if (typeof saved.autoAttack === 'boolean') settings.autoAttack = saved.autoAttack;
     else {

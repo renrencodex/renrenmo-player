@@ -1,22 +1,27 @@
-import type { ControlMode } from './settings';
+import { CONTROL_PRESETS, controlPreset, matchingControlPreset } from './controlPresets';
+import type { ControlPreset } from './controlPresets';
+import type { GameSettings } from './settings';
 
 function pendingKey(name: string): string {
   return 'renrenmmo:control-intro:' + name.normalize('NFKC').toLowerCase();
 }
 
-/** 只记录新建角色尚未确认的提示；实际操作模式沿用浏览器的系统设置。 */
+/** 只记录新建角色尚未确认的提示；实际操作方案沿用浏览器的系统设置。 */
 export class ControlIntro {
   private readonly memoryPending = new Set<string>();
   private activeKey: string | null = null;
-  private readonly wasd: HTMLInputElement;
+  private readonly choices: HTMLInputElement[];
   private readonly accept: HTMLButtonElement;
 
   constructor(
     private readonly dialog: HTMLDialogElement,
     private readonly setPanel: (open: boolean) => void,
-    confirm: (mode: ControlMode) => void,
+    confirm: (preset: ControlPreset) => void,
+    private readonly currentSettings: () => GameSettings = () => ({
+      controlMode: 'wasd', movementKeys: 'wasd', spaceAction: 'dodge', mouseMoveButton: 'right',
+    }) as GameSettings,
   ) {
-    this.wasd = dialog.querySelector<HTMLInputElement>('input[value="wasd"]')!;
+    this.choices = [...dialog.querySelectorAll<HTMLInputElement>('input[name="firstControl"]')];
     this.accept = dialog.querySelector<HTMLButtonElement>('#control-accept')!;
     dialog.oncancel = event => event.preventDefault();
     dialog.onkeydown = event => {
@@ -26,15 +31,22 @@ export class ControlIntro {
     dialog.onchange = () => this.updateLabel();
     this.accept.onclick = () => {
       if (!this.activeKey || !dialog.open) return;
-      confirm(this.wasd.checked ? 'wasd' : 'mouse');
+      const preset = controlPreset(this.selectedId());
+      if (!preset) return;
+      confirm(preset);
       this.memoryPending.delete(this.activeKey);
       try { localStorage.removeItem(this.activeKey); } catch { /* 本页已确认 */ }
       this.close();
     };
   }
 
+  private selectedId(): string {
+    return this.choices.find(choice => choice.checked)?.value ?? CONTROL_PRESETS[0]!.id;
+  }
+
   private updateLabel(): void {
-    this.accept.textContent = this.wasd.checked ? '确认使用 WASD 走位' : '确认使用鼠标走位';
+    const preset = controlPreset(this.selectedId());
+    this.accept.textContent = `确认使用 ${preset?.name ?? '魔兽世界'} 操作`;
   }
 
   markNew(name: string): void {
@@ -48,10 +60,13 @@ export class ControlIntro {
       try { if (localStorage.getItem(key) !== '1') return; } catch { return; }
     }
     this.activeKey = key;
-    this.wasd.checked = true;
+    const matched = matchingControlPreset(this.currentSettings());
+    const id = matched?.id ?? CONTROL_PRESETS[0]!.id;
+    for (const choice of this.choices) choice.checked = choice.value === id;
     this.updateLabel();
     this.dialog.showModal();
     this.setPanel(true);
+    this.choices.find(choice => choice.checked)?.focus?.();
   }
 
   close(): void {

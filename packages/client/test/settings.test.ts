@@ -67,6 +67,19 @@ describe('本机游戏设置', () => {
     expect(loadSettings(local).controlMode).toBe('mouse');
   });
 
+  it('键盘布局与鼠标走位键位只接受有效值并独立保存', () => {
+    const local = storage();
+    expect(loadSettings(local)).toMatchObject({ movementKeys: 'wasd', mouseMoveButton: 'right' });
+    local.setItem('mmo25d.settings.movementKeys', '"arrows"');
+    local.setItem('mmo25d.settings.mouseMoveButton', '"left"');
+    expect(loadSettings(local)).toMatchObject({ movementKeys: 'arrows', mouseMoveButton: 'left' });
+    local.setItem('mmo25d.settings.movementKeys', '"esdf"');
+    local.setItem('mmo25d.settings.mouseMoveButton', '"middle"');
+    expect(loadSettings(local)).toMatchObject({ movementKeys: 'wasd', mouseMoveButton: 'right' });
+    saveSettings({ movementKeys: 'arrows', mouseMoveButton: 'left' }, local);
+    expect(loadSettings(local)).toMatchObject({ movementKeys: 'arrows', mouseMoveButton: 'left' });
+  });
+
   it('空格键默认闪避，只接受闪避或跳跃，并能从旧设置读取跳跃偏好', () => {
     const local = storage();
     expect(loadSettings(local).spaceAction).toBe('dodge');

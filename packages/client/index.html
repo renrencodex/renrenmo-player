@@ -119,9 +119,15 @@
               <label><input type="radio" name="hudScale" value="100" />100%</label>
               <label><input type="radio" name="hudScale" value="115" />115%</label>
             </div></fieldset>
-            <fieldset><legend>战斗操作模式</legend><div class="menu-segments control-modes">
-              <label><input type="radio" name="controlMode" value="mouse" />鼠标走位</label>
-              <label><input type="radio" name="controlMode" value="wasd" />WASD 走位</label>
+            <fieldset class="control-preset-field"><legend>操作方式</legend><div class="menu-segments control-presets" role="radiogroup" aria-label="操作方式">
+              <label><input type="radio" name="controlPreset" value="wow" />魔兽世界</label>
+              <label><input type="radio" name="controlPreset" value="jw3" />剑网3</label>
+              <label><input type="radio" name="controlPreset" value="dnf" />DNF</label>
+              <label><input type="radio" name="controlPreset" value="pixel" />像素冒险</label>
+              <label><input type="radio" name="controlPreset" value="mir" />传奇</label>
+              <label><input type="radio" name="controlPreset" value="xiyou" />大话西游</label>
+              <label><input type="radio" name="controlPreset" value="diablo" />暗黑破坏神</label>
+              <label><input type="radio" name="controlPreset" value="poe" />流放之路</label>
             </div><p class="menu-hint" id="control-mode-hint"></p></fieldset>
             <fieldset><legend>空格键动作</legend><div class="menu-segments space-actions">
               <label><input type="radio" name="spaceAction" value="dodge" />闪避</label>
@@ -141,15 +147,15 @@
           <div class="guide-grid">
             <article class="guide-card desktop-card">
               <h3>移动与探索</h3>
-              <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 朝屏幕方向跑动，<kbd>Q</kbd><kbd>E</kbd> 斜向，松键即停；转动镜头后移动方向随画面改变。</p>
+              <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键朝屏幕方向跑动，<kbd>Q</kbd><kbd>E</kbd> 斜向，松键即停；转动镜头后移动方向随画面改变。</p>
               <p>按 <kbd>F</kbd> 或点击附近的商人、掉落物和交互点。</p>
-              <p>系统设置可切换到鼠标走位：右键点击或按住地面移动。</p>
+              <p>首次进入可选魔兽世界、剑网3、DNF、像素冒险、传奇、大话西游、暗黑破坏神或流放之路的操作方式，系统设置可随时切换。</p>
             </article>
             <article class="guide-card desktop-card">
               <h3>战斗</h3>
               <p>按 <kbd>Tab</kbd> 锁定最近敌人，再按一次取消；<kbd>Esc</kbd> 取消目标。</p>
               <p>左键点中敌人即锁定，进入射程且无遮挡时自动攻击，左键不追击。</p>
-              <p>WASD 模式下左右键各绑定一个动作栏技能；鼠标走位下右键点敌人追击并自动攻击。</p>
+              <p>WASD 或方向键布局下，左右键各绑定一个动作栏技能；鼠标走位下点击敌人追击并自动攻击。左键走位布局：左键点地或点击敌人，右键攻击；右键走位布局：右键点地或追击，左键攻击。</p>
               <p>站定且没有目标时会自动攻击射程内的怪物，可在系统设置关闭。</p>
             </article>
             <article class="guide-card desktop-card">
@@ -221,36 +227,72 @@
       <h2 id="control-title">选择电脑操作方式</h2>
       <div class="control-choices" role="radiogroup" aria-labelledby="control-title">
         <label>
-          <input type="radio" name="firstControl" value="wasd" checked autofocus />
-          <strong>WASD 走位</strong>
+          <input type="radio" name="firstControl" value="wow" checked autofocus />
+          <strong>魔兽世界</strong>
           <span class="control-figure" aria-hidden="true">
-            <span class="control-keys">
-              <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
-            </span>
+            <span class="control-keys"><kbd></kbd><kbd></kbd><kbd></kbd><kbd></kbd></span>
           </span>
-          <span class="control-detail">WASD 移动，松开停步<br />鼠标左右键攻击或放技能<br />按 <b>F</b> 与附近目标交互</span>
+          <span class="control-detail">WASD 走位 · 鼠标左右键技能<br />空格闪避 · F 交互</span>
         </label>
         <label>
-          <input type="radio" name="firstControl" value="mouse" />
-          <strong>鼠标走位</strong>
+          <input type="radio" name="firstControl" value="jw3" />
+          <strong>剑网3</strong>
           <span class="control-figure" aria-hidden="true">
-            <svg class="control-mouse" viewBox="0 0 200 100" fill="none" stroke="currentColor" stroke-width="1.6">
-              <rect x="70" y="4" width="60" height="92" rx="29" fill="#121b18"/>
-              <path d="M70 44V33A29 29 0 0 1 99 4V44Z" fill="#363d35"/>
-              <path d="M101 4A29 29 0 0 1 130 33V44H101Z" fill="#8a6734"/>
-              <rect x="95" y="15" width="10" height="20" rx="5" fill="#151b16"/>
-              <path d="M84 28H60L48 41H14M116 28H140L152 41H186"/>
-              <g fill="currentColor" stroke="none">
-                <circle cx="84" cy="28" r="3"/><circle cx="116" cy="28" r="3"/>
-                <text x="31" y="62">攻击</text><text x="169" y="62">移动</text>
-              </g>
-            </svg>
+            <span class="control-keys"><kbd></kbd><kbd></kbd><kbd></kbd><kbd></kbd></span>
           </span>
-          <span class="control-detail">右键点地或按住移动<br />右键点敌人追击<br />左键攻击</span>
+          <span class="control-detail">WASD 走位 · 鼠标左右键技能<br />空格跳跃 · F 交互</span>
+        </label>
+        <label>
+          <input type="radio" name="firstControl" value="dnf" />
+          <strong>DNF</strong>
+          <span class="control-figure" aria-hidden="true">
+            <span class="control-keys"><kbd></kbd><kbd></kbd><kbd></kbd><kbd></kbd></span>
+          </span>
+          <span class="control-detail">方向键走位 · Q / E 斜向<br />鼠标左右键技能 · 空格闪避</span>
+        </label>
+        <label>
+          <input type="radio" name="firstControl" value="pixel" />
+          <strong>像素冒险</strong>
+          <span class="control-figure" aria-hidden="true">
+            <span class="control-keys"><kbd></kbd><kbd></kbd><kbd></kbd><kbd></kbd></span>
+          </span>
+          <span class="control-detail">方向键走位 · Q / E 斜向<br />鼠标左右键技能 · 空格跳跃</span>
+        </label>
+        <label>
+          <input type="radio" name="firstControl" value="mir" />
+          <strong>传奇</strong>
+          <span class="control-figure" aria-hidden="true">
+            <span class="control-mouse-brief"><span><kbd>左键</kbd>走位</span><span><kbd>右键</kbd>攻击</span></span>
+          </span>
+          <span class="control-detail">左键走位或追敌 · 右键攻击<br />数字键技能 · 空格闪避</span>
+        </label>
+        <label>
+          <input type="radio" name="firstControl" value="xiyou" />
+          <strong>大话西游</strong>
+          <span class="control-figure" aria-hidden="true">
+            <span class="control-mouse-brief"><span><kbd>左键</kbd>走位</span><span><kbd>右键</kbd>攻击</span></span>
+          </span>
+          <span class="control-detail">左键走位或追敌 · 右键攻击<br />数字键技能 · 空格跳跃</span>
+        </label>
+        <label>
+          <input type="radio" name="firstControl" value="diablo" />
+          <strong>暗黑破坏神</strong>
+          <span class="control-figure" aria-hidden="true">
+            <span class="control-mouse-brief"><span><kbd>左键</kbd>攻击</span><span><kbd>右键</kbd>走位</span></span>
+          </span>
+          <span class="control-detail">右键走位或追敌 · 左键攻击<br />数字键技能 · 空格闪避</span>
+        </label>
+        <label>
+          <input type="radio" name="firstControl" value="poe" />
+          <strong>流放之路</strong>
+          <span class="control-figure" aria-hidden="true">
+            <span class="control-mouse-brief"><span><kbd>左键</kbd>攻击</span><span><kbd>右键</kbd>走位</span></span>
+          </span>
+          <span class="control-detail">右键走位或追敌 · 左键攻击<br />数字键技能 · 空格跳跃</span>
         </label>
       </div>
       <p class="control-touch">触屏点地移动，横屏可用左侧摇杆走位。</p>
-      <button type="button" class="menu-action primary" id="control-accept">确认使用 WASD 走位</button>
+      <button type="button" class="menu-action primary" id="control-accept">确认使用 魔兽世界 操作</button>
       <p id="control-note">之后可在「系统设置」中切换操作方式</p>
     </dialog>
     <dialog id="human-verify" class="game-panel verify-panel" aria-labelledby="verify-title" aria-describedby="verify-prompt verify-hint">
@@ -371,9 +413,9 @@
             <summary>操作指南</summary>
             <dl>
               <dt>移动与探索</dt>
-              <dd>电脑默认用 WASD 朝屏幕上、左、下、右跑动，Q 向左前方跑，E 向右前方跑；斜向按键可组合，松键即停，中键转动镜头后移动方向随画面改变。按 F 或直接点击附近的商人、掉落物和交互点执行交互。系统设置可切换到鼠标走位：右键点击或按住地面移动，靠近掉落物自动拾取。电脑空格键默认闪避翻滚，可在系统设置中改为跳跃；按 9 键使用默认的跳跃快捷格。手机沿用点地移动，可点动作栏的「闪避翻滚」（默认第 5 格）或「跳跃」（默认第 9 格）。</dd>
+              <dd>首次进入可在魔兽世界、剑网3、DNF、像素冒险、传奇、大话西游、暗黑破坏神、流放之路中选择操作方式，系统设置可随时切换。键盘走位可用 WASD 或方向键朝屏幕上、左、下、右跑动，Q 向左前方跑，E 向右前方跑；斜向按键可组合，松键即停，中键转动镜头后移动方向随画面改变。按 F 或直接点击附近的商人、掉落物和交互点执行交互。鼠标走位默认右键点击或按住地面移动，也可切换为左键点地、右键攻击；靠近掉落物自动拾取。电脑空格键由所选操作方式决定闪避或跳跃，也可在系统设置中单独调整；按 9 键使用默认的跳跃快捷格。手机沿用点地移动，可点动作栏的「闪避翻滚」（默认第 5 格）或「跳跃」（默认第 9 格）。</dd>
               <dt>战斗</dt>
-              <dd>电脑按 Tab 锁定最近的敌人，再按一次取消。两种走位模式下，用左键普攻点中敌人即可锁定，进入射程且无遮挡时自动攻击，无需按住。左键不会发起追击。默认 WASD 模式下，左右键各有一个战斗槽位，默认都是普通攻击，可在动作栏改绑技能。点击空地只释放动作，不会移动或取消目标。切换到鼠标走位模式后，右键点敌人会追击并自动攻击，右键点地面会取消目标并移动。没有目标时普通攻击可朝点击方向空挥或空射，村外空射消耗弹药但不造成伤害。手枪移动射击伤害降低 20%，移动中仍可换弹。站定且没有手动目标时，会主动攻击射程内无遮挡的怪物，可在系统设置中关闭。按 Esc 可取消目标；手机点地面也可取消，点目标会追击并自动出手。本村只庇护本阵营，守方可攻击村内入侵者并保持保护，但不能从本村攻击村外玩家；入侵敌方村庄不会获得保护。</dd>
+              <dd>电脑按 Tab 锁定最近的敌人，再按一次取消。两种走位模式下，用点击或左键普攻点中敌人即可锁定，进入射程且无遮挡时自动攻击，无需按住。左键不会发起追击。WASD 或方向键布局下，左右键各有一个战斗槽位，默认都是普通攻击，可在动作栏改绑技能；点击空地只释放动作，不会移动或取消目标。切换到鼠标走位模式后，点地移动和点击敌人追击的按键随所选操作方式决定：左键走位用左键点地或点击敌人、右键攻击，右键走位用右键点地或追击、左键攻击；点地移动会取消目标。没有目标时普通攻击可朝点击方向空挥或空射，村外空射消耗弹药但不造成伤害。手枪移动射击伤害降低 20%，移动中仍可换弹。站定且没有手动目标时，会主动攻击射程内无遮挡的怪物，可在系统设置中关闭。按 Esc 可取消目标；手机点地面也可取消，点目标会追击并自动出手。本村只庇护本阵营，守方可攻击村内入侵者并保持保护，但不能从本村攻击村外玩家；入侵敌方村庄不会获得保护。</dd>
               <dt>镜头</dt>
               <dd>电脑版按住中键，或按住 Alt 再用右键拖动，可左右旋转 360° 并上下调整俯角（10°–80°）。双击中键或快速按两下 Alt 平滑回正，恢复 35° 俯角并保留远近。滚轮、双指或「系统设置」里的镜头滑条可调节距离，点「拉近」「拉远」每次调整 2 米。</dd>
               <dt>背包与聊天</dt>

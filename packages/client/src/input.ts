@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MANUAL_ATTACK_KEEPALIVE_MS } from '@mmo/shared';
 import { PointerGestures } from './gestures';
 import type { VirtualJoystick } from './virtualJoystick';
+import type { MouseMoveButton } from './settings';
 
 /** 按住不放时，每隔这么久重新发一次移动目标。 */
 const HOLD_REPEAT_MS = 150;
@@ -66,6 +67,7 @@ export class Input {
   private fixedJoystick = false;
   private fallbackJoystick: VirtualJoystick | null = null;
   private mode: 'mouse' | 'wasd' = 'mouse';
+  private moveButton: MouseMoveButton = 'right';
   private leftSlotDown = false;
   private rightSlotDown = false;
   private lastMouseSkillKeepaliveAt = 0;
@@ -150,7 +152,8 @@ export class Input {
       }
     };
     const beginAttack = (ev: PointerEvent): void => {
-      if (!this.active || (ev.buttons & 1) === 0 || this.rotation) return;
+      const mask = this.mode === 'mouse' && this.moveButton === 'left' ? 2 : 1;
+      if (!this.active || (ev.buttons & mask) === 0 || this.rotation) return;
       const rect = dom.getBoundingClientRect();
       const px = ev.clientX - rect.left, py = ev.clientY - rect.top;
       if (this.mode === 'wasd') {
@@ -170,6 +173,15 @@ export class Input {
         this.lastAttackKeepaliveAt = performance.now();
         this.onAttackState(true);
       }
+    };
+    const beginMouseMove = (ev: PointerEvent): void => {
+      if (!this.active || this.rotation || ev.altKey || (ev.buttons & 1) === 0) return;
+      this.releaseAttack();
+      this.gestures.cancel(ev.pointerId);
+      pressSource = 'mouse';
+      capturePointer(ev.pointerId);
+      const rect = dom.getBoundingClientRect();
+      this.gestures.down(ev.pointerId, false, ev.clientX - rect.left, ev.clientY - rect.top, performance.now());
     };
     const beginMousePick = (ev: PointerEvent): void => {
       if (!this.active || this.rotation || ev.altKey || (ev.buttons & 2) === 0) return;
@@ -205,7 +217,8 @@ export class Input {
       this.lastMiddleClick = null;
       if (this.rotation) this.rotation.click = null;
       if (ev.pointerType === 'mouse' && ev.button === 0) {
-        beginAttack(ev);
+        if (this.mode === 'mouse' && this.moveButton === 'left') beginMouseMove(ev);
+        else beginAttack(ev);
         return;
       }
       if (ev.pointerType === 'mouse' && ev.button === 2) {
@@ -217,7 +230,8 @@ export class Input {
           this.releaseMouseSlots();
           this.gestures.cancel(ev.pointerId);
           if ((ev.buttons & 2) !== 0) void startRotation(ev, 2);
-        } else beginMousePick(ev);
+        } else if (this.mode === 'mouse' && this.moveButton === 'left') beginAttack(ev);
+        else beginMousePick(ev);
         return;
       }
       const touch = ev.pointerType === 'touch';
@@ -305,17 +319,22 @@ export class Input {
       // 浏览器在已有鼠标键按住时，第二个键常只产生 pointermove；按最新按下的键切换操作。
       if (ev.pointerType === 'mouse' && (ev.buttons & 3) === 3 && (ev.button === 0 || ev.button === 2)) {
         if (dom.ownerDocument.elementFromPoint(ev.clientX, ev.clientY) === dom) {
-          if (ev.button === 0) beginAttack(ev);
+          if (this.mode === 'mouse' && this.moveButton === 'left') {
+            if (ev.button === 0) beginMouseMove(ev);
+            else beginAttack(ev);
+          } else if (ev.button === 0) beginAttack(ev);
           else beginMousePick(ev);
         }
         return;
       }
-      if (ev.pointerType === 'mouse' && this.attackPointerId === ev.pointerId && (ev.buttons & 1) === 0) this.releaseAttack();
+      const attackMask = this.mode === 'mouse' && this.moveButton === 'left' ? 2 : 1;
+      const moveMask = this.mode === 'mouse' && this.moveButton === 'left' ? 1 : 2;
+      if (ev.pointerType === 'mouse' && this.attackPointerId === ev.pointerId && (ev.buttons & attackMask) === 0) this.releaseAttack();
       if (ev.pointerType === 'mouse' && this.mode === 'wasd') {
         if ((ev.buttons & 1) === 0) this.releaseMouseSlot(0);
         if ((ev.buttons & 2) === 0) this.releaseMouseSlot(1);
       }
-      if (ev.pointerType === 'mouse' && this.gestures.has(ev.pointerId) && (ev.buttons & 2) === 0) this.gestures.up(ev.pointerId);
+      if (ev.pointerType === 'mouse' && this.gestures.has(ev.pointerId) && (ev.buttons & moveMask) === 0) this.gestures.up(ev.pointerId);
       if (this.active && ev.buttons === 0 && (ev.pointerType === 'mouse' || ev.pointerType === 'pen')) {
         const rect = dom.getBoundingClientRect();
         this.hoverPending = {
@@ -334,14 +353,20 @@ export class Input {
         if (ev.button === 1 && this.rotation?.id === ev.pointerId && this.rotation.button === 1) this.finishRotation(ev);
         if (ev.button === 0) {
           if (this.mode === 'wasd') this.releaseMouseSlot(0);
-          this.releaseAttack(ev.pointerId);
+          else if (this.moveButton === 'left') {
+            if (this.rotation?.id === ev.pointerId && this.rotation.button === 2) this.cancelRotation();
+            else this.gestures.up(ev.pointerId);
+          } else this.releaseAttack(ev.pointerId);
         }
         if (ev.button === 2) {
           if (this.mode === 'wasd') {
             this.releaseMouseSlot(1);
             if (!this.rotation) return;
           }
-          if (this.rotation?.id === ev.pointerId && this.rotation.button === 2) this.cancelRotation();
+          if (this.mode === 'mouse' && this.moveButton === 'left') {
+            if (this.rotation?.id === ev.pointerId && this.rotation.button === 2) this.cancelRotation();
+            else this.releaseAttack(ev.pointerId);
+          } else if (this.rotation?.id === ev.pointerId && this.rotation.button === 2) this.cancelRotation();
           else this.gestures.up(ev.pointerId);
         }
       } else {
@@ -621,6 +646,19 @@ export class Input {
   set controlMode(value: 'mouse' | 'wasd') {
     if (this.mode === value) return;
     this.mode = value;
+    this.cancelNavigation();
+    this.releaseAttack();
+    this.releaseMouseSlots();
+  }
+
+  /** 鼠标走位默认右键移动、左键攻击；传奇类方案可改为左键移动、右键攻击。 */
+  get mouseMoveButton(): MouseMoveButton {
+    return this.moveButton;
+  }
+
+  set mouseMoveButton(value: MouseMoveButton) {
+    if (this.moveButton === value) return;
+    this.moveButton = value;
     this.cancelNavigation();
     this.releaseAttack();
     this.releaseMouseSlots();

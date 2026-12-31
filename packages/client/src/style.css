@@ -2622,6 +2622,9 @@ button.bag-cell { cursor: pointer; }
 .menu-segments.quality-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .menu-segments.space-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .menu-segments.control-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.menu-pref fieldset.control-preset-field legend { float: none; width: 100%; height: auto; margin-bottom: 4px; }
+.menu-segments.control-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; min-width: 0; margin-left: 0; }
+.menu-segments.control-presets label { min-width: 0; padding-inline: 2px; font-size: 12px; text-align: center; }
 .menu-hint { width: 100%; margin: 5px 0 0; color: #aaa58f; font-size: 11px; line-height: 1.45; }
 .menu-segments label { position: relative; display: grid; place-items: center; min-height: var(--control-height); font-size: var(--control-font-size); }
 .menu-segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -2766,6 +2769,7 @@ button.bag-cell { cursor: pointer; }
 @media (max-width: 400px) and (orientation: portrait) {
   .menu-about-links > div { padding-inline: 8px; gap: 8px; }
   .menu-about-links a { font-size: 14px; }
+  .menu-segments.control-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 600px) {
@@ -4849,7 +4853,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 
 /* 只有中间的图示区可滚动，窄屏和横屏均保留确认入口。 */
 .game-panel.control-intro {
-  position: fixed; inset: 0; margin: auto; width: min(608px, calc(100vw - 16px));
+  position: fixed; inset: 0; margin: auto; width: min(900px, calc(100vw - 16px));
   max-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px);
   max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
   padding: 18px 20px 14px; color: var(--cream); overflow: hidden; text-align: center;
@@ -4865,12 +4869,12 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 }
 #control-title::after { transform: scaleX(-1); }
 .control-choices {
-  width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  width: 100%; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
   overflow-y: auto; overscroll-behavior: contain; padding: 4px;
 }
 .control-choices label {
   display: grid; grid-template-columns: auto auto; justify-content: center; align-content: start;
-  align-items: center; gap: 10px 8px; padding: 16px 6px; background: #0e1512b8;
+  align-items: center; gap: 8px 6px; padding: 11px 6px; background: #0e1512b8;
   border: 1px solid #70664d; border-radius: 8px; cursor: pointer; color: var(--cream);
   touch-action: manipulation; user-select: none;
 }
@@ -4883,10 +4887,10 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   border-radius: 50%; border: 1px solid #b2a583; background: #111812; outline: none;
 }
 .control-choices input:checked { background: #ffcf73; border-color: #ffcf73; box-shadow: inset 0 0 0 3px #252416; }
-.control-choices strong { justify-self: start; font-size: 17px; }
+.control-choices strong { justify-self: start; font-size: 15px; }
 .control-figure, .control-detail { grid-column: 1 / -1; }
-.control-figure { display: grid; place-items: center; height: 104px; color: var(--gold); }
-.control-keys { display: grid; grid-template-columns: repeat(3, 2.5em); gap: .38em; font-size: 17px; }
+.control-figure { display: grid; place-items: center; height: 76px; color: var(--gold); }
+.control-keys { display: grid; grid-template-columns: repeat(3, 2.5em); gap: .38em; font-size: 14px; }
 .control-keys kbd {
   display: grid; justify-items: center; align-content: center; gap: .17em; height: 2.5em;
   font: 700 1em/1 var(--font-ui); border: 1px solid currentColor; border-radius: 6px;
@@ -4902,7 +4906,13 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .control-keys kbd:nth-child(4)::before { transform: rotate(45deg); }
 .control-mouse { width: min(100%, 200px); max-height: 100%; }
 .control-mouse text { font: 600 15px var(--font-ui); text-anchor: middle; }
-.control-detail { color: #e0dac6; font-size: 14px; line-height: 1.8; }
+.control-detail { color: #e0dac6; font-size: 12px; line-height: 1.65; }
+.control-mouse-brief { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; max-width: 172px; font-size: 12px; line-height: 1.4; }
+.control-mouse-brief span { display: grid; justify-items: center; gap: 4px; padding: 5px 2px; border: 1px solid #5b5a48; border-radius: 5px; background: #1a241e; color: #e0dac6; }
+.control-mouse-brief kbd {
+  padding: 2px 5px; border: 1px solid currentColor; border-radius: 4px; background: #283028;
+  color: var(--gold); font: 600 11px/1.2 var(--font-ui);
+}
 .control-intro .primary {
   min-height: 44px; width: min(100%, 256px); font-size: 16px; font-weight: 600;
   background: linear-gradient(#496d4d, #233f2b); border-color: var(--gold); touch-action: manipulation;
@@ -4915,6 +4925,9 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 }
 @media (pointer: coarse) {
   .control-intro .control-touch { display: block; }
+}
+@media (max-width: 820px) {
+  .control-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 540px) {
   .game-panel.control-intro { padding: 10px 6px; }

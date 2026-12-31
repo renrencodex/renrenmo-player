@@ -3,21 +3,24 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GAME_PROTOCOL_VERSION, MAP_LAYOUT_VERSION } from '@mmo/shared';
 import { ControlIntro } from '../src/controlIntro';
+import { CONTROL_PRESETS } from '../src/controlPresets';
+import { DEFAULT_SETTINGS } from '../src/settings';
 
 afterEach(() => vi.unstubAllGlobals());
 
-function fixture() {
-  const wasd = { checked: false };
+function fixture(current = DEFAULT_SETTINGS) {
+  const choices = CONTROL_PRESETS.map(preset => ({ value: preset.id, checked: false, focus: vi.fn() }));
   const accept = { textContent: '', onclick: () => {} };
   const dialog = {
     open: false,
-    querySelector: (selector: string) => selector === '#control-accept' ? accept : wasd,
+    querySelector: (selector: string) => selector === '#control-accept' ? accept : null,
+    querySelectorAll: (selector: string) => selector === 'input[name="firstControl"]' ? choices : [],
     showModal() { this.open = true; },
     close() { this.open = false; },
   };
   const apply = vi.fn(), panel = vi.fn();
-  const intro = new ControlIntro(dialog as unknown as HTMLDialogElement, panel, apply);
-  return { dialog, intro, wasd, accept, apply, panel };
+  const intro = new ControlIntro(dialog as unknown as HTMLDialogElement, panel, apply, () => current);
+  return { dialog, intro, choices, accept, apply, panel };
 }
 
 it('新角色确认前断线不保存，换账号不串提示；重载后确认一次，后续登录不再显示', () => {
@@ -29,8 +32,9 @@ it('新角色确认前断线不保存，换账号不串提示；重载后确认�
   const first = fixture();
   first.intro.markNew('玩家A');
   first.intro.showIfPending('玩家A');
-  expect(first.wasd.checked).toBe(true);
-  first.wasd.checked = false;
+  expect(first.choices.find(choice => choice.checked)?.value).toBe('wow');
+  expect(first.accept.textContent).toContain('魔兽世界');
+  for (const choice of first.choices) choice.checked = false;
   first.intro.close();
   first.accept.onclick();
   expect(first.apply).not.toHaveBeenCalled();
@@ -40,24 +44,33 @@ it('新角色确认前断线不保存，换账号不串提示；重载后确认�
   expect(next.dialog.open).toBe(false);
   next.intro.showIfPending('玩家a');
   expect(next.dialog.open).toBe(true);
-  next.wasd.checked = false;
+  next.choices.find(choice => choice.value === 'wow')!.checked = false;
+  next.choices.find(choice => choice.value === 'mir')!.checked = true;
   next.accept.onclick();
   next.accept.onclick();
-  expect(next.apply.mock.calls).toEqual([['mouse']]);
+  expect(next.apply.mock.calls).toEqual([[CONTROL_PRESETS.find(preset => preset.id === 'mir')]]);
   next.intro.showIfPending('玩家A');
   expect(next.dialog.open).toBe(false);
 });
 
-it('禁用本地存储时仍能在当前页面确认默认 WASD', () => {
+it('首次提示按当前设置预选对应方案，禁用本地存储时仍能确认默认魔兽世界', () => {
   vi.stubGlobal('localStorage', undefined);
-  const { intro, dialog, accept, apply } = fixture();
-  intro.markNew('旅人');
-  intro.showIfPending('旅人');
-  expect(dialog.open).toBe(true);
-  accept.onclick();
-  expect(apply.mock.calls).toEqual([['wasd']]);
-  intro.showIfPending('旅人');
-  expect(dialog.open).toBe(false);
+  const custom = fixture({ ...DEFAULT_SETTINGS, controlMode: 'mouse', spaceAction: 'jump', mouseMoveButton: 'left' });
+  custom.intro.markNew('旅人');
+  custom.intro.showIfPending('旅人');
+  expect(custom.dialog.open).toBe(true);
+  expect(custom.choices.find(choice => choice.checked)?.value).toBe('xiyou');
+  custom.accept.onclick();
+  expect(custom.apply.mock.calls[0]![0].id).toBe('xiyou');
+  custom.intro.showIfPending('旅人');
+  expect(custom.dialog.open).toBe(false);
+
+  const fallback = fixture();
+  fallback.intro.markNew('新人');
+  fallback.intro.showIfPending('新人');
+  expect(fallback.choices.find(choice => choice.checked)?.value).toBe('wow');
+  fallback.accept.onclick();
+  expect(fallback.apply.mock.calls[0]![0].id).toBe('wow');
 });
 
 const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
@@ -101,7 +114,7 @@ it.skipIf(!chromiumPath)('新建成功进入场景才提示，键盘选择和确
     });
     await page.goto(server.resolvedUrls!.local[0]);
     const primary = page.locator('#primary-button'), dialog = page.locator('#control-intro');
-    const saved = () => page.evaluate(() => localStorage.getItem('mmo25d.settings.controlMode'));
+    const saved = (key = 'controlMode') => page.evaluate((name: string) => localStorage.getItem('mmo25d.settings.' + name), key);
     await primary.click();
     await page.locator('#overlay[data-view=creation]').waitFor();
     await primary.click();
@@ -110,18 +123,24 @@ it.skipIf(!chromiumPath)('新建成功进入场景才提示，键盘选择和确
     await primary.click();
     await dialog.waitFor({ timeout: 60000 });
     expect(await page.locator('#hud.panel-open').count()).toBe(1);
-    expect(await dialog.locator('[value=wasd]').isChecked()).toBe(true);
+    expect(await dialog.locator('[value=diablo]').isChecked()).toBe(true);
     expect(await saved()).toBe('"mouse"');
-    for (const key of ['Escape', 'w', '1', 'm', 'ArrowRight']) await page.keyboard.press(key);
-    expect(await dialog.locator('[value=mouse]').isChecked()).toBe(true);
-    await page.keyboard.press('ArrowLeft');
+    for (const key of ['Escape', 'w', '1', 'm']) await page.keyboard.press(key);
+    expect(await dialog.locator('[value=diablo]').isChecked()).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    expect(await dialog.locator('[value=poe]').isChecked()).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    expect(await dialog.locator('[value=wow]').isChecked()).toBe(true);
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('control-accept');
     await page.keyboard.press('Enter');
     expect(await dialog.isVisible()).toBe(false);
     expect(await page.locator('#hud.panel-open').count()).toBe(0);
     expect(await saved()).toBe('"wasd"');
-    expect(await page.locator('[name=controlMode][value=wasd]').isChecked()).toBe(true);
+    expect(await saved('spaceAction')).toBe('"dodge"');
+    expect(await saved('movementKeys')).toBe('"wasd"');
+    expect(await saved('mouseMoveButton')).toBe('"right"');
+    expect(await page.locator('[name=controlPreset][value=wow]').isChecked()).toBe(true);
     expect(commands).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
