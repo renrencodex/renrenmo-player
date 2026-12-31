@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WorldLabel } from './worldLabels';
-import { CLIENT_QUEST_INTERACTION_RANGE, CLIENT_WAREHOUSE_RANGE, RELIC, mentorPosition, patrolSites, warehousePosition } from '@mmo/shared';
+import { CLIENT_QUEST_INTERACTION_RANGE, CLIENT_WAREHOUSE_RANGE, RELIC, insideSameHouse, mentorPosition, patrolSites, warehousePosition } from '@mmo/shared';
 import type { Faction, GameMap, Pathfinder, Point, RelicRequest, RelicStatus, ServerMsg, VillageMessage } from '@mmo/shared';
 import type { Hud } from './hud';
 import { updateDisabled, updateHidden, updateText } from './ui';
@@ -121,13 +121,17 @@ export class RelicView {
     this.nextDraw = 0;
   }
   private near(at: Point): boolean {
-    return Math.hypot(this.self.x-at.x, this.self.z-at.z) <= CLIENT_QUEST_INTERACTION_RANGE &&
-      this.finder.lineOfSight(this.self.x,this.self.z,at.x,at.z);
+    return this.withinRange(at, CLIENT_QUEST_INTERACTION_RANGE);
   }
   /** 仓库的客户端交互距离比商人略宽，给走路结束后的位置纠正留余量。 */
   private nearWarehouse(at: Point): boolean {
-    return Math.hypot(this.self.x-at.x, this.self.z-at.z) <= CLIENT_WAREHOUSE_RANGE &&
-      this.finder.lineOfSight(this.self.x,this.self.z,at.x,at.z);
+    return this.withinRange(at, CLIENT_WAREHOUSE_RANGE);
+  }
+  /** 屋内的墙和家具会让贴边站位通不过带角色半径的视线检查，同屋时只看距离。 */
+  private withinRange(at: Point, range: number): boolean {
+    return Math.hypot(this.self.x-at.x, this.self.z-at.z) <= range &&
+      (insideSameHouse(this.map, this.self, at) ||
+        this.finder.lineOfSight(this.self.x,this.self.z,at.x,at.z));
   }
   private nearbyCargo(): RelicStatus['ground'][number] | undefined {
     let nearest: RelicStatus['ground'][number] | undefined;

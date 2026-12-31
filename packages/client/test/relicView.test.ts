@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Scene } from 'three';
-import { emptyMap, mentorPosition, Pathfinder, patrolSites } from '@mmo/shared';
-import type { Point, RelicStatus, VillageMessage } from '@mmo/shared';
+import { emptyMap, generateMap, mentorPosition, Pathfinder, patrolSites, warehousePosition } from '@mmo/shared';
+import type { GameMap, Point, RelicStatus, VillageMessage } from '@mmo/shared';
 import type { Hud } from '../src/hud';
 import { LocalPlayer } from '../src/localPlayer';
 import { RelicView } from '../src/relicView';
@@ -23,15 +23,15 @@ const cargo = { id: '遗迹物资', x: 75, z: 60, expires: 100000 };
 const status: RelicStatus = { stock: 2, guard: false, nextRefill: 300000, ground: [cargo] };
 afterEach(() => vi.unstubAllGlobals());
 
-function setup(at: Point) {
+function setup(at: Point, worldMap: GameMap = map) {
   const element = () => new ElementStub();
   vi.stubGlobal('document', { createElement: element, createElementNS: element, body: element() });
-  const local = new LocalPlayer(map);
+  const local = new LocalPlayer(worldMap);
   local.place(at.x, at.z);
   const move = vi.fn((x: number, z: number) => local.requestMove(x, z));
   const stop = vi.fn(() => local.stopMovement()), send = vi.fn<(_: VillageMessage) => boolean>(() => true);
   const props = { notify: vi.fn(), relicProp: () => undefined };
-  const view = new RelicView(map, new Scene(), {} as Hud, props, new Pathfinder(map), send, move, stop, () => {});
+  const view = new RelicView(worldMap, new Scene(), {} as Hud, props, new Pathfinder(worldMap), send, move, stop, () => {});
   view.faction = 'stonewatch'; view.level = 15;
   view.status(status);
   const update = (now: number) => view.update(local, local.hasMovement, false, now);
@@ -40,6 +40,31 @@ function setup(at: Point) {
 }
 
 describe('护送操作与人物移动', () => {
+  it('在仓廪屋内贴近墙和家具点仓库管理员，也能直接打开仓库', () => {
+    const capital = generateMap(20261127);
+    const at = warehousePosition(capital.size, 'stonewatch');
+    const inside = { x: 373.5, z: 340.8 };
+    expect(Math.hypot(inside.x - at.x, inside.z - at.z)).toBeLessThan(3);
+    expect(new Pathfinder(capital).lineOfSight(inside.x, inside.z, at.x, at.z)).toBe(false);
+    const { view, move, stop } = setup(inside, capital);
+    const open = vi.spyOn(view.panel, 'open').mockImplementation(() => {});
+    view.openWarehouse(at);
+    expect(open).toHaveBeenCalledWith('bank');
+    expect(stop).toHaveBeenCalled();
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it('在训练所屋内贴墙点导师兑换功勋，也能直接打开面板', () => {
+    const capital = generateMap(20261127);
+    const at = mentorPosition(capital.size, 'stonewatch');
+    const inside = { x: 343.5, z: 340.8 };
+    expect(new Pathfinder(capital).lineOfSight(inside.x, inside.z, at.x, at.z)).toBe(false);
+    const { view, move } = setup(inside, capital);
+    const open = vi.spyOn(view.panel, 'open').mockImplementation(() => {});
+    view.mentor('exchange');
+    expect(open).toHaveBeenCalledWith('merit');
+    expect(move).not.toHaveBeenCalled();
+  });
   it('物资状态未变时反复轮询不写日志，开始携带后仍更新按钮和剩余时间', () => {
     const { view, update } = setup(site);
     const writes = vi.fn();

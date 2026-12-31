@@ -90,6 +90,7 @@ import {
   runningJumpWaypoint,
   merchantPosition,
   warehousePosition,
+  insideSameHouse,
   warehouseSlotPrice,
   warehouseUpgradeProblem,
   WAREHOUSE_BASE_SIZE,
@@ -685,7 +686,7 @@ export class World {
         this.messages.broadcastNear(p.id, { t: 'workPose', id: p.id, pose: p.work ?? null });
       },
       worldKey: chestWorldKey(map.seed), objects: map.sites?.objects ?? [],
-      reachable: (p, o) => this.pathfinder.lineOfSight(p.x, p.z, o.at.x, o.at.z),
+      reachable: (p, o) => insideSameHouse(this.map, p, o.at) || this.pathfinder.lineOfSight(p.x, p.z, o.at.x, o.at.z),
       broadcast: msg => this.messages.broadcastAll(msg),
       notice: text => this.messages.broadcastAll(this.chat.systemNotice(text)),
       rest: (p, facing) => {
@@ -1692,7 +1693,7 @@ export class World {
   private nearBountyOfficer(p: Player): boolean {
     const at = bountyOfficerPosition(this.map.size, p.faction!);
     return Math.hypot(at.x - p.x, at.z - p.z) <= WEEKLY_INTERACTION_RANGE &&
-      this.pathfinder.lineOfSight(p.x, p.z, at.x, at.z);
+      (insideSameHouse(this.map, p, at) || this.pathfinder.lineOfSight(p.x, p.z, at.x, at.z));
   }
 
   /** 接取、放弃、刷新和交付都在本村悬赏官旁站定进行。 */
@@ -2927,7 +2928,7 @@ export class World {
 
   private nearQuestPoint(p: Player, point: Point): boolean {
     return Math.hypot(point.x - p.x, point.z - p.z) <= QUEST_INTERACTION_RANGE &&
-      this.pathfinder.lineOfSight(p.x, p.z, point.x, point.z);
+      (insideSameHouse(this.map, p, point) || this.pathfinder.lineOfSight(p.x, p.z, point.x, point.z));
   }
 
   private contractComplete(progress: ContractProgress, offer: ContractOffer): boolean {

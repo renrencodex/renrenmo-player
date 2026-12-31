@@ -194,7 +194,7 @@ function viewSetup(map: GameMap, origin: Point, target: Point, reject = false) {
   const s = setup(map, origin), view: QuestView = Object.create(QuestView.prototype);
   const dialog = { close: vi.fn(), show: vi.fn(), open: false }, notice = { hidden: true, textContent: '', scrollIntoView: vi.fn() };
   Object.assign(view, {
-    navigation: s.navigation, pathfinder: s.pathfinder, move: reject ? () => false : s.move,
+    map, navigation: s.navigation, pathfinder: s.pathfinder, move: reject ? () => false : s.move,
     pendingVisit: null, x: origin.x, z: origin.z, landmarks: [{ ...target, kind: 'mentor', pickId: -20 }],
     dialog, navigationNotice: notice, mentorPoint: target, boardPoint: target, state: null,
     mentor: { update: vi.fn(), say: vi.fn() }, officer: { update: vi.fn(), say: vi.fn() }, officerPoint: target,

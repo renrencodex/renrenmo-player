@@ -3,7 +3,7 @@ import { takeSceneModel, type SceneModels } from './entryModels';
 import { WorldLabel } from './worldLabels';
 import {
   ANCIENT_DRAGON, BOUNTY_OFFICER_NAME, bountyOfficerPosition, CLIENT_QUEST_INTERACTION_RANGE, CLIENT_WEEKLY_RANGE,
-  contractBoardPosition, ELITE_MONSTER_COUNT, ITEMS, MAX_ACTIVE_CONTRACTS, mentorPosition, MONSTERS, patrolSites, SITE_NAMES,
+  contractBoardPosition, ELITE_MONSTER_COUNT, insideSameHouse, ITEMS, MAX_ACTIVE_CONTRACTS, mentorPosition, MONSTERS, patrolSites, SITE_NAMES,
   MILITARY_POINTS, STORY_CHAPTERS, STORY_CONTENT, storyClue, storyReady, placeStorySites,
   WEEKLY_CLEAR_EMBER, WEEKLY_CLEAR_MERIT, WEEKLY_DRAGON_STORY, WEEKLY_ERRORS, WEEKLY_FREE_REFRESHES,
   WEEKLY_REFRESH_COSTS, WEEKLY_SLOTS, WEEKLY_UNLOCK_LEVEL, WEEKLY_UNLOCK_STORY,
@@ -142,7 +142,7 @@ export class QuestView {
   private moving = false;
 
   constructor(
-    map: GameMap,
+    private readonly map: GameMap,
     faction: Faction,
     private readonly hud: Hud,
     scene: THREE.Scene,
@@ -302,6 +302,10 @@ export class QuestView {
     const site = this.landmarks.find(s => s.pickId === id);
     if (!site) return false;
     this.interrupt();
+    if (distance(site, this.x, this.z) <= CLIENT_QUEST_INTERACTION_RANGE && this.canReach(this.x, this.z, site)) {
+      this.visitArrived(site);
+      return true;
+    }
     const result = this.navigation.start({ x: this.x, z: this.z }, site, this.move);
     if (result === 'moving') this.pendingVisit = site;
     else this.navigationFailed(result);
@@ -357,7 +361,20 @@ export class QuestView {
   }
 
   private canReach(x: number, z: number, point: Point): boolean {
-    return this.pathfinder.lineOfSight(x, z, point.x, point.z);
+    return insideSameHouse(this.map, { x, z }, point) || this.pathfinder.lineOfSight(x, z, point.x, point.z);
+  }
+
+  private visitArrived(visit: QuestLandmark): void {
+    if (distance(visit, this.x, this.z) > CLIENT_QUEST_INTERACTION_RANGE || !this.canReach(this.x, this.z, visit)) {
+      this.navigationFailed('unreachable');
+      return;
+    }
+    if (visit.kind === 'mentor') {
+      this.dialog.show(this.state && this.state.storyChapter >= STORY_CHAPTERS.length ? 'review' : 'mentor');
+      this.mentor.say('说说你的发现吧。');
+    } else if (visit.kind === 'clue') this.dialog.show('clue', visit.site);
+    else if (visit.kind === 'officer') this.setCollapsed(false);
+    else { this.setCollapsed(false); this.offers.closest('details')!.open = true; }
   }
 
   private navigationFailed(problem: NavigationProblem): void {
@@ -408,14 +425,7 @@ export class QuestView {
       const result = this.navigation.update({ x, z }, moving, this.move);
       if (result === 'arrived') {
         this.pendingVisit = null;
-        if (distance(visit, x, z) > CLIENT_QUEST_INTERACTION_RANGE || !this.canReach(x, z, visit)) this.navigationFailed('unreachable');
-        else if (visit.kind === 'mentor') {
-          this.dialog.show(this.state && this.state.storyChapter >= STORY_CHAPTERS.length ? 'review' : 'mentor');
-          this.mentor.say('说说你的发现吧。');
-        }
-        else if (visit.kind === 'clue') this.dialog.show('clue', visit.site);
-        else if (visit.kind === 'officer') this.setCollapsed(false);
-        else { this.setCollapsed(false); this.offers.closest('details')!.open = true; }
+        this.visitArrived(visit);
       }
       else if (result !== 'moving' && result !== 'idle') this.navigationFailed(result);
     }

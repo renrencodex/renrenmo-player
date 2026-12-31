@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  bountyOfficerPosition, emptyMap, MONSTERS, questSnapshot, readQuestState, WEEKLY_SLOTS, weeklyOffer, weeklyOffers,
+  bountyOfficerPosition, emptyMap, generateMap, MAP_SIZE, mentorPosition, MONSTERS, Pathfinder, questSnapshot,
+  readQuestState, WEEKLY_SLOTS, weeklyOffer, weeklyOffers,
 } from '@mmo/shared';
 import type { MonsterKind, MonsterSpawn, Point, QuestSnapshot } from '@mmo/shared';
 import type { Hud } from '../src/hud';
@@ -247,6 +248,37 @@ describe('冒险日志里的每周悬赏', () => {
     expect(mine.textContent).toContain('上周遗留');
     expect(mine.querySelectorAll('button[data-weekly-action="abandon"]')).toHaveLength(0);
     expect(mine.querySelectorAll('button[data-weekly-action="turnIn"]')).toHaveLength(1);
+  });
+});
+
+describe('屋内服务点的交互判定', () => {
+  it('在训练所、悬赏所贴墙或家具旁也能与导师、告示牌和悬赏官交互', () => {
+    const capital = generateMap(20261127), finder = new Pathfinder(capital);
+    const mentor = mentorPosition(MAP_SIZE, 'stonewatch');
+    const mentorSpot = { x: 343.5, z: 340.8 };
+    expect(finder.lineOfSight(mentorSpot.x, mentorSpot.z, mentor.x, mentor.z)).toBe(false);
+    const hud = { quest: new FakeElement('section'), setQuestMarkers: vi.fn() } as unknown as Hud;
+    const move = vi.fn(() => true);
+    const view = new QuestView(capital, 'stonewatch', hud, new THREE.Scene(), {} as never, {} as never, undefined,
+      vi.fn(), finder, move, () => true, () => 15);
+    view.setState(makeState());
+    const show = vi.spyOn(view.dialog, 'show');
+
+    view.update(mentorSpot.x, mentorSpot.z, 0, false, 0);
+    expect(view['nearMentor']).toBe(true);
+    expect(view.select(-20)).toBe(true);
+    expect(move).not.toHaveBeenCalled();
+    expect(show).toHaveBeenCalledWith('mentor');
+
+    const houseSpot = { x: 384.2, z: 339.2 };
+    expect(finder.lineOfSight(houseSpot.x, houseSpot.z, officer.x, officer.z)).toBe(false);
+    view.update(houseSpot.x, houseSpot.z, 0, false, 0);
+    expect(view['nearBoard']).toBe(true);
+    expect(view['nearOfficer']).toBe(true);
+    expect(view['weeklyBoard']!.hidden).toBe(false);
+    expect(view.select(-21)).toBe(true);
+    expect(view.select(-23)).toBe(true);
+    expect(move).not.toHaveBeenCalled();
   });
 });
 

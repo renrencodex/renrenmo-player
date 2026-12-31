@@ -63,6 +63,27 @@ export function houseRoom(house: HouseObstacle): CellRect {
   return { x: house.x + 1, z: house.z + 1, w: house.w - 2, d: house.d - 2 };
 }
 
+/**
+ * 两点是否同在一栋房屋的占地内（含墙厚和门洞）。屋内服务点与玩家挤在小房间里时，
+ * 带角色半径的直线视线会被墙和家具误挡，交互判定应在同屋时直接通过。
+ */
+const houseCache = new WeakMap<GameMap, readonly HouseObstacle[]>();
+
+export function insideSameHouse(map: GameMap, a: Point, b: Point): boolean {
+  let houses = houseCache.get(map);
+  if (!houses) {
+    houses = map.obstacles.filter((obstacle): obstacle is HouseObstacle => obstacle.kind === 'house');
+    houseCache.set(map, houses);
+  }
+  for (const obstacle of houses) {
+    const inHouse = (p: Point): boolean =>
+      p.x >= obstacle.x && p.x < obstacle.x + obstacle.w &&
+      p.z >= obstacle.z && p.z < obstacle.z + obstacle.d;
+    if (inHouse(a) && inHouse(b)) return true;
+  }
+  return false;
+}
+
 /** 门洞占两个完整格子，人物和怪物的半径均能通过。 */
 export function houseDoorCells(house: HouseObstacle): readonly Point[] {
   const alongX = house.x + Math.floor((house.w - 2) / 2);

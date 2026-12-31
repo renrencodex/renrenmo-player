@@ -11,7 +11,7 @@ import { isBowShot } from './professionPose';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
 import { professionSpeed, frostSpeedFactor, firearmProblem, isRangerShot, SPARK_MAX_STACKS, talentPointsForLevel } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
-import { RELIC, honorTitle, mentorPosition, CLIENT_QUEST_INTERACTION_RANGE } from '@mmo/shared';
+import { RELIC, honorTitle, mentorPosition, CLIENT_QUEST_INTERACTION_RANGE, insideSameHouse } from '@mmo/shared';
 import { RelicView } from './relicView';
 import { CombatFeedback } from './combatFeedback';
 import { DuelSession } from './duelSession';
@@ -2853,6 +2853,16 @@ export class Game {
     this.hud.setThreat(threatMeter(msg.you, msg.targetId === this.selfId, msg.tauntUntil > 0));
   }
 
+  /** 从通往 NPC 的实际路线末段退到面前，避免按直线方向算出的站位落进墙或家具。 */
+  private npcApproachPoint(target: { x: number; z: number }): { x: number; z: number } {
+    const path = this.pathfinder.findPath(this.local.x, this.local.z, target.x, target.z);
+    if (!path || path.length < 2) return target;
+    const end = path[path.length - 1]!, previous = path[path.length - 2]!;
+    const length = Math.hypot(end.x - previous.x, end.z - previous.z);
+    const ratio = length > 0 ? Math.min(INTERACT_STAND_DISTANCE / length, 1) : 0;
+    return { x: end.x + (previous.x - end.x) * ratio, z: end.z + (previous.z - end.z) * ratio };
+  }
+
   /**
    * 点了商人：已经在他跟前就直接打开商店，否则先走过去。
    * 走过去用的是普通的 moveTo，服务器不知道“去找商人”这回事，它只在买卖时检查离商人够不够近。
@@ -2870,10 +2880,9 @@ export class Game {
       this.platform.show('market');
       return;
     }
-    // 停在商人朝自己这一侧的面前，不站到他身上去。
-    const x = m.x + (dx / distance) * INTERACT_STAND_DISTANCE;
-    const z = m.z + (dz / distance) * INTERACT_STAND_DISTANCE;
-    if (!this.moveToward(x, z)) return;
+    // 沿实际路线停在商人的面前，不把站位算进墙或家具里。
+    const point = this.npcApproachPoint(m);
+    if (!this.moveToward(point.x, point.z)) return;
     this.headingToShop = merchant;
   }
 
@@ -2907,9 +2916,8 @@ export class Game {
       this.relics.openWarehouse(at);
       return;
     }
-    const x = at.x + (dx / distance) * INTERACT_STAND_DISTANCE;
-    const z = at.z + (dz / distance) * INTERACT_STAND_DISTANCE;
-    if (!this.moveToward(x, z)) return;
+    const point = this.npcApproachPoint(at);
+    if (!this.moveToward(point.x, point.z)) return;
     this.headingToWarehouse = npc;
   }
 
@@ -3328,7 +3336,9 @@ export class Game {
     this.relics.update(this.local, this.local.hasMovement, this.selfDead, this.net.serverNow());
     if ((this.quest?.dialog.open || this.military.open) && this.selfFaction) {
       const at = mentorPosition(this.map.size, this.selfFaction);
-      const away = Math.hypot(at.x-this.local.x, at.z-this.local.z) > CLIENT_QUEST_INTERACTION_RANGE;
+      const away = Math.hypot(at.x-this.local.x, at.z-this.local.z) > CLIENT_QUEST_INTERACTION_RANGE ||
+        (!insideSameHouse(this.map, this.local, at) &&
+          !this.pathfinder.lineOfSight(this.local.x, this.local.z, at.x, at.z));
       this.military.setNear(!away && !this.selfDead);
       if (this.quest?.dialog.open) {
         updateHidden(this.quest.dialog.meritButton, away);
