@@ -402,13 +402,13 @@ export interface EffectiveSkill extends SkillDefinition {
 }
 
 /** 技能实级、大师专精与 3/5 级质变的统一计算；所有伤害与冷却都走这里。 */
-export function effectiveSkill(skill: SkillId, rank = 1, masteryPower = 0, masteryCooldown = 0): EffectiveSkill {
+export function effectiveSkill(skill: SkillId, rank = 1, masteryPower = 0, masteryCooldown = 0, bonusCooldown = 0): EffectiveSkill {
   const base = SKILLS[skill];
   const r = Math.max(1, Math.min(SKILL_MAX_RANK, Math.floor(rank)));
   const rule = SKILL_RANK_RULES[skill];
   const mods = [r >= 3 ? rule.rank3.mod : undefined, r >= 5 ? rule.rank5.mod : undefined].filter(Boolean) as SkillRankModifier[];
   let power = 1 + .12 * (r - 1) + masteryPower;
-  let cooldownFactor = 1 - .04 * (r - 1) - masteryCooldown;
+  let cooldownFactor = 1 - .04 * (r - 1) - masteryCooldown - Math.max(0, bonusCooldown);
   let durationFactor = 1;
   let radiusBonus = 0;
   let targetsBonus = 0;

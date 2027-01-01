@@ -2632,7 +2632,7 @@ export class World {
   /** 技能实级 + 天赋专精 + 3/5 级质变后的定义。 */
   private skillEff(p: Player, skill: SkillId) {
     const mastery = skillMastery(p.classId, p.talents.investment, skill);
-    return effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown);
+    return effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown, p.stats.bonus?.cooldownReduction ?? 0);
   }
 
   private sendSkillLevels(p: Player, requestId?: number): void {
@@ -7161,8 +7161,9 @@ export class World {
       if (contribution.damage > killerDamage) { killerDamage = contribution.damage; killer = p; }
       const base = monsterXpMilli(monster.level, !!monster.elite, p.level,
         contribution.damage / xpBasis, this.partyXpBonus(p));
-      const milli = monster.surge ? Math.round(base * RIFT_SURGE.xpMultiplier)
-        : monster.hunter ? Math.round(base * AFK_HUNTER.xpMultiplier) : base;
+      const expBonus = 1 + (p.stats.bonus?.experienceGain ?? 0);
+      const milli = Math.round((monster.surge ? base * RIFT_SURGE.xpMultiplier
+        : monster.hunter ? base * AFK_HUNTER.xpMultiplier : base) * expBonus);
       if (milli > 0 && p.xp < MAX_TOTAL_XP) {
         this.growth.xp(p, monster.elite ? 'elite' : 'monster',
           Math.min(milli, (MAX_TOTAL_XP - p.xp) * XP_SCALE - p.quests.xpRemainder));
@@ -7371,7 +7372,8 @@ export class World {
   private addXp(p: Player, amount: number, source?: 'weekly' | 'dragon' | 'story' | 'contract'): boolean {
     if (amount <= 0 || p.xp >= MAX_TOTAL_XP) return false;
     const allianceBonus = this.platforms.allianceXpBonus(p.characterId);
-    if (allianceBonus > 0) amount = Math.round(amount * (1 + allianceBonus));
+    const equipBonus = p.stats.bonus?.experienceGain ?? 0;
+    if (allianceBonus > 0 || equipBonus > 0) amount = Math.round(amount * (1 + allianceBonus) * (1 + equipBonus));
     if (source) this.growth.xp(p, source, Math.min(amount * XP_SCALE, (MAX_TOTAL_XP - p.xp) * XP_SCALE - p.quests.xpRemainder));
     const oldLevel = p.level;
     p.xp = Math.min(MAX_TOTAL_XP, p.xp + amount);
@@ -7791,7 +7793,10 @@ export class World {
         if (drop.item !== 'gold' && (this.creditWeekly(p, 'collect') || p.questUpdatePending)) this.sendQuests(p);
         return;
       }
-      this.consumeDrop(drop, putInBag(p.bag, drop.item, drop.count, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus));
+      const gain = drop.item === 'gold'
+        ? Math.round(drop.count * (1 + (p.stats.bonus?.goldMaterialGain ?? 0)))
+        : drop.count;
+      this.consumeDrop(drop, putInBag(p.bag, drop.item, gain, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus));
       this.stats.pickedUp++;
       changed = true;
       if (drop.item !== 'gold' && (this.creditWeekly(p, 'collect') || p.questUpdatePending)) weeklyChanged = true;
