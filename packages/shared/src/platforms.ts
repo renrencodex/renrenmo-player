@@ -696,7 +696,9 @@ export function clonePlatformStack(stack: BagStack): BagStack {
     count: stack.count,
     ...(stack.gem ? { gem: stack.gem } : {}),
     ...(stack.affixes?.length ? { affixes: stack.affixes.map(affix => ({ ...affix })) } : {}),
+    ...(stack.bonus?.length ? { bonus: stack.bonus.map(entry => ({ ...entry })) } : {}),
     ...(stack.enhance ? { enhance: stack.enhance } : {}),
+    ...(stack.blessing ? { blessing: stack.blessing } : {}),
   };
 }
 

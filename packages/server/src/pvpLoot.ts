@@ -2,7 +2,7 @@ import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { CharacterClass, BagStack, VillageAssets, TalentState, TalentSpecId } from '@mmo/shared';
-import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readBonusList, readBonusMap, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
+import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readBlessingMap, readBonusList, readBonusMap, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeBlessing, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
 import type { Affix, BonusAffix, BuildingBlueprint, BuildingBlueprintId, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
 import { DragonConflictError } from './dragonStore';
@@ -19,6 +19,8 @@ export interface LootStack {
   bonus?: readonly BonusAffix[];
   /** 装备掉落的铁匠强化等级。 */
   enhance?: number;
+  /** 掉落的强化祝福值层数。 */
+  blessing?: number;
   gem?: import('@mmo/shared').GemId;
   /** 省略时使用普通 PvP 掉落窗口；首领私有奖励用更长的存活时间。 */
   exclusiveMs?: number;
@@ -109,6 +111,7 @@ export async function writeLootTransfer(
     ? transfer.stacks.map((stack, index) => ({
         ...stack, id: lootKey(id, stack.item, index), owner_id: stack.ownerId,
         affixes: stack.affixes ?? null, bonus: stack.bonus ?? null, enhance: stack.enhance ?? 0,
+        blessing: stack.blessing ?? 0,
         exclusive_ms: stack.exclusiveMs, lifetime_ms: stack.lifetimeMs,
         party: stack.party ?? null,
       }))
@@ -171,11 +174,13 @@ export async function writeLootTransfer(
     talent_revision = talent_revision + 1,`
     : skills ? `skill_ranks = $47::jsonb, skill_revision = skill_revision + 1,` : '';
   const gear = readEquipment(state.equipment, state.weapon);
+  const blessingParam = 41 + buildingParams.length + blueprintParams.length;
   // 两条路径共用快照列与参数编号，避免装备、任务等字段只在一种事务里保存。
   const snapshot = `x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
          weapon_gem = $36::text, pickaxe = COALESCE($37::text, pickaxe),
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
-         equipment_affixes = $28::jsonb, equipment_bonus = $40::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
+         equipment_affixes = $28::jsonb, equipment_bonus = $40::jsonb, equipment_enhance = $32::jsonb,
+         equipment_blessing = $${blessingParam}::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
          xp = $15, quests = $16::jsonb, skill_ranks = $38::jsonb, skill_revision = $39,
          updated_at = now()`;
   const receipt = `SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM applied
@@ -225,12 +230,12 @@ export async function writeLootTransfer(
        WHERE id = $2 AND EXISTS (SELECT 1 FROM applied)
        RETURNING id
      ), created AS (
-       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, bonus, enhance, gem, settled_at, public_at, expires_at, party)
-       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.bonus, d.enhance, d.gem, applied.settled_at,
+       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, gem, settled_at, public_at, expires_at, party)
+       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.bonus, d.enhance, d.blessing, d.gem, applied.settled_at,
          applied.settled_at + make_interval(secs => COALESCE(d.exclusive_ms, 30000) / 1000.0),
          applied.settled_at + make_interval(secs => COALESCE(d.lifetime_ms, 60000) / 1000.0),
          d.party
-       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, bonus jsonb, enhance int, gem text, exclusive_ms float8, lifetime_ms float8, party jsonb)
+       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, bonus jsonb, enhance int, blessing int, gem text, exclusive_ms float8, lifetime_ms float8, party jsonb)
        CROSS JOIN applied CROSS JOIN saved
      ), chest_saved AS (
        UPDATE world_chests SET generation = generation + 1,
@@ -273,6 +278,7 @@ export async function writeLootTransfer(
         : skills ? [null, null, null, null, skills.revision, skills.classId, JSON.stringify(skills.ranks)] : []),
       ...buildingParams,
       ...blueprintParams,
+      JSON.stringify(readBlessingMap(state.equipmentBlessing, gear)),
     ],
   );
   const settledAt = result.rows[0]?.settled_at;
@@ -324,7 +330,7 @@ export async function writeLootTransfer(
 
 export async function loadLootStacks(db: Queryable, now: number): Promise<SavedLootStack[]> {
   const result = await db.query(
-    `SELECT id, owner_id, item, count, x, z, affixes, bonus, enhance, gem, party,
+    `SELECT id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, gem, party,
        extract(epoch FROM settled_at)::float8 * 1000 AS settled_at,
        extract(epoch FROM public_at)::float8 * 1000 AS public_at,
        extract(epoch FROM expires_at)::float8 * 1000 AS expires_at
@@ -333,19 +339,21 @@ export async function loadLootStacks(db: Queryable, now: number): Promise<SavedL
     [now],
   );
   const stacks: SavedLootStack[] = [];
-  for (const { id, owner_id, item, count, x, z, affixes, bonus, enhance, gem, party: stored, settled_at, public_at, expires_at } of result.rows) {
+  for (const { id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, gem, party: stored, settled_at, public_at, expires_at } of result.rows) {
     if (isItemId(item) && typeof id === 'string' && typeof owner_id === 'number' &&
       typeof count === 'number' && typeof x === 'number' && typeof z === 'number' && typeof settled_at === 'number' &&
       typeof public_at === 'number' && typeof expires_at === 'number') {
       const rolled = readAffixes(affixes, item);
       const bonusList = readBonusList(bonus, item);
       const level = sanitizeEnhance(enhance);
+      const bless = sanitizeBlessing(blessing);
       const party = readLootParty(stored);
       stacks.push({ key: id, ownerId: owner_id, item, count, x, z,
         ...(weaponGem(item, gem) && { gem: weaponGem(item, gem) }),
         ...(rolled.length ? { affixes: rolled } : {}),
         ...(bonusList.length ? { bonus: bonusList } : {}),
         ...(level ? { enhance: level } : {}),
+        ...(bless ? { blessing: bless } : {}),
         settledAt: settled_at, publicAt: public_at, expiresAt: expires_at,
         ...(party ? { partyEligibleIds: [...party.eligibleIds], partyPublicAt: settled_at + party.publicMs,
           ...(party.reserved ? { reservedFor: {

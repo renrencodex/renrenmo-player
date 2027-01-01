@@ -1263,7 +1263,7 @@ export class Hud {
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
-    bonus: import('@mmo/shared').BonusMap = {}): void {
+    bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}): void {
     const items = bagTotals(bag), weapon = gear.mainHand ?? null;
     this.currentWeapon = weapon;
     const pistol = isPistol(gear);
@@ -1279,7 +1279,7 @@ export class Hud {
     this.firearmPanel.hidden = !pistol;
     this.syncDockClasses();
     this.sparkLabel.hidden = this.chargePips.hidden = !weapon || !ITEMS[weapon].sparkBonus;
-    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem, bonus);
+    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem, bonus, blessing);
     this.shop.setInventory(items, bag.slots);
     this.updateIdleWeapon();
     this.syncPanels();

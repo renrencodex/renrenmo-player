@@ -1083,8 +1083,8 @@ export class Game {
         this.relics.panel.inventory({ gold: msg.gold, slots: msg.slots });
         this.interactions.runes(msg.runes ?? {});
         const forged = this.interactions.inventory({ gold: msg.gold, slots: msg.slots }, msg.lostInPvp,
-          msg.equipment, msg.equipmentEnhance, msg.weaponGem, msg.equipmentAffixes);
-        this.onInventory(msg, msg.equipment, msg.lostInPvp, forged, msg.discarded, msg.equipmentAffixes ?? {}, msg.runes ?? {}, msg.warehouseChange, msg.equipmentEnhance ?? {}, msg.weaponGem, msg.equipmentBonus ?? {});
+          msg.equipment, msg.equipmentEnhance, msg.weaponGem, msg.equipmentAffixes, msg.equipmentBlessing ?? {});
+        this.onInventory(msg, msg.equipment, msg.lostInPvp, forged, msg.discarded, msg.equipmentAffixes ?? {}, msg.runes ?? {}, msg.warehouseChange, msg.equipmentEnhance ?? {}, msg.weaponGem, msg.equipmentBonus ?? {}, msg.equipmentBlessing ?? {});
         break;
       }
       case 'discardError':
@@ -2114,7 +2114,7 @@ export class Game {
    * 扣除确认丢弃和仓库存取的数量后，再判断是否喝了药水并开始冷却。
    */
   private onInventory(bag: Bag, gear: Equipment, lostInPvp = false, forged = false, discarded?: DiscardReceipt,
-    affixes: AffixMap = {}, runes: RunePouch = {}, warehouseChange?: WarehouseBagChange, enhances: EnhanceMap = {}, weaponGem?: import('@mmo/shared').GemId, bonus: import('@mmo/shared').BonusMap = {}): void {
+    affixes: AffixMap = {}, runes: RunePouch = {}, warehouseChange?: WarehouseBagChange, enhances: EnhanceMap = {}, weaponGem?: import('@mmo/shared').GemId, bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}): void {
     const items = bagTotals(bag);
     const before = this.inventory;
     const gearBefore = this.equipment;
@@ -2127,7 +2127,7 @@ export class Game {
     this.buildingPanel?.refreshCost();
     this.equipment = gear;
     this.lastBag = bag;
-    this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances, weaponGem, bonus);
+    this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances, weaponGem, bonus, blessing);
     this.military.setInventory(bag, gear);
     this.platform?.inventoryChanged();
     if (lostInPvp) {

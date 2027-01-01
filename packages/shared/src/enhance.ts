@@ -5,7 +5,7 @@ import {
   ENHANCE_MAX,
   ENHANCE_SUCCESS_BY_TARGET,
 } from './constants';
-import { BAG_SIZE, ITEMS, sanitizeEnhance } from './items';
+import { BAG_SIZE, BLESSING_MAX_STACKS, ITEMS, sanitizeBlessing, sanitizeEnhance } from './items';
 import type { EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
 import { takeFromBag, cloneSlots } from './bag';
 import type { Bag } from './bag';
@@ -23,6 +23,7 @@ export const ENHANCE_ERRORS = {
   range: '请到本村铁匠身边强化。',
   combat: '战斗中不能强化，请先脱战并站定。',
   busy: '上一笔操作还在确认，请稍候。',
+  protect: '保护模式需要额外金币，并只能用于金币强化。',
 } as const;
 export type EnhanceProblem = keyof typeof ENHANCE_ERRORS;
 
@@ -55,6 +56,20 @@ export function enhanceKeepChance(target: number): number {
   const chance = enhanceChance(target);
   if (!chance || chance >= 1) return 0;
   return (1 - chance) * (1 - ENHANCE_DOWNGRADE_CHANCE);
+}
+
+/** 每层祝福值让下次强化成功率 +10%，最多 5 层（+50%）。 */
+export const ENHANCE_BLESSING_STEP = 0.1;
+export function enhanceBlessingBonus(blessing: number): number {
+  return sanitizeBlessing(blessing) * ENHANCE_BLESSING_STEP;
+}
+export function enhanceEffectiveChance(target: number, blessing = 0): number {
+  return Math.min(1, enhanceChance(target) + enhanceBlessingBonus(blessing));
+}
+/** 保护模式预付费：额外支付本次金币费用的 50%，失败时只保持等级不降级。 */
+export const ENHANCE_PROTECT_FEE_RATE = 0.5;
+export function enhanceProtectFee(item: ItemId, target: number): number {
+  return Math.ceil(enhanceCost(item, target) * ENHANCE_PROTECT_FEE_RATE);
 }
 
 /** 品质决定可强化上限；旧装备超过上限时保留当前等级但不能继续强化。 */
@@ -91,12 +106,16 @@ export interface EnhanceRoll {
   to: number;
   success: boolean;
   downgraded: boolean;
+  protected: boolean;
   gold: number;
+  blessingFrom: number;
+  blessingTo: number;
 }
 
 /**
  * 在背包副本上完成整笔强化。随机顺序固定为「成功率 → 失败降级」，
  * 数据库重试时沿用已经算好的结果。距离、职业、战斗状态由世界层再校验。
+ * 祝福值失败 +1 层（最高 5 层），成功后清零；保护模式预付额外 50% 金币，失败不降级。
  */
 export function prepareEnhance(
   bag: Bag,
@@ -105,12 +124,15 @@ export function prepareEnhance(
   target: number,
   random: () => number = Math.random,
   mode: 'gold' | 'ingot' = 'gold',
+  protect = false,
 ): EnhanceRoll | EnhanceProblem {
   if (!Number.isSafeInteger(index) || index < 0 || index >= BAG_SIZE) return 'invalid';
   const stack = bag.slots[index];
   if (!stack || stack.item !== expected || stack.count !== 1) return 'item';
   if (!ITEMS[expected]?.slot) return 'item';
+  if (protect && mode !== 'gold') return 'protect';
   const from = sanitizeEnhance(stack.enhance);
+  const blessingFrom = sanitizeBlessing(stack.blessing);
   const cap = enhanceCap(expected);
   if (from >= cap) return 'max';
   const targetCap = Math.min(cap, ENHANCE_MAX);
@@ -120,14 +142,20 @@ export function prepareEnhance(
     if (!ingots) return 'item';
     const next = { ...bag, slots: cloneSlots(bag.slots) };
     if (!takeFromBag(next, 'forge_ingot', ingots)) return 'ingots';
-    next.slots[index]!.enhance = target;
-    return { bag: next, from, to: target, success: true, downgraded: false, gold: 0, ingots };
+    const updated = next.slots[index]!;
+    updated.enhance = target;
+    delete updated.blessing;
+    return { bag: next, from, to: target, success: true, downgraded: false, protected: false,
+      gold: 0, ingots, blessingFrom, blessingTo: 0 };
   }
-  const gold = enhanceCost(expected, target);
+  const baseGold = enhanceCost(expected, target);
+  const gold = baseGold + (protect ? enhanceProtectFee(expected, target) : 0);
   if (bag.gold < gold) return 'gold';
-  const success = enhanceChance(target) >= 1 || random() < enhanceChance(target);
-  const downgraded = !success && target > 1 && random() < ENHANCE_DOWNGRADE_CHANCE;
+  const effective = enhanceEffectiveChance(target, blessingFrom);
+  const success = effective >= 1 || random() < effective;
+  const downgraded = !success && !protect && target > 1 && random() < ENHANCE_DOWNGRADE_CHANCE;
   const to = success ? target : downgraded ? Math.max(0, from - 1) : from;
+  const blessingTo = success ? 0 : Math.min(BLESSING_MAX_STACKS, blessingFrom + 1);
   const slots = cloneSlots(bag.slots);
   const next = {
     item: stack.item, ...(stack.gem && { gem: stack.gem }),
@@ -135,9 +163,11 @@ export function prepareEnhance(
     ...(stack.affixes?.length ? { affixes: [...stack.affixes] } : {}),
     ...(stack.bonus?.length ? { bonus: [...stack.bonus] } : {}),
     ...(to > 0 ? { enhance: to } : {}),
+    ...(blessingTo > 0 ? { blessing: blessingTo } : {}),
   };
   slots[index] = next;
-  return { bag: { ...bag, gold: bag.gold - gold, slots }, from, to, success, downgraded, gold };
+  return { bag: { ...bag, gold: bag.gold - gold, slots }, from, to, success, downgraded,
+    protected: protect, gold, blessingFrom, blessingTo };
 }
 
 export const ENHANCE_INHERIT_MIN_LEVEL = 1;
@@ -159,7 +189,7 @@ export function prepareEnhanceInherit(bag: Bag, fromIndex: number, toIndex: numb
   const cost = 100 * tier * moved;
   if (bag.gold < cost) return 'gold';
   const next = { ...bag, slots: cloneSlots(bag.slots), gold: bag.gold - cost };
-  const oldStack = next.slots[fromIndex]!; delete oldStack.enhance;
+  const oldStack = next.slots[fromIndex]!; delete oldStack.enhance; delete oldStack.blessing;
   next.slots[toIndex] = { ...next.slots[toIndex]!, enhance: moved };
   return { bag: next, moved, cost };
 }

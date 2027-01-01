@@ -23,7 +23,7 @@ import { isGem, weaponGem } from './items';
 import type { CampRequest } from './forestry';
 import { readSmith } from './mining';
 import type { SmithRequest, WorkPose, Pickaxe } from './mining';
-import type { GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
+import type { BlessingMap, GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
 import type { BonusMap } from './bonusAffixes';
 import type { BonusAffix } from './bonusAffixes';
 import { ENHANCE_ERRORS } from './enhance';
@@ -204,6 +204,8 @@ export interface DropInfo {
   bonus?: readonly BonusAffix[];
   /** 装备掉落携带的铁匠强化等级。 */
   enhance?: number;
+  /** 装备掉落的强化祝福值层数。 */
+  blessing?: number;
   gem?: GemId;
   /** 持久掉落结束个人独占的服务器时间，组队掉落仍需看达标者窗口。 */
   publicAt?: number;
@@ -372,7 +374,7 @@ export type ClientMsg =
   | BuildingClearRequest
   | BuildingSyncRequest
   /** 铁匠强化：只能逐级强化背包里单独一格的装备，失败最多降 1 级。 */
-  | { t: 'enhance'; id: string; index: number; item: ItemId; target: number; mode: 'gold' | 'ingot'; requestId: number; gem?: GemId }
+  | { t: 'enhance'; id: string; index: number; item: ItemId; target: number; mode: 'gold' | 'ingot'; requestId: number; gem?: GemId; protect?: boolean }
   /** 铁匠刻符文：按配方付一次材料，换三个候选符文。重刻会作废当前候选，材料不退。 */
   | { t: 'runeRoll'; id: string; recipe: string }
   /** 从候选里保存一枚进符文袋，其余作废。 */
@@ -535,7 +537,7 @@ export type ServerMsg =
   | { t: 'runeError'; reason: RuneErrorReason }
   /** 一次已确认的强化结果；客户端必须等它到达再更新显示和播放声效。 */
   | { t: 'enhanceResult'; index: number; item: ItemId; from: number; to: number; success: boolean;
-      downgraded: boolean; gold: number; ingots?: number; requestId: number }
+      downgraded: boolean; gold: number; ingots?: number; requestId: number; protected?: true; blessing?: number }
   | { t: 'enhanceError'; reason: EnhanceProblem; requestId: number }
   | { t: 'teleported'; x: number; z: number; portal: string; requestId: number }
   | { t: 'teleportError'; reason: TeleportError; requestId: number }
@@ -622,7 +624,7 @@ export type ServerMsg =
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;
-      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
+      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; equipmentBlessing?: BlessingMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
       equipRequestId?: number; discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
@@ -830,8 +832,10 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
         ? { t: 'teleport', to: m.to, requestId: m.requestId } : null;
     case 'smith': return readSmith(m);
     case 'enhance':
-      if (Object.keys(m).some(k => !['t','id','index','item','target','mode','requestId','gem'].includes(k)) ||
+      if (Object.keys(m).some(k => !['t','id','index','item','target','mode','requestId','gem','protect'].includes(k)) ||
           (m.mode !== 'gold' && m.mode !== 'ingot') || !isPositiveId(m.requestId) ||
+          (m.protect !== undefined && typeof m.protect !== 'boolean') ||
+          (m.protect === true && m.mode !== 'gold') ||
           (m.gem !== undefined && (!isItemId(m.item) || !weaponGem(m.item, m.gem))) ||
           (m.mode === 'ingot' && (!isItemId(m.item) || !ITEMS[m.item].weapon))) return null;
       return typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) && isBagIndex(m.index) &&
@@ -839,7 +843,7 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
         (m.target as number) >= 1 && (m.target as number) <= ENHANCE_MAX
         ? { t: 'enhance', id: m.id, index: m.index, item: m.item, target: m.target as number,
           mode: m.mode, requestId: m.requestId,
-          ...(isGem(m.gem) && { gem: m.gem }) } : null;
+          ...(isGem(m.gem) && { gem: m.gem }), ...(m.protect === true && { protect: true }) } : null;
     case 'applySkillPlan': {
       if (Object.keys(m).length !== 4 || !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
         !Number.isSafeInteger(m.revision) || (m.revision as number) < 0 || (m.revision as number) > 2047 ||
@@ -1221,13 +1225,17 @@ function readServerMsg(value: unknown): ServerMsg | null {
       tauntUntil: m.tauntUntil, top: top as { playerId: number; share: number }[], you };
   }
   if (m.t === 'enhanceResult') {
-    return isPositiveId(m.requestId) && isBagIndex(m.index) && isItemId(m.item) && typeof m.from === 'number' && typeof m.to === 'number' &&
+    if (!(isPositiveId(m.requestId) && isBagIndex(m.index) && isItemId(m.item) && typeof m.from === 'number' && typeof m.to === 'number' &&
       Number.isSafeInteger(m.from) && Number.isSafeInteger(m.to) && m.from >= 0 && m.to >= 0 &&
       m.from <= ENHANCE_MAX && m.to <= ENHANCE_MAX && typeof m.success === 'boolean' &&
-      typeof m.downgraded === 'boolean' && typeof m.gold === 'number' && Number.isSafeInteger(m.gold) && m.gold >= 0
-      ? { t: 'enhanceResult', index: m.index, item: m.item, from: m.from, to: m.to,
-        success: m.success, downgraded: m.downgraded, gold: m.gold, requestId: m.requestId,
-        ...(Number.isSafeInteger(m.ingots) && { ingots: Number(m.ingots) }) } : null;
+      typeof m.downgraded === 'boolean' && typeof m.gold === 'number' && Number.isSafeInteger(m.gold) && m.gold >= 0 &&
+      (m.protected === undefined || typeof m.protected === 'boolean') &&
+      (m.blessing === undefined || (Number.isSafeInteger(m.blessing) && (m.blessing as number) >= 0 && (m.blessing as number) <= 5)))) return null;
+    return { t: 'enhanceResult', index: m.index, item: m.item, from: m.from, to: m.to,
+      success: m.success, downgraded: m.downgraded, gold: m.gold, requestId: m.requestId,
+      ...(Number.isSafeInteger(m.ingots) && { ingots: Number(m.ingots) }),
+      ...(m.protected === true && { protected: true as const }),
+      ...(Number.isSafeInteger(m.blessing) && { blessing: Number(m.blessing) }) };
   }
   if (m.t === 'enhanceError') {
     return isPositiveId(m.requestId) && typeof m.reason === 'string' && Object.hasOwn(ENHANCE_ERRORS, m.reason)

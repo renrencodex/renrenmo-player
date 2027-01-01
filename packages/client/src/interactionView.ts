@@ -157,7 +157,7 @@ export class InteractionView {
   private teleportReady = false;
   private whenArrived: Approach | null = null;
   private onIsle = false;
-  private attempt: { requestId: number; index: number; item: ItemId; target: number; object: WorldObject } | null = null;
+  private attempt: { requestId: number; index: number; item: ItemId; target: number; object: WorldObject; protect?: boolean } | null = null;
   private forgePhase: ForgePhase = 'idle';
   private forgeEligible = false;
   private returningFromBag = false;
@@ -187,7 +187,7 @@ export class InteractionView {
     }
     this.forgePanel = new EnhancePanel(hud.itemTooltip);
     this.forgePanel.onClose = () => this.close();
-    this.forgePanel.onEnhance = (index, item, target, mode) => this.enhance(index, item, target, mode);
+    this.forgePanel.onEnhance = (index, item, target, mode, protect) => this.enhance(index, item, target, mode, protect);
     this.forgePanel.smith.send = request => this.smith(request);
     this.forgePanel.onRollRunes = recipe => this.rollRunes(recipe);
     this.forgePanel.onChooseRune = (offerId, pick) => this.chooseRune(offerId, pick);
@@ -785,29 +785,30 @@ export class InteractionView {
     }
     this.syncForge();
   }
-  private enhance(index: number, item: ItemId, target: number, mode: 'ingot' | 'gold' = 'gold'): void {
+  private enhance(index: number, item: ItemId, target: number, mode: 'ingot' | 'gold' = 'gold', protect = false): void {
     if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state) return;
     if (!isNativeClassItem(this.hud.characterClass, item)) {
       this.forgePanel.feedback(ENHANCE_ERRORS.item, false);
       return;
     }
-    const result = prepareEnhance(this.bag, index, item, target, () => .5, mode);
+    const result = prepareEnhance(this.bag, index, item, target, () => .5, mode, protect);
     if (typeof result === 'string') {
       this.forgePanel.feedback(ENHANCE_ERRORS[result], false);
       return;
     }
     if (!enhanceCost(item, target)) return;
     const requestId = ++this.requestId;
-    this.attempt = { index, item, target, requestId, object: this.selected };
+    this.attempt = { index, item, target, requestId, object: this.selected, protect };
     this.forgePhase = 'confirming';
     this.pending = true;
     this.pendingAt = performance.now();
     this.syncForge();
     this.send({ t: 'enhance', id: this.selected.id, index, item, target, mode, requestId,
+      ...(protect && { protect: true }),
       ...(this.bag.slots[index]?.gem && { gem: this.bag.slots[index]!.gem }) });
   }
   /** 已确认的强化结果；金币与背包由同一笔事务提交后发布。 */
-  enhanceResult(result: { from: number; to: number; success: boolean; downgraded: boolean; requestId: number }): void {
+  enhanceResult(result: { from: number; to: number; success: boolean; downgraded: boolean; requestId: number; protected?: true; blessing?: number }): void {
     if (!this.attempt || result.requestId !== this.attempt.requestId) return;
     const { object, item } = this.attempt;
     this.attempt = null;
@@ -817,14 +818,14 @@ export class InteractionView {
     if (result.success) {
       this.cue('forge', object);
       this.effects.forge(object);
-      this.forgePanel.feedback(`强化成功：${name} 提升到 +${result.to}。`, true);
+      this.forgePanel.feedback(`强化成功：${name} 提升到 +${result.to}，祝福值已清零。`, true);
       if (!this.forgePanel.open) this.notify(`强化成功：${name} +${result.to}`, item);
     } else if (result.downgraded) {
       this.cue('forgeDown', object);
-      this.forgePanel.feedback(`强化失败：${name} 降到 +${result.to}，装备没有破碎。`, false);
+      this.forgePanel.feedback(`强化失败：${name} 降到 +${result.to}，装备没有破碎；祝福值 +${(result.blessing ?? 0) * 10}%。`, false);
     } else {
       this.cue('forgeHold', object);
-      this.forgePanel.feedback(`强化失败：${name} 保持 +${result.to}，装备没有破碎。`, false);
+      this.forgePanel.feedback(`强化失败：${name} 保持 +${result.to}${result.protected ? '（保护生效）' : ''}，装备没有破碎；祝福值 +${(result.blessing ?? 0) * 10}%。`, false);
     }
     this.syncForge();
   }
@@ -915,7 +916,7 @@ export class InteractionView {
     this.noticeUntil = performance.now() + 5000;
   }
   inventory(bag: Bag, lostInPvp = false, equipment: Equipment = {}, enhances: EnhanceMap = {},
-    weaponGem?: GemId, affixes: AffixMap = {}): boolean {
+    weaponGem?: GemId, affixes: AffixMap = {}, blessing: import('@mmo/shared').BlessingMap = {}): boolean {
     if (lostInPvp && this.attempt) {
       this.attempt = null;
       this.forgePhase = 'idle';
@@ -924,7 +925,7 @@ export class InteractionView {
     }
     this.bag = bag;
     if (this.teleportFrom) this.syncTeleport();
-    this.forgePanel.inventory(bag, equipment, enhances, weaponGem, affixes);
+    this.forgePanel.inventory(bag, equipment, enhances, weaponGem, affixes, blessing);
     this.syncForge();
     return false;
   }

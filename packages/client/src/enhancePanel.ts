@@ -16,8 +16,7 @@ import {
   isNativeClassItem,
   combatStats,
   enhanceCap,
-  enhanceChance,
-  enhanceCost, enhanceBonuses, ingotCost,
+  enhanceCost, enhanceBonuses, enhanceEffectiveChance, enhanceProtectFee, ingotCost,
   enhanceName,
   levelDamage,
   matchesEquipped,
@@ -29,7 +28,7 @@ import {
   runeRollProblem,
   sameAffixes,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Bag, BagStack, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, RunePouch } from '@mmo/shared';
+import type { Affix, AffixMap, Bag, BagStack, BlessingMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, RunePouch } from '@mmo/shared';
 import { SmithPanel } from './smithPanel';
 import { equipmentPreview, type ItemTooltip } from './itemTooltip';
 import { rankRequirement } from './militaryBadge';
@@ -57,7 +56,7 @@ function percent(value: number): string {
 }
 const FORGE_SLOT_ORDER: readonly EquipSlot[] = ['mainHand', 'offHand', 'head', 'shoulders', 'chest', 'hands', 'belt', 'legs', 'feet'];
 type ForgeScope = 'all' | 'equipped' | 'bag';
-type ForgeItem = Pick<BagStack, 'item' | 'affixes' | 'gem'> & { enhance: number };
+type ForgeItem = Pick<BagStack, 'item' | 'affixes' | 'gem' | 'blessing'> & { enhance: number };
 type WornEntry = ForgeItem & { kind: 'equipped'; slot: EquipSlot };
 type ForgeEntry = WornEntry | (ForgeItem & { kind: 'bag'; index: number });
 interface PendingUnequip extends WornEntry {
@@ -68,6 +67,7 @@ interface PendingUnequip extends WornEntry {
 
 function sameGear(stack: BagStack | null, entry: ForgeItem): boolean {
   return stack?.item === entry.item && (stack.enhance ?? 0) === entry.enhance &&
+    (stack.blessing ?? 0) === (entry.blessing ?? 0) &&
     stack.gem === entry.gem && sameAffixes(stack.affixes, entry.affixes);
 }
 
@@ -78,8 +78,9 @@ export class EnhancePanel {
   readonly smith = new SmithPanel();
   private readonly method = block('smith-colors forge-method');
   private mode: 'ingot' | 'gold' = 'gold';
+  private protect = false;
   private readonly guarantee = uiText('forge-guarantee', '');
-  onEnhance: (index: number, item: ItemId, target: number, mode: 'gold' | 'ingot') => void = () => {};
+  onEnhance: (index: number, item: ItemId, target: number, mode: 'gold' | 'ingot', protect?: boolean) => void = () => {};
   onRollRunes: (recipe: string) => void = () => {};
   onChooseRune: (offerId: number, pick: number) => void = () => {};
   onCraftRune: (recipe: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2 | 3) => void = () => {};
@@ -96,6 +97,13 @@ export class EnhancePanel {
   private readonly status = block('forge-status');
   private readonly cost = uiText('forge-cost', '');
   private readonly submit = this.createSubmit();
+  private readonly methodButtons = new Map<'gold' | 'ingot', HTMLButtonElement>();
+  private readonly protectButton = button('forge-page-tab forge-protect', '保护模式', () => {
+    if (this.phase !== 'idle' || this.mode !== 'gold') return;
+    this.protect = !this.protect;
+    this.result = null;
+    this.renderDetail();
+  });
   private readonly back = button('forge-back', '‹ 装备列表', () => this.showList());
   private readonly pageTabs = new Map<'enhance' | 'runes' | 'smelt' | 'gems', HTMLButtonElement>();
   private readonly runePage = block('forge-runes');
@@ -117,6 +125,7 @@ export class EnhancePanel {
   private gear: Equipment = {};
   private affixes: AffixMap = {};
   private enhances: EnhanceMap = {};
+  private blessings: BlessingMap = {};
   private weaponGem?: GemId;
   private classId?: CharacterClass;
   private level = 1;
@@ -188,12 +197,17 @@ export class EnhancePanel {
     price.append(uiText('forge-caption', '强化费用'), this.cost);
     actions.append(price, this.submit);
     for (const [key, text] of [['gold','金币强化'], ['ingot','锻铁锭保成']] as const) {
-      this.method.append(button('forge-page-tab', text, () => {
+      const tab = button('forge-page-tab', text, () => {
         if (this.phase !== 'idle') return;
         this.mode = key; this.result = null;
+        if (key === 'ingot') this.protect = false;
         this.renderDetail();
-      }));
+      });
+      this.methodButtons.set(key, tab);
+      this.method.append(tab);
     }
+    this.protectButton.title = '额外支付 50% 金币，失败时不会降级；祝福值仍会累积';
+    this.method.append(this.protectButton);
     footer.append(this.method, this.status, actions, this.guarantee);
     right.append(this.back, this.detail, footer);
 
@@ -278,7 +292,7 @@ export class EnhancePanel {
     this.element.hidden = true;
     if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
   }
-  inventory(bag: Bag, gear: Equipment, enhances: EnhanceMap = {}, weaponGem?: GemId, affixes: AffixMap = {}): void {
+  inventory(bag: Bag, gear: Equipment, enhances: EnhanceMap = {}, weaponGem?: GemId, affixes: AffixMap = {}, blessings: BlessingMap = {}): void {
     const selected = this.selectedEntry();
     const pending = this.unequipping;
     this.bag = bag;
@@ -286,13 +300,14 @@ export class EnhancePanel {
     this.enhances = enhances;
     this.weaponGem = weaponGem;
     this.affixes = affixes;
+    this.blessings = blessings;
     this.renderedSelection = undefined;
-    if (pending && !matchesEquipped(gear, affixes, enhances, pending, { gem: weaponGem })) {
+    if (pending && !matchesEquipped(gear, affixes, enhances, pending, { gem: weaponGem }, {}, blessings)) {
       this.finishUnequip(pending);
     }
     if (selected?.kind === 'bag' && this.stackAt(selected.index)?.item !== selected.item) this.clearSelection();
     if (selected?.kind === 'equipped' && this.selectedEquipped &&
-        !matchesEquipped(gear, affixes, enhances, selected, { gem: weaponGem })) this.clearSelection();
+        !matchesEquipped(gear, affixes, enhances, selected, { gem: weaponGem }, {}, blessings)) this.clearSelection();
     if (this.open) this.render();
   }
 
@@ -360,13 +375,13 @@ export class EnhancePanel {
     const item = this.gear[slot];
     if (!item || !ITEMS[item].slot || !this.classId || !isNativeClassItem(this.classId, item)) return;
     return { kind: 'equipped', slot, item, enhance: this.enhances[slot] ?? 0,
-      affixes: this.affixes[slot], gem: slot === 'mainHand' ? this.weaponGem : undefined };
+      blessing: this.blessings[slot], affixes: this.affixes[slot], gem: slot === 'mainHand' ? this.weaponGem : undefined };
   }
   private bagEntry(index: number): ForgeEntry | undefined {
     const stack = this.stackAt(index);
     if (!stack) return;
     return { kind: 'bag', index, item: stack.item, enhance: stack.enhance ?? 0,
-      gem: stack.gem, affixes: stack.affixes };
+      blessing: stack.blessing, gem: stack.gem, affixes: stack.affixes };
   }
   private selectedEntry(): ForgeEntry | undefined {
     if (this.selectedEquipped) return this.entryFor(this.selectedEquipped);
@@ -449,9 +464,15 @@ export class EnhancePanel {
     if (this.mode === 'ingot') {
       const cost = ingotCost(stack.item, target);
       if (!cost || (bagTotals(this.bag).forge_ingot ?? 0) < cost) return;
-    } else if (this.bag.gold < enhanceCost(stack.item, target)) return;
+      this.protect = false;
+    } else {
+      const cost = enhanceCost(stack.item, target) + (this.protect ? enhanceProtectFee(stack.item, target) : 0);
+      if (this.bag.gold < cost) return;
+    }
     this.result = null;
-    this.onEnhance(this.selectedIndex, stack.item, target, this.mode);
+    const protect = this.mode === 'gold' && this.protect;
+    if (protect) this.onEnhance(this.selectedIndex, stack.item, target, this.mode, true);
+    else this.onEnhance(this.selectedIndex, stack.item, target, this.mode);
   }
   private showPage(page: 'enhance' | 'runes' | 'smelt' | 'gems'): void {
     if (this.unequipping) this.unequipping.follow = false;
@@ -693,9 +714,10 @@ export class EnhancePanel {
         requirement.classList.toggle('level-warning', !canEquip(this.classId!, this.level, entry.item, this.rank));
         const state = uiText('forge-recipe-state', '');
         const target = entry.enhance + 1;
+        const chance = enhanceEffectiveChance(target, entry.blessing ?? 0);
         state.textContent = target > cap ? '已满级' : def.weapon
-          ? `金币 ${percent(enhanceChance(target))} · 保成 ${ingotCost(entry.item, target)} 锭`
-          : `下次成功率 ${percent(enhanceChance(target))}`;
+          ? `金币 ${percent(chance)} · 保成 ${ingotCost(entry.item, target)} 锭`
+          : `下次成功率 ${percent(chance)}${entry.blessing ? `（含祝福 +${entry.blessing * 10}%）` : ''}`;
         content.append(nameRow, requirement, state);
         row.append(icon, content, uiText('forge-recipe-arrow', '›'));
         group.append(row);
@@ -734,19 +756,27 @@ export class EnhancePanel {
     const gold = atMax ? 0 : enhanceCost(item, target);
     if (!def.weapon) this.mode = 'gold';
     const material = this.mode === 'ingot';
-    this.method.hidden = !def.weapon || atMax;
-    Array.from(this.method.children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === Number(material))));
-    const required = material ? ingotCost(item, target) : gold;
+    if (material) this.protect = false;
+    this.method.hidden = atMax;
+    for (const [key, tab] of this.methodButtons) tab.setAttribute('aria-pressed', String(key === this.mode));
+    this.protectButton.hidden = material || atMax;
+    this.protectButton.setAttribute('aria-pressed', String(this.protect));
+    this.protectButton.textContent = '保护模式 +50% 金';
+    const goldBase = gold;
+    const protectFee = !material && this.protect && !atMax ? enhanceProtectFee(item, target) : 0;
+    const required = material ? ingotCost(item, target) : goldBase + protectFee;
     const have = material ? bagTotals(this.bag).forge_ingot ?? 0 : this.bag.gold;
     const currency = material ? '锻铁锭' : '金币';
-    const chance = atMax ? 0 : material ? 1 : enhanceChance(target);
+    const blessingStacks = entry.blessing ?? 0;
+    const chance = atMax ? 0 : material ? 1 : enhanceEffectiveChance(target, blessingStacks);
     this.guarantee.textContent = atMax ? '' : material ? '锻铁锭保成 · 仅消耗锻铁锭' :
+      this.protect ? '保护模式已开启 · 失败不会降级，额外 +50% 金币；祝福值仍会累积。' :
       target === 1 ? '首次强化必定成功' : '金币强化失败时有 50% 概率降 1 级，装备不会破碎。';
     const pending = equipped && this.unequipping?.slot === entry.slot;
     const room = !equipped || bagRoom(this.bag, item, from) > 0;
     const selectionKey = equipped ? `equipped:${entry.slot}` : `bag:${entry.index}`;
     // inventory() 已使旧的装备预览失效，按钮等待状态不需要重建卡片。
-    const key = [selectionKey, this.mode, this.level, pending].join(':');
+    const key = [selectionKey, this.mode, this.protect, this.level, pending, entry.blessing ?? 0].join(':');
     if (this.renderedSelection !== key) {
       this.renderedSelection = key;
       this.tooltip.hide();
@@ -799,7 +829,9 @@ export class EnhancePanel {
       stateTag.dataset.kind = entry.kind;
       head.append(uiText('forge-section-title', '强化信息'), stateTag);
       const levelNeed = uiText('forge-level-need', `目标强化 +${target} / +${ENHANCE_MAX}`);
-      const chanceNeed = uiText('forge-gold-need', atMax ? '已经达到品质强化上限。' : `成功率 ${percent(chance)}${material ? ' · 必定成功' : target > 1 ? ` · 失败 50% 降 1 级、50% 保持` : ' · +0 失败保持'}`);
+      const chanceNeed = uiText('forge-gold-need', atMax ? '已经达到品质强化上限。' : blessingStacks
+        ? `成功率 ${percent(chance)}（祝福 +${blessingStacks * 10}%）${material ? ' · 必定成功' : target > 1 ? ` · 失败 ${this.protect ? '保护生效不降级' : '50% 降 1 级、50% 保持'}` : ' · +0 失败保持'}`
+        : `成功率 ${percent(chance)}${material ? ' · 必定成功' : target > 1 ? ` · 失败 ${this.protect ? '保护生效不降级' : '50% 降 1 级、50% 保持'}` : ' · +0 失败保持'}`);
       const goldNeed = uiText('forge-gold-need', atMax ? '' : `${have} / ${required} ${currency}${have < required ? ` · 缺 ${required - have}` : ' · 已备齐'}`);
       goldNeed.dataset.missing = String(!atMax && have < required);
       requirements.append(head, levelNeed, chanceNeed, goldNeed);
@@ -812,7 +844,7 @@ export class EnhancePanel {
       }
       this.detail.replaceChildren(hero, stats, requirements);
     }
-    this.cost.textContent = atMax ? '已满级' : `${required} ${currency}`;
+    this.cost.textContent = atMax ? '已满级' : `${required} ${currency}${protectFee ? `（含保护 ${protectFee}）` : ''}`;
     const busy = this.busy;
     if (equipped) {
       this.submit.disabled = busy || atMax || !room;

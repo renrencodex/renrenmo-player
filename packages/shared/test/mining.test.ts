@@ -47,7 +47,7 @@ describe('矿石与铁匠', () => {
     const result = prepareEnhance(bag, 0, target.item, 10, () => rolls.shift()!);
     if (typeof result === 'string') throw Error(result);
     expect(result.downgraded).toBe(true);
-    expect(result.bag.slots[0]).toEqual({ ...bag.slots[0], enhance: 8 });
+    expect(result.bag.slots[0]).toEqual({ ...bag.slots[0], enhance: 8, blessing: 1 });
   });
 
   it('一次冶炼、升级矿镐和切割均按实际可用格子原子结算', () => {

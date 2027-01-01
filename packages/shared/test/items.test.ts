@@ -15,7 +15,7 @@ describe('物品', () => {
     expect(attackDamage(null, 0, 'knight')).toBe(10);
     expect(attackDamage('knight_blade_1', 0, 'knight')).toBe(14);
     const gear = { mainHand: 'knight_blade_7' } as const;
-    expect(attackDamage(gear.mainHand, 8, 'knight')).toBe(combatStats(gear, {}, { mainHand: 8 }, 'knight', 30).damage);
+    expect(combatStats(gear, {}, { mainHand: 8 }, 'knight', 30).damage).toBe(Math.round(attackDamage(gear.mainHand, 8, 'knight') * 1.02));
   });
 
   it('isItemId 只认物品表里有的名字', () => {

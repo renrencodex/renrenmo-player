@@ -61,7 +61,7 @@ describe('个人仓库与战团功勋', () => {
     expect(read({ t:'buyWarehouseSlot', slot:1 })).toBeNull();
     const enhanced = { t:'warehouse', direction:'deposit', item:'blade_5', count:1, index:0, expectedEnhance:4 };
     expect(read(enhanced)).toEqual(enhanced);
-    expect(read({ ...enhanced, expectedEnhance:11 })).toBeNull();
+    expect(read({ ...enhanced, expectedEnhance:13 })).toBeNull();
     expect(read({ ...enhanced, fake:true })).toBeNull();
   });
   it('仓库默认 60 格，按真实容量装填，扩容第一格 100 金币并逐格递增', () => {

@@ -8,7 +8,7 @@ import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, pla
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, isNativeClassItem, frostSpeedFactor } from '@mmo/shared';
 import { equipmentAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
 import type { CampRequest, GemId, Pickaxe, ChestState, SmithRequest, MemeMonsterSpawn, MonsterQuadrantId, RareMonsterSpawn, MonsterSkillDef, MonsterSummonSpec, MonsterZoneSpec, MonsterZoneInfo, MonsterAffixId, DamageTag } from '@mmo/shared';
-import type { EnhanceProblem, EnhanceMap, MageSpell, TeleportError } from '@mmo/shared';
+import type { BlessingMap, EnhanceProblem, EnhanceMap, MageSpell, TeleportError } from '@mmo/shared';
 import { prepareEnhance, prepareEnhanceInherit, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
   SPARK_MAX_STACKS, SPARK_LIFETIME_MS, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
 import { LOOT_RESERVE_MS, lootOwnerParty, pickBlendOwner, pickRandomOwner } from '@mmo/shared';
@@ -65,7 +65,7 @@ import {
   armoredDamage, bagRoom, bagTotals, cloneSlots, combatStats, contractBoardPosition,
   lifestealHeal, thornsDamage, THORNS_ARMOR_BREAK_MS,
   equipFromBag, equipmentDrop, FIELD_LOOT, combineGems, decomposeGem,
-  putInBag, readAffixMap, readBag, readBonusMap, readEquipment, sameAffixes, sameBonusList, sortBag, swapBagSlots, takeFromBag, TREASURE_LOOT, unequipToBag,
+  putInBag, readAffixMap, readBag, readBlessingMap, readBonusMap, readEquipment, sameAffixes, sameBonusList, sortBag, swapBagSlots, takeFromBag, TREASURE_LOOT, unequipToBag,
   portalById, portals, teleportCost, TELEPORT_COOLDOWN_MS, TELEPORT_ITEM, TELEPORT_SIGIL_COST, CAPITAL_PORTAL_ID,
   buyProblem,
   DISCARD_COOLDOWN_MS, prepareDiscard, readDiscardRequestId,
@@ -301,6 +301,8 @@ export interface PlayerState {
   equipmentBonus: BonusMap;
   /** 装备位强化等级和词条同理，必须随装备一起存档。 */
   equipmentEnhance: EnhanceMap;
+  /** 装备位强化祝福值。 */
+  equipmentBlessing: BlessingMap;
   /** 符文袋；和背包一样只能由服务器改。 */
   runes: RunePouch;
   /** 手里拿的武器，空手是 null。 */
@@ -330,6 +332,7 @@ interface PlayerProfile extends CharacterProfile {
   equipmentAffixes?: AffixMap;
   equipmentBonus?: BonusMap;
   equipmentEnhance?: EnhanceMap;
+  equipmentBlessing?: BlessingMap;
   runes?: RunePouch;
   characterId: number;
   xp?: number;
@@ -817,7 +820,8 @@ export class World {
           equipment: { ...p.equipment },
           equipmentAffixes: { ...p.equipmentAffixes },
           equipmentBonus: { ...p.equipmentBonus },
-          equipmentEnhance: { ...p.equipmentEnhance }, weaponGem: p.socket.gem, pickaxe: p.pickaxe,
+          equipmentEnhance: { ...p.equipmentEnhance }, equipmentBlessing: { ...p.equipmentBlessing },
+          weaponGem: p.socket.gem, pickaxe: p.pickaxe,
           runes: { ...p.runes },
           weapon: p.equipment.mainHand ?? null,
           xp: p.xp,
@@ -907,6 +911,7 @@ export class World {
     const equipmentAffixes = readAffixMap(profile?.equipmentAffixes, equipment);
     const equipmentBonus = readBonusMap(profile?.equipmentBonus, equipment);
     const equipmentEnhance = readEnhanceMap(profile?.equipmentEnhance, equipment);
+    const equipmentBlessing = readBlessingMap(profile?.equipmentBlessing, equipment);
     const gem = weaponGem(equipment.mainHand, profile?.weaponGem);
     const pickaxe = profile?.pickaxe ?? 'bronze';
     const equipmentPoints = equipmentAttributes(classId, attributes, equipment, gem, equipmentBonus);
@@ -1014,6 +1019,7 @@ export class World {
       equipmentAffixes,
       equipmentBonus,
       equipmentEnhance,
+      equipmentBlessing,
       setRuntime: {
         breakerSpreadReadyAt: 0, oathShield: 0, oathShieldUntil: 0, nextOathShieldAt: now,
         lastStandUntil: 0, lastStandReadyAt: 0, dragonBloodUntil: 0, dragonBloodReadyAt: 0,
@@ -1233,13 +1239,14 @@ export class World {
       const item = p.equipment[slot];
       if (!item || !ITEMS[item].set || canEquip(p.classId, p.publishedLevel, item, rank)) continue;
       removed++;
-      if (!unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, item, p.equipmentEnhance, p.socket, p.equipmentBonus)) {
+      if (!unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, item, p.equipmentEnhance, p.socket, p.equipmentBonus, p.equipmentBlessing)) {
         returnedGear.push({ item, count: 1, affixes: p.equipmentAffixes[slot], bonus: p.equipmentBonus[slot],
-          enhance: p.equipmentEnhance[slot] });
+          enhance: p.equipmentEnhance[slot], blessing: p.equipmentBlessing[slot] });
         delete p.equipment[slot];
         delete p.equipmentAffixes[slot];
         delete p.equipmentBonus[slot];
         delete p.equipmentEnhance[slot];
+        delete p.equipmentBlessing[slot];
       }
       // 进入视野前排除无效部位，不发布其他尚未确认的变动。
       const published = { ...p.publishedEquipment };
@@ -1881,7 +1888,7 @@ export class World {
 
   /** 铁匠强化：整笔在背包副本上结算，落库确认后才发结果；失败最多降 1 级，不破碎。 */
   enhance(id: number, objectId: string, index: number, item: ItemId, target: number, now: number,
-    mode: 'gold' | 'ingot', requestId: number, gem?: GemId): boolean {
+    mode: 'gold' | 'ingot', requestId: number, gem?: GemId, protect = false): boolean {
     const p = this.players.get(id);
     if (!p || !this.acceptWorkshop(p, requestId)) return false;
     const conn = p.conn;
@@ -1894,7 +1901,7 @@ export class World {
     const problem = this.interactions.forgeProblem(p, objectId, now);
     if (problem) return reject(problem);
     if (!isNativeClassItem(p.classId, item)) return reject('item');
-    const result = prepareEnhance(p.bag, index, item, target, this.enhanceRandom, mode);
+    const result = prepareEnhance(p.bag, index, item, target, this.enhanceRandom, mode, protect);
     if (typeof result === 'string') return reject(result);
     p.bag = result.bag;
     if (result.success && this.touchFestivalEvent(p, 'enhance')) p.questUpdatePending = true;
@@ -1905,6 +1912,8 @@ export class World {
     this.commitInventory(p, () => p.conn === conn && conn.send({
       t: 'enhanceResult', requestId, ...(result.ingots && { ingots: result.ingots }), index, item, from: result.from, to: result.to,
       success: result.success, downgraded: result.downgraded, gold: result.gold,
+      ...(result.protected && { protected: true as const }),
+      ...(result.blessingTo > 0 && { blessing: result.blessingTo }),
     }));
     return true;
   }
@@ -4513,7 +4522,7 @@ export class World {
     }
     const mainBefore = p.equipment.mainHand;
     if (p.dead || p.lootWrites || !canEquip(p.classId, p.publishedLevel, item, p.military?.rank) ||
-      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance, p.socket, p.equipmentBonus)) {
+      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance, p.socket, p.equipmentBonus, p.equipmentBlessing)) {
       if (requestId !== undefined) p.conn.send({ t: 'equipError', requestId,
         reason: p.dead ? 'dead' : p.lootWrites ? 'busy' : 'unavailable' });
       return false;
@@ -4532,7 +4541,7 @@ export class World {
     const p = this.players.get(id);
     const mainBefore = p?.equipment.mainHand;
     if (!p || p.dead || p.lootWrites ||
-      !unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, expected, p.equipmentEnhance, p.socket, p.equipmentBonus)) return false;
+      !unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, expected, p.equipmentEnhance, p.socket, p.equipmentBonus, p.equipmentBlessing)) return false;
     if (p.returnCast) this.cancelReturnCast(p, '换装打断了回城卷引导。');
     this.cancelCast(p.id);
     this.cancelReload(p);
@@ -4557,6 +4566,7 @@ export class World {
     if (before.length === p.bag.slots.length && p.bag.slots.every((slot, i) =>
       before[i]?.item === slot?.item && before[i]?.count === slot?.count &&
       before[i]?.gem === slot?.gem && (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0) &&
+      (before[i]?.blessing ?? 0) === (slot?.blessing ?? 0) &&
       sameAffixes(before[i]?.affixes, slot?.affixes) && sameBonusList(before[i]?.bonus, slot?.bonus))) {
       this.sendInventory(p);
     } else this.commitInventory(p);
@@ -4602,6 +4612,7 @@ export class World {
       ...(discarded?.affixes?.length ? { affixes: [...discarded.affixes] } : {}),
       ...(discarded?.gem && { gem: discarded.gem }),
       ...(discarded?.enhance ? { enhance: discarded.enhance } : {}),
+      ...(discarded?.blessing ? { blessing: discarded.blessing } : {}),
       ...point, exclusiveMs: 0, lifetimeMs: DROP_LIFETIME_MS };
     this.transferLoot(p, { kind: 'discard', stacks: [stack] }, now, (transferId, settledAt) => {
       this.restoreLoot({ ...stack, key: lootKey(transferId, stack.item), settledAt,
@@ -4758,7 +4769,7 @@ export class World {
   spawnDrop(item: ItemId, count: number, x: number, z: number, now: number,
     affixes?: readonly Affix[], noCredit = false, partyEligibleIds?: readonly number[],
     reservedFor?: { characterId: number; until: number }, enhance = 0,
-    bonus?: readonly BonusAffix[]): number {
+    bonus?: readonly BonusAffix[], blessing = 0): number {
     // 贴墙的回退点取整后可能越过墙角。即使斜对面的格子可走，也要能从原位直达。
     const rx = round2(x), rz = round2(z);
     const canRound = isWalkable(this.map, rx, rz) && this.pathfinder.lineOfSight(x, z, rx, rz);
@@ -4772,6 +4783,7 @@ export class World {
       ...(affixes?.length ? { affixes: [...affixes] } : {}),
       ...(bonus?.length ? { bonus: [...bonus] } : {}),
       ...(enhance > 0 ? { enhance } : {}),
+      ...(blessing > 0 ? { blessing } : {}),
       pickableAt: now + DROP_PICKUP_DELAY_MS,
       expireAt: now + DROP_LIFETIME_MS,
       ...(noCredit ? { noCredit: true } : {}),
@@ -4783,7 +4795,7 @@ export class World {
   }
 
   restoreLoot(stack: SavedLootStack): void {
-    const { key, ownerId, item, count, x, z, settledAt, affixes, bonus, enhance } = stack;
+    const { key, ownerId, item, count, x, z, settledAt, affixes, bonus, enhance, blessing } = stack;
     const publicAt = stack.publicAt ?? settledAt + PVP_LOOT_EXCLUSIVE_MS;
     const expiresAt = stack.expiresAt ?? settledAt + DROP_LIFETIME_MS;
     // 新落地的堆只带相对时长，读库的堆带绝对时间；两条路径都换算成服务器时钟。
@@ -4796,6 +4808,7 @@ export class World {
       ...(affixes?.length ? { affixes: [...affixes] } : {}),
       ...(bonus?.length ? { bonus: [...bonus] } : {}),
       ...(enhance ? { enhance } : {}), ...(stack.gem && { gem: stack.gem }),
+      ...(blessing ? { blessing } : {}),
       pickableAt: settledAt + DROP_PICKUP_DELAY_MS,
       expireAt: expiresAt,
       persistent: { key, ownerId, publicAt, reserved: false, ownerOnly: publicAt >= expiresAt },
@@ -8100,7 +8113,7 @@ export class World {
       const gain = drop.item === 'gold'
         ? Math.round(drop.count * (1 + (p.stats.bonus?.goldMaterialGain ?? 0)))
         : drop.count;
-      this.consumeDrop(drop, putInBag(p.bag, drop.item, gain, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus));
+      this.consumeDrop(drop, putInBag(p.bag, drop.item, gain, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus, drop.blessing ?? 0));
       this.stats.pickedUp++;
       changed = true;
       if (drop.item !== 'gold' && (this.creditWeekly(p, 'collect') || p.questUpdatePending)) weeklyChanged = true;
@@ -8127,7 +8140,7 @@ export class World {
   private pickUpPersistent(p: Player, drop: Drop, count: number, now: number): void {
     const persistent = drop.persistent!;
     persistent.reserved = true;
-    putInBag(p.bag, drop.item, count, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus);
+    putInBag(p.bag, drop.item, count, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus, drop.blessing ?? 0);
     this.transferLoot(p, { kind: 'pickup', key: persistent.key, before: drop.count, count }, now, () => {
       persistent.reserved = false;
       this.stats.pickedUp++;
@@ -8174,6 +8187,7 @@ export class World {
       ...(Object.keys(p.equipmentAffixes).length ? { equipmentAffixes: { ...p.equipmentAffixes } } : {}),
       ...(Object.keys(p.equipmentBonus).length ? { equipmentBonus: { ...p.equipmentBonus } } : {}),
       ...(Object.keys(p.equipmentEnhance).length ? { equipmentEnhance: { ...p.equipmentEnhance } } : {}),
+      ...(Object.keys(p.equipmentBlessing).length ? { equipmentBlessing: { ...p.equipmentBlessing } } : {}),
       ...(Object.keys(p.runes).length ? { runes: { ...p.runes } } : {}),
       ...(p.diedInPvp ? { lostInPvp: true } : {}), ...(p.discarded ? { discarded: p.discarded } : {}),
       ...(p.warehouseChange ? { warehouseChange: p.warehouseChange } : {}) });

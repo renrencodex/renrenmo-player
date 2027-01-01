@@ -781,11 +781,30 @@ export type Equipment = Partial<Record<EquipSlot, ItemId>>;
 export type AffixMap = Partial<Record<EquipSlot, readonly Affix[]>>;
 /** 已穿戴装备的强化等级，和 Equipment/AffixMap 分槽平行保存。 */
 export type EnhanceMap = Partial<Record<EquipSlot, number>>;
+/** 已穿戴装备的强化祝福值（0–5 层，每层 +10% 成功率），与装备平行保存。 */
+export type BlessingMap = Partial<Record<EquipSlot, number>>;
+export const BLESSING_MAX_STACKS = 5;
 
 export function sanitizeEnhance(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   const level = Math.trunc(value);
   return level <= 0 ? 0 : Math.min(ENHANCE_MAX, level);
+}
+export function sanitizeBlessing(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  const stacks = Math.trunc(value);
+  return stacks <= 0 ? 0 : Math.min(BLESSING_MAX_STACKS, stacks);
+}
+/** 读整份已穿戴祝福值：只保留当前穿着的装备位。 */
+export function readBlessingMap(value: unknown, gear: Equipment): BlessingMap {
+  const map: BlessingMap = {};
+  if (!value || typeof value !== 'object') return map;
+  for (const slot of EQUIP_SLOTS) {
+    if (!gear[slot]) continue;
+    const stacks = sanitizeBlessing((value as Record<string, unknown>)[slot]);
+    if (stacks) map[slot] = stacks;
+  }
+  return map;
 }
 
 /** 品质决定词条档位上限：普通 1 档、精良 2 档、稀有与传奇 3 档。 */

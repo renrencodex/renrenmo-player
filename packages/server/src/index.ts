@@ -95,9 +95,9 @@ interface OnlinePlayer {
 
 /** 玩家当前要存档的状态。死亡状态存成 0 血，下次上线时在出生点满血复活。 */
 function toSave(state: PlayerState): CharacterState {
-  const { x, z, mana, items, weapon, slots, equipment, equipmentAffixes, equipmentBonus, equipmentEnhance, runes, xp, quests } = state;
+  const { x, z, mana, items, weapon, slots, equipment, equipmentAffixes, equipmentBonus, equipmentEnhance, equipmentBlessing, runes, xp, quests } = state;
   return { x, z, mana, focus: state.focus, assets: state.assets, hp: state.dead ? 0 : state.hp, items, weapon, slots, equipment,
-    equipmentAffixes, equipmentBonus, equipmentEnhance, weaponGem: state.weaponGem, pickaxe: state.pickaxe, runes, xp, quests };
+    equipmentAffixes, equipmentBonus, equipmentEnhance, equipmentBlessing, weaponGem: state.weaponGem, pickaxe: state.pickaxe, runes, xp, quests };
 }
 
 async function main(): Promise<void> {
@@ -512,7 +512,7 @@ async function main(): Promise<void> {
         respawning: saved.hp === 0, talents: saved.talents, skillRanks: saved.skillRanks, skillRevision: saved.skillRevision,
         focus: saved.hp === 0 ? undefined : saved.focus,
         mana: saved.hp !== null && saved.hp <= 0 ? undefined : saved.mana, equipmentAffixes: saved.equipmentAffixes,
-        equipmentBonus: saved.equipmentBonus, equipmentEnhance: saved.equipmentEnhance, weaponGem: saved.weaponGem, pickaxe: saved.pickaxe, mines: saved.mines,
+        equipmentBonus: saved.equipmentBonus, equipmentEnhance: saved.equipmentEnhance, equipmentBlessing: saved.equipmentBlessing, weaponGem: saved.weaponGem, pickaxe: saved.pickaxe, mines: saved.mines,
         runes: saved.runes, xp: saved.xp, quests: saved.quests });
     const player: OnlinePlayer = {
       client,
@@ -714,7 +714,7 @@ async function main(): Promise<void> {
           if (client.player) world.smith(client.player.playerId, msg, now);
           break;
         case 'enhance':
-          if (client.player) world.enhance(client.player.playerId, msg.id, msg.index, msg.item, msg.target, now, msg.mode, msg.requestId, msg.gem);
+          if (client.player) world.enhance(client.player.playerId, msg.id, msg.index, msg.item, msg.target, now, msg.mode, msg.requestId, msg.gem, msg.protect);
           break;
         case 'runeRoll':
           if (client.player) world.runeRoll(client.player.playerId, msg.id, msg.recipe, now);

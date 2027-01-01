@@ -13,7 +13,8 @@ function enhancePanel(init: Record<string, unknown> = {}): EnhancePanel {
     element: fakeElement(), classId: 'adventurer', level: 10, rank: undefined, phase: 'idle', blocked: false,
     result: null, selectedIndex: undefined, selectedEquipped: undefined, scope: 'all', query: '', mode: 'gold',
     unequipping: undefined, affixes: {}, onUnequip: vi.fn(), onEnhance: vi.fn(), onBag: vi.fn(),
-    bag: readBag({ gold: 0 }), gear: {}, enhances: {}, weaponGem: undefined,
+    bag: readBag({ gold: 0 }), gear: {}, enhances: {}, weaponGem: undefined, blessings: {}, protect: false,
+    methodButtons: new Map(),
   }, init);
   return panel;
 }

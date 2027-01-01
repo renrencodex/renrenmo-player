@@ -30,7 +30,7 @@ import {
   socketProblem,
   VILLAGE_NAMES,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Appearance, Bag, BagStack, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
+import type { Affix, AffixMap, Appearance, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
 import { EquipCompareDialog } from './equipCompareDialog';
@@ -127,6 +127,7 @@ export class BagPanel {
   private affixes: AffixMap = {};
   private gem?: import('@mmo/shared').GemId;
   private bonus: import('@mmo/shared').BonusMap = {};
+  private blessings: BlessingMap = {};
   private enhances: EnhanceMap = {};
   private runes: RunePouch = {};
   private runePending = false;
@@ -416,12 +417,12 @@ export class BagPanel {
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
-    bonus: import('@mmo/shared').BonusMap = {}): void {
+    bonus: import('@mmo/shared').BonusMap = {}, blessing: BlessingMap = {}): void {
     this.closeContextMenu();
     // 同款互换时原格仍是相同编号，不能继续试穿刚换下的那件。
     const selected = this.previewCandidate;
-    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }) &&
-      matchesEquipped(gear, affixes, enhances, selected, { gem })) this.choice = undefined;
+    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }, this.bonus, this.blessings) &&
+      matchesEquipped(gear, affixes, enhances, selected, { gem }, bonus, blessing)) this.choice = undefined;
     this.bag = bag;
     this.skills?.setGold(bag.gold);
     this.gear = gear;
@@ -429,6 +430,7 @@ export class BagPanel {
     this.runes = runes;
     this.enhances = enhances;
     this.bonus = { ...bonus };
+    this.blessings = { ...blessing };
     this.tooltip.setEquipment(gear, affixes, enhances, gem, bonus);
     // 已确认的背包到了，镶嵌或拆卸的等待结束。
     this.runePending = false;
@@ -1048,7 +1050,7 @@ export class BagPanel {
           else this.onUse?.(id, choice.index);
         },
       );
-      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem });
+      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem }, this.bonus, this.blessings);
       action.disabled = !this.alive || (def.slot ? !trying || !canEquip : def.heal || def.useEffect === 'rations' ? !this.canHeal : !this.canUseOther);
       if (def.slot && !canEquipClass(this.classId, id)) { action.disabled = true; action.textContent = '当前职业不可穿戴'; }
       else if (def.slot && !meetsRank(id, this.rank)) { action.disabled = true; action.textContent = '军衔不足'; }
