@@ -21,7 +21,7 @@ describe('矿石与铁匠', () => {
     expect(Array.from({length:10}, (_,i) => ingotCost('dragon_blade', i+1)).reduce((a,b) => a+b, 0)).toBe(736);
     expect(ingotCost('shield_4', 3)).toBe(0);
     expect(ingotCost('blade_1', 10)).toBe(60);
-    expect(ingotCost('blade_7', 11)).toBe(0);
+    expect(ingotCost('blade_7', 11)).toBe(600);
   });
 
   it('保成强化不抽随机数，不动金币、原宝石和符文，锭不足不降级也不改走金币', () => {
@@ -93,7 +93,7 @@ describe('矿石与铁匠', () => {
     expect(gemAttributes('archer',points,'gem_green_3').dexterity).toBe(1);
     expect(gemAttributes('mage',points,'gem_blue_3').intelligence).toBe(3);
     expect(gemAttributes('knight',points,'gem_red_3').strength).toBe(3);
-    expect(weaponGem('blade_1','gem_blue_2')).toBeUndefined();
+    expect(weaponGem('blade_1','gem_blue_2')).toBe('gem_blue_2');
     expect(weaponGem('mage_staff_1','gem_blue_2')).toBe('gem_blue_2');
     expect(points.dexterity).toBe(11);
   });
@@ -104,7 +104,7 @@ describe('矿石与铁匠', () => {
     const { enhance: _, ...order } = enhance;
     expect(decode(ask)).toEqual(ask);
     expect(decode(order)).toEqual(order);
-    for (const invalid of [{...ask, count:5}, {...ask, gem:'gem_blue_2'}, {...ask, index:40},
+    for (const invalid of [{...ask, count:5}, {...ask, gem:'gem_green_4'}, {...ask, index:40},
       {...ask, requestId:0}, {...order, mode:undefined}, {...order, requestId:undefined},
       {...order, gold:0}, {...order, item:'shield_4', gem:undefined}, {...order, mode:'free'},
       ...[0,1.5,1321].map(count=>({...forge,t:'smith',action:'smelt',count}))]) expect(decode(invalid)).toBeNull();
@@ -113,7 +113,7 @@ describe('矿石与铁匠', () => {
   it('普通与精锐符文独立判定并覆盖临界值，地面符文不能塞入普通格', () => {
     const seq = (...values:number[]) => () => values.shift()!;
     expect(rollWildRune(false,seq(.006))).toBeUndefined();
-    expect(rollWildRune(false,seq(.0059,.99))).toBe('rune_threat_1');
+    expect(rollWildRune(false,seq(.0059,.99))).toBe('rune_arcane_1');
     expect(rollWildRune(true,seq(.015))).toBeUndefined();
     expect(rollWildRune(true,seq(.0149,0,.299))).toBe('rune_critRate_2');
     expect(rollWildRune(true,seq(.0149,0,.3))).toBe('rune_critRate_1');

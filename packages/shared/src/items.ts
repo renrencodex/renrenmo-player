@@ -49,11 +49,11 @@ export const DRAGON_LEGENDARIES = [
 export type DragonLegendary = typeof DRAGON_LEGENDARIES[number];
 /** 军装和拾荒者使用独立的套装编号，旧职业散件的编号不变。 */
 export type SetItemId = `${MilitarySetId}_${ArmorSlot}` | `scavenger_${SetPieceSlot}`;
-export const GEM_COLORS = ['red', 'green', 'blue'] as const;
+export const GEM_COLORS = ['red', 'green', 'blue', 'purple', 'amber', 'cyan'] as const;
 export type GemId = `gem_${typeof GEM_COLORS[number]}_${1 | 2 | 3}`;
 export interface WeaponSocket { gem?: GemId }
-export const GEM_NAMES = { red: '红宝石', green: '绿宝石', blue: '蓝宝石' };
-export const GEM_STATS = { red: '力量', green: '敏捷', blue: '智慧' };
+export const GEM_NAMES = { red: '红宝石', green: '绿宝石', blue: '蓝宝石', purple: '紫水晶', amber: '琥珀', cyan: '青玉' };
+export const GEM_STATS = { red: '力量', green: '敏捷', blue: '智慧', purple: '暴击率', amber: '护甲', cyan: '冷却缩减' };
 export type RuneDrop = `rune_${AffixKind}_${1 | 2}`;
 export type WolfGuardItem = `wolf_guard_${ArmorSlot}`;
 export type ItemId =
@@ -254,7 +254,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   for (const color of GEM_COLORS) for (const tier of [1, 2, 3] as const) {
     add(`gem_${color}_${tier}`, GEM_NAMES[color] + ['','Ⅰ','Ⅱ','Ⅲ'][tier], {
       ...mineral, quality: tier === 3 ? 'rare' : 'fine', tier,
-      description: `镶嵌到${color === 'blue' ? '法师' : '主手'}武器，${GEM_STATS[color]} +${tier}。可在本村铁匠处免费拆卸。`,
+      description: `镶嵌到主手武器，${GEM_STATS[color]} +${tier}。可在本村铁匠处免费拆卸。`,
     });
   }
   for (const kind of AFFIX_KINDS) for (const tier of [1, 2] as const) {
@@ -674,12 +674,19 @@ function defineItems(): Record<ItemId, ItemDef> {
 
 export const ITEMS: Readonly<Record<ItemId, ItemDef>> = defineItems();
 export function isGem(id: unknown): id is GemId {
-  return typeof id === 'string' && /^gem_(red|green|blue)_[123]$/.test(id);
+  return typeof id === 'string' && /^gem_(red|green|blue|purple|amber|cyan)_[123]$/.test(id);
 }
 export function weaponGem(item: ItemId | undefined, gem: unknown): GemId | undefined {
   if (!item || !ITEMS[item]?.weapon || !isGem(gem)) return;
-  if (gem.startsWith('gem_blue') && ITEMS[item].classOnly !== 'mage') return;
   return gem;
+}
+export function gemCombatStats(gem?: GemId): { critRate: number; armorPct: number; cooldownReduction: number } {
+  const tier = gem ? ITEMS[gem].tier : 0;
+  return {
+    critRate: gem?.startsWith('gem_purple') ? tier * .005 : 0,
+    armorPct: gem?.startsWith('gem_amber') ? tier * .01 : 0,
+    cooldownReduction: gem?.startsWith('gem_cyan') ? tier * .005 : 0,
+  };
 }
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 /** 装备不再进随机杂物池，改由 equipmentDrop 按怪物等级分档掉落。 */
@@ -909,18 +916,19 @@ export function attackDamage(weapon: ItemId | null, enhance = 0, classId: Charac
   const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
   return Math.round((PLAYER_ATTACK_DAMAGE + weaponDamage) * CLASS_INFO[classId].attack);
 }
-export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}) {
+export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}, gem?: GemId) {
   const weapon = gear.mainHand ?? null;
   const role = classId ?? 'adventurer';
   const bonusStats = bonusSummary(bonus, gear, classId);
+  const gemStats = gemCombatStats(gem);
   const nativeOf = (id: ItemId) => !classId || isNativeClassItem(classId, id);
   let armor = 0;
   let campHealBonus = 0;
-  let critRate = BASE_CRIT_RATE + bonusStats.critRate;
+  let critRate = BASE_CRIT_RATE + bonusStats.critRate + gemStats.critRate;
   let critDamage = BASE_CRIT_DAMAGE + bonusStats.critDamage;
   let lifesteal = 0;
   let thorns = 0;
-  let pierce = 0, cooldown = 0, bulwark = 0, bloom = 0, surge = 0, execute = 0, arcane = 0;
+  let pierce = 0, cooldown = gemStats.cooldownReduction, bulwark = 0, bloom = 0, surge = 0, execute = 0, arcane = 0;
   let nodeArmorMult = 1;
   // 跨职业装备只提供基础护甲和基础攻击：套装、词条、强化和法杖特效仅在穿戴本职业装备时生效。
   // 不传职业时保持旧调用方（工具与单测）的全装备计算口径。
@@ -993,7 +1001,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   if (hasSetEffect(effects, 'shadow', 4)) critDamage += .1;
   if (role === 'archer' && level >= 20) critRate += .05;
   if (role === 'mage' && level >= 25) mage.spellCritRate += .05;
-  armor = Math.round(armor * nodeArmorMult * setStats.armorMultiplier * CLASS_INFO[role].armor * (1 + armorBonus + bonusStats.armorPct));
+  armor = Math.round(armor * nodeArmorMult * setStats.armorMultiplier * CLASS_INFO[role].armor * (1 + armorBonus + bonusStats.armorPct + gemStats.armorPct));
   campHealBonus += setStats.regen;
   critRate += setStats.critRate;
   lifesteal += setStats.lifesteal;

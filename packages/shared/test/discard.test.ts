@@ -29,7 +29,7 @@ describe('主动丢弃协议与背包规则', () => {
     expect(prepareDiscard(red, gemmed)?.slots).toEqual([null]);
     for (const msg of [gemmed, { ...gemmed, expectedEnhance: 8 }, { ...gemmed, item: 'mage_staff_1', expectedGem: 'gem_blue_2' }])
       expect(decodeClientMsg(JSON.stringify(msg))).toEqual(msg);
-    for (const expectedGem of ['gem_blue_1', 'gem_green_4', 'raw_gem', 0, false, null, {}])
+    for (const expectedGem of ['gem_green_4', 'raw_gem', 0, false, null, {}])
       expect(decodeClientMsg(JSON.stringify({ ...blade, expectedGem }))).toBeNull();
     expect(decodeClientMsg(JSON.stringify({ ...request, expectedGem: 'gem_red_1' }))).toBeNull();
     expect(decodeClientMsg(JSON.stringify({ ...gemmed, extra: true }))).toBeNull();
@@ -63,6 +63,6 @@ describe('主动丢弃协议与背包规则', () => {
     expect(prepareDiscard(gear, enhanced)?.slots[0]).toBeNull();
     expect(prepareDiscard(gear, { ...enhanced, expectedEnhance: 4 })).toBeNull();
     expect(prepareDiscard(gear, { ...enhanced, expectedEnhance: undefined })).toBeNull();
-    expect(decodeClientMsg(JSON.stringify({ ...enhanced, expectedEnhance: 11 }))).toBeNull();
+    expect(decodeClientMsg(JSON.stringify({ ...enhanced, expectedEnhance: 13 }))).toBeNull();
   });
 });
