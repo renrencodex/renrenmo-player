@@ -137,7 +137,7 @@ export async function confirmReshape(db: Queryable, id: number, saved: SavedChar
     INSERT INTO profession_history(character_id, original, chosen)
     SELECT id, to_jsonb(before_change), $3 FROM before_change RETURNING character_id
   ) UPDATE characters SET profession_pending=false, class_id=$3, mana=$4, focus=100, hp=$5,
-    equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, equipment_bonus='{}'::jsonb, equipment_blessing='{}'::jsonb, equipment_sockets='{}'::jsonb, equipment_gems=$15::jsonb, weapon=$8,
+    equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, equipment_bonus='{}'::jsonb, equipment_blessing='{}'::jsonb, equipment_sockets='{}'::jsonb, equipment_gems=$15::jsonb, equipment_awaken='{}'::jsonb, weapon=$8,
     bag_slots=$9::jsonb, items=$10::jsonb, warehouse_slots=$11::jsonb, runes=$12::jsonb,
     profession_parcel=$13::jsonb, weapon_gem=$14, skill_ranks='{}'::jsonb, skill_revision=skill_revision+1,
     talent_spec=NULL, talent_investment='{}'::jsonb, talent_revision=talent_revision+1,

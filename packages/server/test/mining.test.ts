@@ -100,6 +100,27 @@ describe('采矿事务和武器打造', () => {
     expect(w.getPlayer(p.id)?.items.forge_ingot).toBeUndefined();
   });
 
+  it('巨龙传奇可在铁匠处消耗余烬、结晶与金币觉醒，并保存到背包', () => {
+    const w = setup(), p = join(w, { dragon_blade: 1, dragon_ember: 2, dragon_soul_crystal: 1, gold: 600 }, {
+      slots: [
+        { item: 'dragon_blade', count: 1 },
+        { item: 'dragon_ember', count: 2 },
+        { item: 'dragon_soul_crystal', count: 1 },
+      ],
+    });
+    expect(w.awakenItem(p.id, 'forge_test', { item: 'dragon_blade', index: 0 })).toBe(true);
+    expect(w.getPlayer(p.id)?.slots[0]?.awaken).toBe(1);
+    expect(w.getPlayer(p.id)?.items.gold).toBe(100);
+    expect(w.getPlayer(p.id)?.items.dragon_ember).toBeUndefined();
+    expect(w.getPlayer(p.id)?.items.dragon_soul_crystal).toBeUndefined();
+    expect(p.messages.find(m => m.t === 'awakenResult')).toMatchObject({ ok: true, item: 'dragon_blade', level: 1 });
+    p.messages.length = 0;
+    expect(w.awakenItem(p.id, 'forge_test', { item: 'dragon_blade', index: 0 })).toBe(false);
+    expect(p.messages.find(m => m.t === 'awakenResult')).toMatchObject({ ok: false });
+    p.messages.length = 0;
+    expect(w.awakenItem(p.id, 'forge_test', { item: 'blade_1', index: 0 })).toBe(false);
+  });
+
   it('宝石随武器生效，穿戴不回血，卸下按新上限存档', () => {
     const w=setup(), p=join(w,{blade_1:1,gem_red_3:1},{slots:[{item:'blade_1',count:1},{item:'gem_red_3',count:1}]});
     w.smith(p.id,{t:'smith',id:'forge_test',requestId:1,action:'socket',item:'blade_1',index:0,enhance:0,gem:'gem_red_3'},1);

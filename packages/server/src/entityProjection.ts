@@ -35,6 +35,7 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
       ...(e.enhance ? { enhance: e.enhance } : {}),
       ...(e.blessing ? { blessing: e.blessing } : {}),
       ...(e.openedSockets ? { openedSockets: e.openedSockets } : {}),
+      ...(e.awaken ? { awaken: e.awaken } : {}),
       ...(e.persistent && !e.persistent.ownerOnly ? { publicAt: e.persistent.publicAt } : {}),
       ...(e.partyPublicAt !== undefined ? { partyPublicAt: e.partyPublicAt } : {}),
       ...(priority ? { pickupPriority: priority } : {}),

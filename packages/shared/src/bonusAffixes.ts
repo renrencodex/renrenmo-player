@@ -7,8 +7,8 @@
  */
 import type { AttributeKey } from './attributes';
 import type { CharacterClass } from './classes';
-import { EQUIP_SLOTS, ITEMS, equipmentWithItem, isNativeClassItem } from './items';
-import type { Equipment, EquipSlot, ItemId } from './items';
+import { EQUIP_SLOTS, ITEMS, awakeningSummary, equipmentWithItem, isNativeClassItem } from './items';
+import type { AwakenMap, Equipment, EquipSlot, ItemId } from './items';
 import type { AttributePoints } from './attributes';
 import { CLASS_SKILLS } from './progression';
 import type { SkillId } from './progression';
@@ -407,7 +407,7 @@ export interface BonusSummary {
 }
 
 /** 汇总已穿戴装备的随机特殊属性；跨职业装备不生效，数值按词条层硬上限夹取。 */
-export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: CharacterClass): BonusSummary {
+export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: CharacterClass, awaken?: AwakenMap): BonusSummary {
   const summary: BonusSummary = {
     lifePct: 0, armorPct: 0, weaponDamagePct: 0, spellDamagePct: 0,
     critRate: 0, critDamage: 0, cooldownReduction: 0, resourceRegen: 0,
@@ -444,6 +444,17 @@ export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: Charact
   }
   for (const key of Object.keys(summary.attributes) as (keyof AttributePoints)[]) {
     summary.attributes[key] = Math.min(BONUS_NUMERIC_CAPS.attribute, summary.attributes[key]);
+  }
+  if (awaken) {
+    const aw = awakeningSummary(gear, awaken, classId);
+    for (const key of Object.keys(BONUS_AFFIX_DEFS) as BonusAffixId[]) {
+      if (key === 'attribute' || key === 'skillDamage' || key === 'skillCooldown' || key === 'skillEffect') continue;
+      const target = key === 'cooldownReduction' ? 'cooldownReduction' : key;
+      const add = aw[target as keyof typeof aw];
+      if (typeof add === 'number' && add > 0) (summary as unknown as Record<string, number>)[key] =
+        Math.min(EQUIPMENT_TOTAL_CAPS[key as keyof typeof EQUIPMENT_TOTAL_CAPS] ?? BONUS_NUMERIC_CAPS[key as keyof typeof BONUS_NUMERIC_CAPS] ?? Infinity,
+          (summary as unknown as Record<string, number>)[key]! + add);
+    }
   }
   return summary;
 }

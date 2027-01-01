@@ -23,7 +23,7 @@ import { gemAllowed, isGem } from './items';
 import type { CampRequest } from './forestry';
 import { readSmith } from './mining';
 import type { SmithRequest, WorkPose, Pickaxe } from './mining';
-import type { BlessingMap, GemId, GemMap, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId, SocketMap } from './items';
+import type { AwakenMap, BlessingMap, GemId, GemMap, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId, SocketMap } from './items';
 import type { BonusMap } from './bonusAffixes';
 import type { BonusAffix } from './bonusAffixes';
 import { ENHANCE_ERRORS } from './enhance';
@@ -206,6 +206,8 @@ export interface DropInfo {
   enhance?: number;
   /** 装备掉落的强化祝福值层数。 */
   blessing?: number;
+  /** 巨龙传奇觉醒阶数。 */
+  awaken?: number;
   gem?: GemId;
   gems?: readonly GemId[];
   /** 持久掉落结束个人独占的服务器时间，组队掉落仍需看达标者窗口。 */
@@ -384,6 +386,8 @@ export type ClientMsg =
   | { t: 'runeSocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeUnsocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeOpen'; id: string; target: RuneTarget }
+  /** 巨龙传奇觉醒：在铁匠处消耗龙心余烬、龙魂结晶与金币提升一阶。 */
+  | { t: 'awakenItem'; id: string; target: RuneTarget }
   | { t: 'runeCraft'; id: string; recipe: string; kind: AffixKind; tier: 1 | 2 | 3 }
   | { t: 'runeMerge'; id: string; kind: AffixKind; tier: 1 | 2 }
   | { t: 'gemAction'; id: string; action: 'combine' | 'decompose'; gem: GemId }
@@ -541,6 +545,7 @@ export type ServerMsg =
   | { t: 'enhanceResult'; index: number; item: ItemId; from: number; to: number; success: boolean;
       downgraded: boolean; gold: number; ingots?: number; requestId: number; protected?: true; blessing?: number }
   | { t: 'enhanceError'; reason: EnhanceProblem; requestId: number }
+  | { t: 'awakenResult'; ok: boolean; text: string; item?: ItemId; level?: number }
   | { t: 'teleported'; x: number; z: number; portal: string; requestId: number }
   | { t: 'teleportError'; reason: TeleportError; requestId: number }
   | BuildingResultMessage
@@ -626,7 +631,7 @@ export type ServerMsg =
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;
-      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; equipmentBlessing?: BlessingMap; equipmentSockets?: SocketMap; equipmentGems?: GemMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
+      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; equipmentBlessing?: BlessingMap; equipmentSockets?: SocketMap; equipmentGems?: GemMap; equipmentAwaken?: AwakenMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
       equipRequestId?: number; discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
@@ -1140,6 +1145,11 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return target && Object.keys(m).length === 3 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id)
         ? { t: 'runeOpen', id: m.id, target } : null;
     }
+    case 'awakenItem': {
+      const target = readRuneTarget(m.target);
+      return target && Object.keys(m).length === 3 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id)
+        ? { t: 'awakenItem', id: m.id, target } : null;
+    }
     case 'sortBag':
       return { t: m.t };
     case 'swapBag':
@@ -1247,6 +1257,12 @@ function readServerMsg(value: unknown): ServerMsg | null {
   if (m.t === 'enhanceError') {
     return isPositiveId(m.requestId) && typeof m.reason === 'string' && Object.hasOwn(ENHANCE_ERRORS, m.reason)
       ? { t: 'enhanceError', reason: m.reason as EnhanceProblem, requestId: m.requestId } : null;
+  }
+  if (m.t === 'awakenResult') {
+    return typeof m.ok === 'boolean' && typeof m.text === 'string' && m.text.length <= 120 &&
+      (m.item === undefined || isItemId(m.item)) &&
+      (m.level === undefined || Number.isSafeInteger(m.level) && (m.level as number) >= 0 && (m.level as number) <= 3)
+      ? { t: 'awakenResult', ok: m.ok, text: m.text, ...(m.item ? { item: m.item } : {}), ...(typeof m.level === 'number' ? { level: m.level } : {}) } : null;
   }
   return value as ServerMsg;
 }

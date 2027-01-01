@@ -31,10 +31,10 @@ import {
   SLOT_NAMES,
   socketProblem,
   gemSocketCount,
-  stackGemList,
+  stackGemList, isAwakenable, awakeningDescription, AWAKENING_MAX_LEVEL, AWAKENING_COSTS,
   VILLAGE_NAMES,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Appearance, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
+import type { Affix, AffixMap, Appearance, AwakenMap, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
 import { EquipCompareDialog } from './equipCompareDialog';
@@ -95,6 +95,7 @@ export class BagPanel {
   onSocket?: (target: RuneTarget, rune: Affix) => void;
   onUnsocket?: (target: RuneTarget, rune: Affix) => void;
   onRuneOpen?: (target: RuneTarget) => void;
+  onAwaken?: (target: RuneTarget) => void;
   private readonly preview = new CharacterPreview({ inspectHead: true, bagPreview: true });
   private readonly name = uiText('armory-name', '');
   private readonly rankLabel = uiText('own-rank', '');
@@ -135,6 +136,7 @@ export class BagPanel {
   private blessings: BlessingMap = {};
   private equipmentSockets: SocketMap = {};
   private equipmentGems: GemMap = {};
+  private equipmentAwaken: AwakenMap = {};
   private enhances: EnhanceMap = {};
   private runes: RunePouch = {};
   private runePending = false;
@@ -203,7 +205,7 @@ export class BagPanel {
       socket.addEventListener('contextmenu', ev => this.openEquipmentMenu(ev, slot, socket));
       this.tooltip.bind(socket, () => {
         const candidate = this.previewCandidate;
-        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem, this.bonus, candidate?.bonus, candidate ? stackGemList(candidate) : undefined, this.equipmentGems);
+        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem, this.bonus, candidate?.bonus, candidate ? stackGemList(candidate) : undefined, this.equipmentGems, this.equipmentAwaken, candidate?.awaken);
       });
       this.sockets.set(slot, socket);
       stage.append(socket);
@@ -424,7 +426,7 @@ export class BagPanel {
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
-    bonus: import('@mmo/shared').BonusMap = {}, blessing: BlessingMap = {}, sockets: SocketMap = {}, gemMap: GemMap = {}): void {
+    bonus: import('@mmo/shared').BonusMap = {}, blessing: BlessingMap = {}, sockets: SocketMap = {}, gemMap: GemMap = {}, awakenMap: AwakenMap = {}): void {
     this.closeContextMenu();
     // 同款互换时原格仍是相同编号，不能继续试穿刚换下的那件。
     const nextGems: GemMap = {};
@@ -432,8 +434,8 @@ export class BagPanel {
       if (list?.length) nextGems[slot] = [...list];
     if (!Object.keys(nextGems).length && gem && gear.mainHand) nextGems.mainHand = [gem];
     const selected = this.previewCandidate;
-    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets, this.equipmentGems) &&
-      matchesEquipped(gear, affixes, enhances, selected, { gem }, bonus, blessing, sockets, nextGems)) this.choice = undefined;
+    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets, this.equipmentGems, this.equipmentAwaken) &&
+      matchesEquipped(gear, affixes, enhances, selected, { gem }, bonus, blessing, sockets, nextGems, awakenMap)) this.choice = undefined;
     this.bag = bag;
     this.skills?.setGold(bag.gold);
     this.gear = gear;
@@ -444,6 +446,7 @@ export class BagPanel {
     this.blessings = { ...blessing };
     this.equipmentSockets = { ...sockets };
     this.equipmentGems = nextGems;
+    this.equipmentAwaken = { ...awakenMap };
     this.tooltip.setEquipment(gear, affixes, enhances, this.gem, bonus);
     // 已确认的背包到了，镶嵌或拆卸的等待结束。
     this.runePending = false;
@@ -540,7 +543,7 @@ export class BagPanel {
     const stack = this.bag.slots[choice.index];
     if (stack?.item !== choice.item) return null;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, choice.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems, this.equipmentAwaken, stack.awaken);
     return request && typeof this.tooltip.comparisonModel === 'function'
       ? this.tooltip.comparisonModel(request) : null;
   }
@@ -724,7 +727,7 @@ export class BagPanel {
         cell.dataset.upgrade = 'true';
       }
       cell.addEventListener('contextmenu', ev => this.openItemMenu(ev, item, index, cell));
-      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stackGemList(stack).length ? { gems: stackGemList(stack) } : {}), ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(enhance ? { enhance } : {}) }));
+      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stackGemList(stack).length ? { gems: stackGemList(stack) } : {}), ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(enhance ? { enhance } : {}), ...(stack.awaken ? { awaken: stack.awaken } : {}) }));
       this.addDragSource(cell, index, !filtered && this.alive && !this.busy);
       if (!filtered) this.addDropTarget(cell, index);
       cell.append(itemIcon(item));
@@ -761,7 +764,7 @@ export class BagPanel {
     if (!def.slot || !canEquip(this.classId, this.level, stack.item, this.rank)) return false;
     if (typeof this.tooltip.comparisonModel !== 'function') return false;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, stack.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems, this.equipmentAwaken, stack.awaken);
     const model = request && this.tooltip.comparisonModel(request);
     return model?.comparison?.summary === '属性提升';
   }
@@ -1033,6 +1036,10 @@ export class BagPanel {
     if (def.requiredLevel && choice) title.firstElementChild?.append(
       uiText(locked ? 'level-warning' : 'detail-note', ` · ${def.requiredLevel} 级`));
     if (locked && !choice) title.append(uiText('level-warning', `卸下后需 ${def.requiredLevel} 级才能重新穿戴`));
+    if (isAwakenable(id)) {
+      const level = choice ? this.bag.slots[choice.index]?.awaken ?? 0 : slot ? this.equipmentAwaken[slot] ?? 0 : 0;
+      title.append(uiText('detail-note', `传奇觉醒 ${level} 阶 · ${awakeningDescription(id, level)}`));
+    }
     if (def.set) {
       const need = uiText(meetsRank(id, this.rank) ? 'detail-note' : 'level-warning', rankRequirement(id, this.rank));
       need.prepend(rankEmblem(EQUIPMENT_SETS[def.set].requiredRank));
@@ -1066,7 +1073,7 @@ export class BagPanel {
           else this.onUse?.(id, choice.index);
         },
       );
-      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets, this.equipmentGems);
+      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets, this.equipmentGems, this.equipmentAwaken);
       action.disabled = !this.alive || (def.slot ? !trying || !canEquip : def.heal || def.useEffect === 'rations' ? !this.canHeal : !this.canUseOther);
       if (def.slot && !canEquipClass(this.classId, id)) { action.disabled = true; action.textContent = '当前职业不可穿戴'; }
       else if (def.slot && !meetsRank(id, this.rank)) { action.disabled = true; action.textContent = '军衔不足'; }
@@ -1112,6 +1119,18 @@ export class BagPanel {
       ? choice ? { item: id, index: choice.index } : slot ? { item: id, slot } : null
       : null;
     const runes = runeTarget ? this.renderRunes(id, runeTarget) : null;
+    if (runeTarget && isAwakenable(id) && (choice || slot)) {
+      const level = 'index' in runeTarget
+        ? this.bag.slots[runeTarget.index]?.awaken ?? 0
+        : this.equipmentAwaken[runeTarget.slot] ?? 0;
+      const awake = button('armory-action', level >= AWAKENING_MAX_LEVEL ? '已满觉醒' : `觉醒至 ${level + 1} 阶`,
+        () => this.onAwaken?.(runeTarget));
+      awake.disabled = !this.alive || this.busy || level >= AWAKENING_MAX_LEVEL;
+      const cost = AWAKENING_COSTS[Math.min(AWAKENING_MAX_LEVEL - 1, level)]!;
+      const row = block('rune-row');
+      row.append(uiText('detail-note', `觉醒消耗：龙心余烬 ×${cost.ember}、龙魂结晶 ×${cost.crystal}、${cost.gold} 金币`), awake);
+      actions.append(row);
+    }
     if (inDialog) {
       const model = this.compareModel();
       const comparison = model ? renderItemComparison(model) : null;

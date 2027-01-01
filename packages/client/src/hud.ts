@@ -310,6 +310,7 @@ export class Hud {
   onRuneSocket: ((target: RuneTarget, rune: Affix) => void) | null = null;
   onRuneUnsocket: ((target: RuneTarget, rune: Affix) => void) | null = null;
   onRuneOpen: ((target: RuneTarget) => void) | null = null;
+  onAwaken: ((target: RuneTarget) => void) | null = null;
   onBuy: ((item: ItemId, count: number) => void) | null = null;
   onSell: ((item: ItemId, count: number, index?: number, expectedEnhance?: number) => void) | null = null;
   onPanelSound: (() => void) | null = null;
@@ -703,6 +704,7 @@ export class Hud {
     this.bag.onSocket = (target, rune) => this.onRuneSocket?.(target, rune);
     this.bag.onUnsocket = (target, rune) => this.onRuneUnsocket?.(target, rune);
     this.bag.onRuneOpen = (target) => this.onRuneOpen?.(target);
+    this.bag.onAwaken = (target) => this.onAwaken?.(target);
     this.bag.onSell = (item, index) => this.shop.requestSale(item, 1, index);
     this.bag.onSwap = (from, to) => this.onSwap?.(from, to);
     this.bag.onDiscard = request => this.onDiscard?.(request) ?? false;
@@ -1265,7 +1267,7 @@ export class Hud {
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
-    bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}, sockets: import('@mmo/shared').SocketMap = {}, gems: import('@mmo/shared').GemMap = {}): void {
+    bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}, sockets: import('@mmo/shared').SocketMap = {}, gems: import('@mmo/shared').GemMap = {}, awaken: import('@mmo/shared').AwakenMap = {}): void {
     const items = bagTotals(bag), weapon = gear.mainHand ?? null;
     this.currentWeapon = weapon;
     const pistol = isPistol(gear);
@@ -1281,7 +1283,7 @@ export class Hud {
     this.firearmPanel.hidden = !pistol;
     this.syncDockClasses();
     this.sparkLabel.hidden = this.chargePips.hidden = !weapon || !ITEMS[weapon].sparkBonus;
-    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem, bonus, blessing, sockets, gems);
+    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem, bonus, blessing, sockets, gems, awaken);
     this.shop.setInventory(items, bag.slots);
     this.updateIdleWeapon();
     this.syncPanels();

@@ -4,7 +4,7 @@ import type {
   MonsterCastInfo, MonsterKind, MonsterSkillDef, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
   DiscardReceipt, CombatMotion, ThreatTable, WarehouseBagChange,
 } from '@mmo/shared';
-import type { Affix, AffixMap, BlessingMap, BonusAffix, BonusMap, GemMap, RunePouch, SocketMap } from '@mmo/shared';
+import type { Affix, AffixMap, AwakenMap, BlessingMap, BonusAffix, BonusMap, GemMap, RunePouch, SocketMap } from '@mmo/shared';
 import type { BattleContributions } from './contributions';
 import type { DragonReward } from './dragonChallenge';
 import type { MonsterHabitat } from './monsterSpawns';
@@ -139,6 +139,8 @@ export interface Player extends EntityBase {
   socket: import('@mmo/shared').WeaponSocket;
   equipmentGems: GemMap;
   publishedGems: GemMap;
+  equipmentAwaken: AwakenMap;
+  publishedAwaken: AwakenMap;
   restAt?: Point;
   villageRest?: RestRecovery;
   readonly kind: 'player';
@@ -515,6 +517,8 @@ export interface Drop {
   blessing?: number;
   /** 掉落的装备已额外开启的符文孔数。 */
   openedSockets?: number;
+  /** 掉落的巨龙传奇觉醒阶数。 */
+  awaken?: number;
   gem?: import('@mmo/shared').GemId;
   gems?: readonly import('@mmo/shared').GemId[];
   persistent?: { key: string; ownerId: number; publicAt: number; reserved: boolean; ownerOnly: boolean };

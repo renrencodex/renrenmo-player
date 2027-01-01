@@ -166,6 +166,7 @@ export function prepareEnhance(
     ...(to > 0 ? { enhance: to } : {}),
     ...(blessingTo > 0 ? { blessing: blessingTo } : {}),
     ...(stack.openedSockets ? { openedSockets: stack.openedSockets } : {}),
+    ...(stack.awaken ? { awaken: stack.awaken } : {}),
   };
   slots[index] = next;
   return { bag: { ...bag, gold: bag.gold - gold, slots }, from, to, success, downgraded,

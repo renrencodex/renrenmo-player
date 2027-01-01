@@ -17,11 +17,11 @@ import {
   levelDamage,
   QUALITY_NAMES,
   setInfoFor,
-  sameAffixes, sameGemList, gemSocketCount,
+  sameAffixes, sameGemList, gemSocketCount, isAwakenable, awakeningDescription,
   SLOT_NAMES,
   threatRuneBonus,
 } from '@mmo/shared';
-import type { Affix, AffixMap, AttributePoints, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, Quality } from '@mmo/shared';
+import type { Affix, AffixMap, AttributePoints, AwakenMap, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, Quality } from '@mmo/shared';
 import { ATTRIBUTE_LABELS, itemAttributes, itemIcon, uiText, weaponRangeLabel } from './ui';
 import { weaponEnchantment } from './enchantments';
 
@@ -95,6 +95,8 @@ export interface ItemTooltipRequest {
   gem?: GemId;
   /** 多个宝石孔内的全部宝石。 */
   gems?: readonly GemId[];
+  /** 巨龙传奇觉醒阶数。 */
+  awaken?: number;
 }
 
 function tooltipGems(request: Pick<ItemTooltipRequest, 'gem' | 'gems'>): GemId[] {
@@ -137,6 +139,7 @@ export function equipmentSlotTooltipRequest(
   candidateEnhance = 0, equippedGem?: GemId, candidateGem?: GemId,
   bonusMap?: import('@mmo/shared').BonusMap, candidateBonus?: readonly BonusAffix[],
   candidateGems?: readonly GemId[], equippedGems?: GemMap,
+  awakenMap?: AwakenMap, candidateAwaken?: number,
 ): ItemTooltipRequest | null {
   const preview = equipmentPreview(equipment, affixes, enhances,
     candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem, gems: candidateGems }, equippedGem, bonusMap);
@@ -150,9 +153,11 @@ export function equipmentSlotTooltipRequest(
     : equippedGems?.[slot] ?? (slot === 'mainHand' && equippedGem ? [equippedGem] : []);
   const gem = listed[0] ?? (candidateNow ? undefined : slot === 'mainHand' ? preview.gem : undefined);
   const itemBonus = candidateNow && candidateBonus?.length ? candidateBonus : bonusMap?.[slot];
+  const awaken = candidateNow ? candidateAwaken : awakenMap?.[slot];
   return { item, ...(gem && { gem }), ...(listed.length ? { gems: [...listed] } : {}),
     equipped: preview.slot !== slot, ...(itemAffixes ? { affixes: itemAffixes } : {}),
-    ...(level ? { enhance: level } : {}), ...(itemBonus?.length ? { bonus: itemBonus } : {}) };
+    ...(level ? { enhance: level } : {}), ...(itemBonus?.length ? { bonus: itemBonus } : {}),
+    ...(awaken && isAwakenable(item) ? { awaken } : {}) };
 }
 
 type TooltipOwner = object | string | number;
@@ -273,6 +278,7 @@ export function buildItemTooltip(
   if (def.useEffect) stats.push({ label: '使用效果', value: def.description ?? '使用后生效' });
   if (def.requiredLevel) stats.push({ label: '需求等级', value: `${def.requiredLevel} 级`,
     ...(level < def.requiredLevel ? { tone: 'bad' as const } : {}) });
+  if (isAwakenable(item)) stats.push({ label: '传奇觉醒', value: awakeningDescription(item, request.awaken ?? 0) });
   if (def.set) stats.push({ label: '军衔', value: rankRequirement(item, rank),
     ...(!meetsRank(item, rank) ? { tone: 'bad' as const } : {}) });
   if (def.weapon?.brokenMonsterBonus) stats.push({ label: '破甲伤害', value: `+${Math.round(def.weapon.brokenMonsterBonus * 100)}%` });

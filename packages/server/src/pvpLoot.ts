@@ -2,7 +2,7 @@ import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { CharacterClass, BagStack, VillageAssets, TalentState, TalentSpecId } from '@mmo/shared';
-import { readGemList, isItemId, readAffixMap, readAffixes, readBag, readBlessingMap, readBonusList, readBonusMap, readEnhanceMap, readEquipment, readGemMap, readRunePouch, readSocketMap, readTalentState, sanitizeBlessing, sanitizeEnhance, sanitizeOpenedSockets, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
+import { readGemList, isItemId, readAffixMap, readAffixes, readBag, readBlessingMap, readBonusList, readBonusMap, readEnhanceMap, readAwakenMap, readEquipment, readGemMap, readRunePouch, readSocketMap, readTalentState, sanitizeAwakening, sanitizeBlessing, sanitizeEnhance, sanitizeOpenedSockets, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
 import type { Affix, BonusAffix, BuildingBlueprint, BuildingBlueprintId, ChestState, GemId, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
 import { DragonConflictError } from './dragonStore';
@@ -27,6 +27,8 @@ export interface LootStack {
   gem?: GemId;
   /** 装备携带的全部宝石。 */
   gems?: readonly GemId[];
+  /** 巨龙传奇觉醒阶数。 */
+  awaken?: number;
   /** 省略时使用普通 PvP 掉落窗口；首领私有奖励用更长的存活时间。 */
   exclusiveMs?: number;
   lifetimeMs?: number;
@@ -117,7 +119,7 @@ export async function writeLootTransfer(
         ...stack, id: lootKey(id, stack.item, index), owner_id: stack.ownerId,
         affixes: stack.affixes ?? null, bonus: stack.bonus ?? null, enhance: stack.enhance ?? 0,
         blessing: stack.blessing ?? 0, sockets: stack.openedSockets ?? 0,
-        gems: stack.gems?.length ? stack.gems : stack.gem ? [stack.gem] : null,
+        gems: stack.gems?.length ? stack.gems : stack.gem ? [stack.gem] : null, awaken: stack.awaken ?? 0,
         exclusive_ms: stack.exclusiveMs, lifetime_ms: stack.lifetimeMs,
         party: stack.party ?? null,
       }))
@@ -183,12 +185,13 @@ export async function writeLootTransfer(
   const blessingParam = 41 + buildingParams.length + blueprintParams.length;
   const socketParam = blessingParam + 1;
   const gemParam = socketParam + 1;
+  const awakenParam = gemParam + 1;
   // 两条路径共用快照列与参数编号，避免装备、任务等字段只在一种事务里保存。
   const snapshot = `x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
          weapon_gem = $36::text, pickaxe = COALESCE($37::text, pickaxe),
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
          equipment_affixes = $28::jsonb, equipment_bonus = $40::jsonb, equipment_enhance = $32::jsonb,
-         equipment_blessing = $${blessingParam}::jsonb, equipment_sockets = $${socketParam}::jsonb, equipment_gems = $${gemParam}::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
+         equipment_blessing = $${blessingParam}::jsonb, equipment_sockets = $${socketParam}::jsonb, equipment_gems = $${gemParam}::jsonb, equipment_awaken = $${awakenParam}::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
          xp = $15, quests = $16::jsonb, skill_ranks = $38::jsonb, skill_revision = $39,
          updated_at = now()`;
   const receipt = `SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM applied
@@ -238,12 +241,12 @@ export async function writeLootTransfer(
        WHERE id = $2 AND EXISTS (SELECT 1 FROM applied)
        RETURNING id
      ), created AS (
-       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, sockets, gem, gems, settled_at, public_at, expires_at, party)
-       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.bonus, d.enhance, d.blessing, d.sockets, d.gem, d.gems, applied.settled_at,
+       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, sockets, gem, gems, awaken, settled_at, public_at, expires_at, party)
+       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.bonus, d.enhance, d.blessing, d.sockets, d.gem, d.gems, d.awaken, applied.settled_at,
          applied.settled_at + make_interval(secs => COALESCE(d.exclusive_ms, 30000) / 1000.0),
          applied.settled_at + make_interval(secs => COALESCE(d.lifetime_ms, 60000) / 1000.0),
          d.party
-       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, bonus jsonb, enhance int, blessing int, sockets int, gem text, gems jsonb, exclusive_ms float8, lifetime_ms float8, party jsonb)
+       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, bonus jsonb, enhance int, blessing int, sockets int, gem text, gems jsonb, awaken int, exclusive_ms float8, lifetime_ms float8, party jsonb)
        CROSS JOIN applied CROSS JOIN saved
      ), chest_saved AS (
        UPDATE world_chests SET generation = generation + 1,
@@ -289,6 +292,7 @@ export async function writeLootTransfer(
       JSON.stringify(readBlessingMap(state.equipmentBlessing, gear)),
       JSON.stringify(readSocketMap(state.equipmentSockets, gear)),
       JSON.stringify(readGemMap(state.equipmentGems, gear)),
+      JSON.stringify(readAwakenMap(state.equipmentAwaken, gear)),
     ],
   );
   const settledAt = result.rows[0]?.settled_at;
@@ -340,7 +344,7 @@ export async function writeLootTransfer(
 
 export async function loadLootStacks(db: Queryable, now: number): Promise<SavedLootStack[]> {
   const result = await db.query(
-    `SELECT id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, sockets, gem, gems, party,
+    `SELECT id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, sockets, gem, gems, awaken, party,
        extract(epoch FROM settled_at)::float8 * 1000 AS settled_at,
        extract(epoch FROM public_at)::float8 * 1000 AS public_at,
        extract(epoch FROM expires_at)::float8 * 1000 AS expires_at
@@ -349,7 +353,7 @@ export async function loadLootStacks(db: Queryable, now: number): Promise<SavedL
     [now],
   );
   const stacks: SavedLootStack[] = [];
-  for (const { id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, sockets, gem, gems, party: stored, settled_at, public_at, expires_at } of result.rows) {
+  for (const { id, owner_id, item, count, x, z, affixes, bonus, enhance, blessing, sockets, gem, gems, awaken, party: stored, settled_at, public_at, expires_at } of result.rows) {
     if (isItemId(item) && typeof id === 'string' && typeof owner_id === 'number' &&
       typeof count === 'number' && typeof x === 'number' && typeof z === 'number' && typeof settled_at === 'number' &&
       typeof public_at === 'number' && typeof expires_at === 'number') {
@@ -359,6 +363,7 @@ export async function loadLootStacks(db: Queryable, now: number): Promise<SavedL
       const level = sanitizeEnhance(enhance);
       const bless = sanitizeBlessing(blessing);
       const openedSockets = sanitizeOpenedSockets(sockets);
+      const awakenLevel = sanitizeAwakening(awaken);
       const party = readLootParty(stored);
       stacks.push({ key: id, ownerId: owner_id, item, count, x, z,
         ...(gemList.length === 1 ? { gem: gemList[0]! } : {}),
@@ -368,6 +373,7 @@ export async function loadLootStacks(db: Queryable, now: number): Promise<SavedL
         ...(level ? { enhance: level } : {}),
         ...(bless ? { blessing: bless } : {}),
         ...(openedSockets ? { openedSockets } : {}),
+        ...(awakenLevel ? { awaken: awakenLevel } : {}),
         settledAt: settled_at, publicAt: public_at, expiresAt: expires_at,
         ...(party ? { partyEligibleIds: [...party.eligibleIds], partyPublicAt: settled_at + party.publicMs,
           ...(party.reserved ? { reservedFor: {

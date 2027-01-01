@@ -6,8 +6,8 @@ import type { VillageAssets } from '@mmo/shared';
 import { writeRelicChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import { randomUUID } from 'node:crypto';
-import { bonusSummary, weaponGem, sumAttributes, equipmentAttributes, bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readBlessingMap, readBonusMap, readEnhanceMap, readEquipment, readGemMap, readSocketMap, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
-import type { AffixMap, Appearance, BlessingMap, BonusMap, CharacterProfile, BagSlots, EnhanceMap, Equipment, ExpeditionProgress, GemMap, Inventory, ItemId, Point, QuestState, RunePouch, SocketMap } from '@mmo/shared';
+import { bonusSummary, weaponGem, sumAttributes, equipmentAttributes, bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readBlessingMap, readBonusMap, readEnhanceMap, readAwakenMap, readEquipment, readGemMap, readSocketMap, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
+import type { AffixMap, Appearance, AwakenMap, BlessingMap, BonusMap, CharacterProfile, BagSlots, EnhanceMap, Equipment, ExpeditionProgress, GemMap, Inventory, ItemId, Point, QuestState, RunePouch, SocketMap } from '@mmo/shared';
 import { ChestConflictError, isPlainInventory, storedTalents, writeLootTransfer } from './pvpLoot';
 import type { LootTransfer } from './pvpLoot';
 import { dragonDropKey, dragonMageDropKey } from './dragonChallenge';
@@ -42,6 +42,8 @@ export interface CharacterState {
   equipmentSockets?: SocketMap;
   /** 各装备位镶嵌的宝石列表。 */
   equipmentGems?: GemMap;
+  /** 装备位巨龙传奇觉醒阶数。 */
+  equipmentAwaken?: AwakenMap;
   /** 旧版单主手宝石字段，保留读写兼容。 */
   weaponGem?: import('@mmo/shared').GemId;
   pickaxe?: import('@mmo/shared').Pickaxe;
@@ -75,6 +77,7 @@ export interface SavedCharacter {
   equipmentBlessing?: BlessingMap;
   equipmentSockets?: SocketMap;
   equipmentGems?: GemMap;
+  equipmentAwaken?: AwakenMap;
   weaponGem?: import('@mmo/shared').GemId;
   pickaxe?: import('@mmo/shared').Pickaxe;
   runes?: RunePouch;
@@ -166,6 +169,7 @@ function copyState(state: CharacterState): SaveSnapshot {
   if (state.equipmentBlessing) copy.equipmentBlessing = { ...state.equipmentBlessing };
   if (state.equipmentSockets) copy.equipmentSockets = { ...state.equipmentSockets };
   if (state.equipmentGems) copy.equipmentGems = Object.fromEntries(Object.entries(state.equipmentGems).map(([k, v]) => [k, [...(v ?? [])]])) as GemMap;
+  if (state.equipmentAwaken) copy.equipmentAwaken = { ...state.equipmentAwaken };
   if (state.runes) copy.runes = { ...state.runes };
   if (state.expedition) copy.expedition = { ...state.expedition };
   if (state.skillRanks) copy.skillRanks = { ...state.skillRanks };
@@ -387,11 +391,12 @@ export class CharacterStore {
       const equipmentBlessing = readBlessingMap(row.equipment_blessing, equipment);
       const equipmentSockets = readSocketMap(row.equipment_sockets, equipment);
       const equipmentGems = readGemMap(row.equipment_gems, equipment);
+      const equipmentAwaken = readAwakenMap(row.equipment_awaken, equipment);
       const gem = weaponGem(equipment.mainHand, row.weapon_gem);
       if (gem && !equipmentGems.mainHand?.length) equipmentGems.mainHand = [gem];
       const permanent = sumAttributes(autoAttributesForLevel(classId, level), talentEffects(classId, talents).attributes);
       const active = sumAttributes(permanent, equipmentAttributes(classId, permanent, equipment, equipmentGems, equipmentBonus));
-      const life = 1 + bonusSummary(equipmentBonus, equipment, classId).lifePct;
+      const life = 1 + bonusSummary(equipmentBonus, equipment, classId, equipmentAwaken).lifePct;
       const hp = moving?.hp ?? row.hp;
       const warehouseSize = Number.isSafeInteger(row.warehouse_size)
         ? Math.max(WAREHOUSE_BASE_SIZE, Math.min(WAREHOUSE_MAX_SIZE, Number(row.warehouse_size)))
@@ -423,6 +428,7 @@ export class CharacterStore {
         ...(Object.keys(equipmentBlessing).length ? { equipmentBlessing } : {}),
         ...(Object.keys(equipmentSockets).length ? { equipmentSockets } : {}),
         ...(Object.keys(equipmentGems).length ? { equipmentGems } : {}),
+        ...(Object.keys(equipmentAwaken).length ? { equipmentAwaken } : {}),
         ...(Object.keys(readRunePouch(row.runes)).length ? { runes: readRunePouch(row.runes) } : {}),
         ...(profile ? { profile, expedition: readExpedition(row.expedition) } : {}),
         xp,
@@ -695,6 +701,7 @@ export class CharacterStore {
     const equipmentBlessing: string[] = [];
     const equipmentSockets: string[] = [];
     const equipmentGems: string[] = [];
+    const equipmentAwaken: string[] = [];
     const runes: string[] = [];
     const xps: number[] = [];
     const quests: string[] = [];
@@ -718,6 +725,7 @@ export class CharacterStore {
       }
       gems.push(gemMap.mainHand?.[0] ?? state.weaponGem ?? null);
       equipmentGems.push(JSON.stringify(gemMap));
+      equipmentAwaken.push(JSON.stringify(readAwakenMap(state.equipmentAwaken, gear)));
       items.push(JSON.stringify(state.items));
       weapons.push(state.weapon);
       bags.push(JSON.stringify(state.slots ?? readBag(state.items).slots));
@@ -738,14 +746,14 @@ export class CharacterStore {
        SET x = v.x, z = v.z, hp = v.hp, items = v.items::jsonb, weapon = v.weapon,
            expedition = v.expedition::jsonb, bag_slots = v.bag::jsonb, equipment = v.gear::jsonb,
            equipment_affixes = v.affixes::jsonb, equipment_bonus = v.bonus::jsonb,
-           equipment_enhance = v.enhance::jsonb, equipment_blessing = v.blessing::jsonb, equipment_sockets = v.sockets::jsonb, equipment_gems = v.allgems::jsonb, weapon_gem = v.gem,
+           equipment_enhance = v.enhance::jsonb, equipment_blessing = v.blessing::jsonb, equipment_sockets = v.sockets::jsonb, equipment_gems = v.allgems::jsonb, equipment_awaken = v.awaken::jsonb, weapon_gem = v.gem,
            mana = v.mana, focus = v.focus, runes = v.runes::jsonb,
            xp = v.xp, quests = v.quests::jsonb, skill_ranks = v.skill_ranks::jsonb, skill_revision = v.skill_revision,
            updated_at = now()
-       FROM unnest($1::int[], $2::real[], $3::real[], $4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::int[], $11::text[], $12::text[], $13::float8[], $14::text[], $15::text[], $16::int[], $17::text[], $18::text[], $19::int[], $20::text[], $21::text[], $22::text[], $23::text[])
-         AS v(id, x, z, hp, items, weapon, expedition, bag, gear, xp, quests, affixes, mana, runes, enhance, focus, gem, skill_ranks, skill_revision, bonus, blessing, sockets, allgems)
+       FROM unnest($1::int[], $2::real[], $3::real[], $4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::int[], $11::text[], $12::text[], $13::float8[], $14::text[], $15::text[], $16::int[], $17::text[], $18::text[], $19::int[], $20::text[], $21::text[], $22::text[], $23::text[], $24::text[])
+         AS v(id, x, z, hp, items, weapon, expedition, bag, gear, xp, quests, affixes, mana, runes, enhance, focus, gem, skill_ranks, skill_revision, bonus, blessing, sockets, allgems, awaken)
        WHERE c.id = v.id`,
-      [ids, xs, zs, hps, items, weapons, expeditions, bags, equipment, xps, quests, equipmentAffixes, mana, runes, equipmentEnhance, focus, gems, skillRanks, skillRevisions, equipmentBonus, equipmentBlessing, equipmentSockets, equipmentGems],
+      [ids, xs, zs, hps, items, weapons, expeditions, bags, equipment, xps, quests, equipmentAffixes, mana, runes, equipmentEnhance, focus, gems, skillRanks, skillRevisions, equipmentBonus, equipmentBlessing, equipmentSockets, equipmentGems, equipmentAwaken],
     );
   }
 }

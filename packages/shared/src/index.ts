@@ -4,6 +4,7 @@ export * from './talents';
 export * from './account';
 export * from './affixes';
 export * from './bonusAffixes';
+export * from './awakening';
 export * from './bag';
 export * from './discard';
 export * from './duel';

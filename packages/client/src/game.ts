@@ -678,6 +678,7 @@ export class Game {
       if (!this.selfDead) this.net.send({ t: 'runeUnsocket', target, rune });
     };
     this.hud.onRuneOpen = target => this.interactions.openRuneSocket(target);
+    this.hud.onAwaken = target => this.interactions.openAwaken(target);
     this.hud.onSort = () => { if (!this.selfDead) this.net.send({ t: 'sortBag' }); };
     this.hud.onSwap = (from, to) => {
       if (!this.selfDead) this.net.send({ t: 'swapBag', from, to });
@@ -1085,7 +1086,7 @@ export class Game {
         this.interactions.runes(msg.runes ?? {});
         const forged = this.interactions.inventory({ gold: msg.gold, slots: msg.slots }, msg.lostInPvp,
           msg.equipment, msg.equipmentEnhance, msg.weaponGem, msg.equipmentAffixes, msg.equipmentBlessing ?? {}, msg.equipmentGems ?? {}, msg.equipmentSockets ?? {});
-        this.onInventory(msg, msg.equipment, msg.lostInPvp, forged, msg.discarded, msg.equipmentAffixes ?? {}, msg.runes ?? {}, msg.warehouseChange, msg.equipmentEnhance ?? {}, msg.weaponGem, msg.equipmentBonus ?? {}, msg.equipmentBlessing ?? {}, msg.equipmentSockets ?? {}, msg.equipmentGems ?? {});
+        this.onInventory(msg, msg.equipment, msg.lostInPvp, forged, msg.discarded, msg.equipmentAffixes ?? {}, msg.runes ?? {}, msg.warehouseChange, msg.equipmentEnhance ?? {}, msg.weaponGem, msg.equipmentBonus ?? {}, msg.equipmentBlessing ?? {}, msg.equipmentSockets ?? {}, msg.equipmentGems ?? {}, msg.equipmentAwaken ?? {});
         break;
       }
       case 'discardError':
@@ -1253,6 +1254,7 @@ export class Game {
       case 'castState': this.setMageCast(msg.id, msg.cast, msg.castId); break;
       case 'spellRelease': this.onSpellRelease(msg); break;
       case 'enhanceResult': this.interactions.enhanceResult(msg); break;
+      case 'awakenResult': this.interactions.notify(msg.text, msg.item); break;
       case 'enhanceError': this.interactions.enhanceError(msg.reason, msg.requestId); break;
       case 'skillState': {
         // 初次同步和重发不重放技能起手。使用服务器截止时间，避免本地时钟漂移重复触发。
@@ -1463,6 +1465,7 @@ export class Game {
     this.hud.onRuneSocket = null;
     this.hud.onRuneUnsocket = null;
     this.hud.onRuneOpen = null;
+    this.hud.onAwaken = null;
     this.hud.onBuy = null;
     this.hud.onSell = null;
     this.hud.onEditAppearance = null;
@@ -2116,7 +2119,7 @@ export class Game {
    * 扣除确认丢弃和仓库存取的数量后，再判断是否喝了药水并开始冷却。
    */
   private onInventory(bag: Bag, gear: Equipment, lostInPvp = false, forged = false, discarded?: DiscardReceipt,
-    affixes: AffixMap = {}, runes: RunePouch = {}, warehouseChange?: WarehouseBagChange, enhances: EnhanceMap = {}, weaponGem?: import('@mmo/shared').GemId, bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}, sockets: import('@mmo/shared').SocketMap = {}, gems: import('@mmo/shared').GemMap = {}): void {
+    affixes: AffixMap = {}, runes: RunePouch = {}, warehouseChange?: WarehouseBagChange, enhances: EnhanceMap = {}, weaponGem?: import('@mmo/shared').GemId, bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}, sockets: import('@mmo/shared').SocketMap = {}, gems: import('@mmo/shared').GemMap = {}, awaken: import('@mmo/shared').AwakenMap = {}): void {
     const items = bagTotals(bag);
     const before = this.inventory;
     const gearBefore = this.equipment;
@@ -2129,7 +2132,7 @@ export class Game {
     this.buildingPanel?.refreshCost();
     this.equipment = gear;
     this.lastBag = bag;
-    this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances, weaponGem, bonus, blessing, sockets, gems);
+    this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances, weaponGem, bonus, blessing, sockets, gems, awaken);
     this.military.setInventory(bag, gear);
     this.platform?.inventoryChanged();
     if (lostInPvp) {

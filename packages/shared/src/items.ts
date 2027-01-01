@@ -7,6 +7,8 @@ import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOL
 import { RUNE_KIND_NAMES, AFFIX_KINDS, AFFIX_CAPS, BASE_CRIT_DAMAGE, BASE_CRIT_RATE, affixValue, readAffixList } from './affixes';
 import type { Affix, AffixKind } from './affixes';
 import { bonusSummary } from './bonusAffixes';
+import { AWAKENING_DEFS, awakeningEffects, isAwakenable, sanitizeAwakening } from './awakening';
+import type { AwakeningStat } from './awakening';
 import type { BonusMap } from './bonusAffixes';
 import { ARMOR_SERIES, CLASS_SERIES, SET_PIECE_SLOTS, WARRIOR_SERIES_IDS, setStatBonuses, setEffects, hasSetEffect, EQUIPMENT_SETS, MILITARY_SET_IDS } from './sets';
 import { MILITARY_RANKS } from './militaryRanks';
@@ -882,7 +884,47 @@ export type BlessingMap = Partial<Record<EquipSlot, number>>;
 export const BLESSING_MAX_STACKS = 5;
 /** 已穿戴装备位的额外符文开孔数，与 Equipment 平行保存。 */
 export type SocketMap = Partial<Record<EquipSlot, number>>;
+export type AwakenMap = Partial<Record<EquipSlot, number>>;
 export const OPENED_RUNE_SOCKETS_MAX = 2;
+export function readAwakenMap(value: unknown, gear: Equipment): AwakenMap {
+  const map: AwakenMap = {};
+  if (!value || typeof value !== 'object') return map;
+  for (const slot of EQUIP_SLOTS) {
+    const item = gear[slot];
+    if (!item || !isAwakenable(item)) continue;
+    const level = sanitizeAwakening((value as Record<string, unknown>)[slot]);
+    if (level) map[slot] = level;
+  }
+  return map;
+}
+export type AwakenSummary = Record<AwakeningStat, number>;
+const AWAKENING_TOTAL_CAPS: Partial<Record<AwakeningStat, number>> = {
+  lifePct: .10, armorPct: .12, weaponDamagePct: .10, spellDamagePct: .10,
+  critRate: .5, critDamage: 2.5, lifesteal: .20, thorns: .40, pierce: .24,
+  cooldownReduction: .12, damageReduction: .12, healingRest: .25, resourceRegen: .12,
+  executeDamage: .12, arcane: .50, skillCostReduction: .12, moveSpeed: .08,
+  pickupRadius: .8, goldMaterialGain: .08, experienceGain: .04, rareDropGain: .04,
+};
+/** 已穿戴巨龙传奇的觉醒副效果汇总；跨职业不生效。 */
+export function awakeningSummary(gear: Equipment, awaken: AwakenMap = {}, classId?: CharacterClass): AwakenSummary {
+  const out = {} as AwakenSummary;
+  for (const key of Object.keys(AWAKENING_DEFS.dragon_blade.stats) as AwakeningStat[]) out[key] = 0;
+  for (const key of ['lifePct','armorPct','weaponDamagePct','spellDamagePct','critRate','critDamage','lifesteal','thorns','pierce',
+    'cooldownReduction','damageReduction','healingRest','resourceRegen','executeDamage','arcane','skillCostReduction',
+    'moveSpeed','pickupRadius','goldMaterialGain','experienceGain','rareDropGain'] as AwakeningStat[]) out[key] = 0;
+  for (const slot of EQUIP_SLOTS) {
+    const item = gear[slot];
+    const level = sanitizeAwakening(awaken[slot]);
+    if (!item || !level || !isAwakenable(item)) continue;
+    if (classId && !isNativeClassItem(classId, item)) continue;
+    for (const { stat, value } of awakeningEffects(item, level)) out[stat] += value;
+  }
+  for (const key of Object.keys(out) as AwakeningStat[]) {
+    const cap = AWAKENING_TOTAL_CAPS[key];
+    if (cap !== undefined) out[key] = Math.min(cap, out[key]);
+  }
+  return out;
+}
 export function sanitizeOpenedSockets(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(OPENED_RUNE_SOCKETS_MAX, Math.trunc(value)));
@@ -1048,19 +1090,20 @@ export function attackDamage(weapon: ItemId | null, enhance = 0, classId: Charac
   const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
   return Math.round((PLAYER_ATTACK_DAMAGE + weaponDamage) * CLASS_INFO[classId].attack);
 }
-export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}, gem?: GemId | GemMap) {
+export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}, gem?: GemId | GemMap, awaken: AwakenMap = {}) {
   const weapon = gear.mainHand ?? null;
   const role = classId ?? 'adventurer';
-  const bonusStats = bonusSummary(bonus, gear, classId);
+  const bonusStats = bonusSummary(bonus, gear, classId, awaken);
+  const aw = awakeningSummary(gear, awaken, classId);
   const gemStats = gemCombatStats(gem);
   const nativeOf = (id: ItemId) => !classId || isNativeClassItem(classId, id);
   let armor = 0;
   let campHealBonus = 0;
   let critRate = BASE_CRIT_RATE + bonusStats.critRate + gemStats.critRate;
   let critDamage = BASE_CRIT_DAMAGE + bonusStats.critDamage;
-  let lifesteal = 0;
-  let thorns = 0;
-  let pierce = 0, cooldown = gemStats.cooldownReduction, bulwark = 0, bloom = 0, surge = 0, execute = 0, arcane = 0;
+  let lifesteal = aw.lifesteal;
+  let thorns = aw.thorns;
+  let pierce = aw.pierce, cooldown = gemStats.cooldownReduction, bulwark = aw.damageReduction, bloom = aw.healingRest, surge = 0, execute = aw.executeDamage, arcane = aw.arcane;
   let nodeArmorMult = 1;
   // 跨职业装备只提供基础护甲和基础攻击：套装、词条、强化和法杖特效仅在穿戴本职业装备时生效。
   // 不传职业时保持旧调用方（工具与单测）的全装备计算口径。
@@ -1156,7 +1199,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
     healingRest: Math.min(AFFIX_CAPS.bloom, bloom),
     resourceRegen: Math.min(AFFIX_CAPS.surge, surge),
     executeDamage: Math.min(AFFIX_CAPS.execute, execute),
-    skillCostReduction: gemStats.skillCostReduction,
+    skillCostReduction: Math.min(.12, gemStats.skillCostReduction + aw.skillCostReduction),
     mage,
     bonus: bonusStats,
   };
