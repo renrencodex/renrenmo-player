@@ -340,7 +340,7 @@ export class BagPanel {
     if (!this.open) return;
     if (this.grid) this.renderGrid();
     if (this.previewCandidate) {
-      this.renderDetail(equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem));
+      this.renderDetail(equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem, this.bonus));
     }
   }
 
@@ -522,13 +522,13 @@ export class BagPanel {
     const stack = this.bag.slots[choice.index];
     if (stack?.item !== choice.item) return null;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, choice.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus);
     return request && typeof this.tooltip.comparisonModel === 'function'
       ? this.tooltip.comparisonModel(request) : null;
   }
 
   private render(): void {
-    const view = equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem);
+    const view = equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem, this.bonus);
     const preview = view.equipment;
     this.preview.setEquipment(preview);
     this.wallet.textContent = this.bag.gold.toLocaleString('zh-CN');
@@ -743,7 +743,7 @@ export class BagPanel {
     if (!def.slot || !canEquip(this.classId, this.level, stack.item, this.rank)) return false;
     if (typeof this.tooltip.comparisonModel !== 'function') return false;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, stack.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus);
     const model = request && this.tooltip.comparisonModel(request);
     return model?.comparison?.summary === '属性提升';
   }
@@ -886,8 +886,8 @@ export class BagPanel {
 
   private renderStats(view: ReturnType<typeof equipmentPreview>): void {
     const preview = view.equipment;
-    const before = combatStats(this.gear, this.affixes, this.enhances, this.classId, this.level),
-      after = combatStats(preview, view.affixes, view.enhances, this.classId, this.level);
+    const before = combatStats(this.gear, this.affixes, this.enhances, this.classId, this.level, 0, this.bonus),
+      after = combatStats(preview, view.affixes, view.enhances, this.classId, this.level, 0, view.bonus);
     const cells = [
       ['攻击', levelDamage(after.damage, this.level), levelDamage(before.damage, this.level), '', 1],
       ['间隔', after.interval / 1000, before.interval / 1000, '秒', -1],

@@ -80,11 +80,11 @@ it('混穿进度列出计入的高阶件数，每个效果只标在实际生效�
   }, {}, {}));
   const rows = Array.from(setSummary.children, row => Array.from(row.children, part => part.textContent));
   expect(rows).toEqual([
-    ['列兵秘法 5/5（含高阶 4 件）', '已生效 5 件'],
-    ['士官星辉 4/5（含高阶 3 件）', '已生效 4 件'],
-    ['校官裂界 3/5（含高阶 2 件）'],
-    ['将军星辰 2/5（含高阶 1 件）', '已生效 2 件'],
-    ['大元帅·天启 1/5'],
+    ['列兵秘法 5/7（含高阶 4 件）'],
+    ['士官星辉 4/7（含高阶 3 件）', '已生效 4 件'],
+    ['校官裂界 3/7（含高阶 2 件）'],
+    ['将军星辰 2/7（含高阶 1 件）', '已生效 2 件'],
+    ['大元帅·天启 1/7'],
   ]);
   panel['renderStats'](equipmentPreview({ head: 'mil_mage_1_head' }, {}, {}, { item: 'mil_mage_7_chest' }));
   expect(setSummary.children[0].children[1].textContent).toBe('试穿预览 2 件');

@@ -8,6 +8,7 @@ import {
   enhanceBonuses,
   enhanceName,
   equipmentAffixesWithItem,
+  equipmentBonusWithItem,
   equipmentWithItem,
   isTwoHanded,
   EQUIP_SLOTS,
@@ -20,7 +21,7 @@ import {
   SLOT_NAMES,
   threatRuneBonus,
 } from '@mmo/shared';
-import type { Affix, AffixMap, AttributePoints, BonusAffix, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, Quality } from '@mmo/shared';
+import type { Affix, AffixMap, AttributePoints, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, Quality } from '@mmo/shared';
 import { ATTRIBUTE_LABELS, itemAttributes, itemIcon, uiText, weaponRangeLabel } from './ui';
 import { weaponEnchantment } from './enchantments';
 
@@ -98,10 +99,10 @@ const AFFIX_LABELS = { critRate: '暴击率', critDamage: '暴击伤害', lifest
 
 /** 试穿按所选格的强化和符文预览，即使同款也可能改变战斗属性。 */
 export function equipmentPreview(equipment: Equipment, affixes: AffixMap, enhances: EnhanceMap,
-  candidate?: ItemTooltipRequest, gem?: GemId) {
+  candidate?: ItemTooltipRequest, gem?: GemId, bonus: BonusMap = {}) {
   const slot = candidate && ITEMS[candidate.item].slot;
-  if (!candidate || !slot || candidate.equipped || matchesEquipped(equipment, affixes, enhances, candidate, { gem }))
-    return { equipment, affixes, enhances, gem, slot: undefined };
+  if (!candidate || !slot || candidate.equipped || matchesEquipped(equipment, affixes, enhances, candidate, { gem }, bonus))
+    return { equipment, affixes, enhances, ...(Object.keys(bonus).length ? { bonus } : {}), gem, slot: undefined };
   const next = equipmentWithItem(equipment, candidate.item);
   const levels = { ...enhances };
   for (const key of EQUIP_SLOTS) if (!next[key]) delete levels[key];
@@ -111,6 +112,8 @@ export function equipmentPreview(equipment: Equipment, affixes: AffixMap, enhanc
     equipment: next,
     gem: slot === 'mainHand' ? candidate.gem : next.mainHand ? gem : undefined,
     affixes: equipmentAffixesWithItem(equipment, affixes, candidate.item, candidate.affixes),
+    ...(() => { const nextBonus = equipmentBonusWithItem(equipment, bonus, candidate.item, candidate.bonus ?? []);
+      return Object.keys(nextBonus).length ? { bonus: nextBonus } : {}; })(),
     enhances: levels, slot,
   };
 }
@@ -126,7 +129,7 @@ export function equipmentSlotTooltipRequest(
   bonusMap?: import('@mmo/shared').BonusMap, candidateBonus?: readonly BonusAffix[],
 ): ItemTooltipRequest | null {
   const preview = equipmentPreview(equipment, affixes, enhances,
-    candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem }, equippedGem);
+    candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem }, equippedGem, bonusMap);
   const item = preview.equipment[slot];
   if (!item) return null;
   const itemAffixes = preview.affixes[slot];
@@ -192,13 +195,14 @@ export function buildItemTooltip(
   rank?: number,
   equippedGem?: GemId,
   allocation?: AttributePoints,
+  equippedBonus: BonusMap = {},
 ): ItemTooltipModel {
   const { item } = request;
   const def = ITEMS[item];
   const enhance = request.enhance ?? 0;
   const bonus = enhanceBonuses(enhance);
   const crossClass = !!(def.slot && classId && !isNativeClassItem(classId, item));
-  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request, equippedGem);
+  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request, equippedGem, equippedBonus);
   const setInfo = setInfoFor(item, preview.equipment);
   const stats: ItemTooltipStat[] = [];
   if (def.weapon) stats.push({ label: '宝石孔', value: request.gem ? ITEMS[request.gem].name : '空' });
@@ -265,8 +269,8 @@ export function buildItemTooltip(
     else if (def.set?.startsWith('mil_') && def.classOnly && classId && def.classOnly !== classId) status = '当前职业不可穿戴';
     else if (!preview.slot) status = '已装备同款';
     else {
-      const before = combatStats(equipment, equippedAffixes, equippedEnhance, classId, level);
-      const after = combatStats(preview.equipment, preview.affixes, preview.enhances, classId, level);
+      const before = combatStats(equipment, equippedAffixes, equippedEnhance, classId, level, 0, equippedBonus);
+      const after = combatStats(preview.equipment, preview.affixes, preview.enhances, classId, level, 0, (preview.bonus ?? {}));
       const values = [
         {
           label: '攻击力', before: levelDamage(before.damage, level), after: levelDamage(after.damage, level),
@@ -489,6 +493,7 @@ export class ItemTooltip {
   readonly element = document.createElement('aside');
   private equipment: Equipment = {};
   private affixes: AffixMap = {};
+  private bonusMap: BonusMap = {};
   private gem?: GemId;
   private allocation?: AttributePoints;
   private enhances: EnhanceMap = {};
@@ -518,10 +523,11 @@ export class ItemTooltip {
   }
 
   setEquipment(equipment: Equipment, affixes: AffixMap = {}, enhances: EnhanceMap = {}, gem?: GemId,
-    _bonus: import('@mmo/shared').BonusMap = {}): void {
+    bonus: BonusMap = {}): void {
     this.gem = gem;
     this.equipment = { ...equipment };
     this.affixes = { ...affixes };
+    this.bonusMap = { ...bonus };
     this.enhances = { ...enhances };
     this.refresh();
   }
@@ -543,13 +549,13 @@ export class ItemTooltip {
 
   createComparison(request: ItemTooltipRequest): HTMLElement | null {
     return renderItemComparison(buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances,
-      this.classId, this.rank, this.gem, this.allocation));
+      this.classId, this.rank, this.gem, this.allocation, this.bonusMap));
   }
 
   /** 只有确实发生试穿替换（含空部位首次装备）时才返回对比数据，供弹窗展示。 */
   comparisonModel(request: ItemTooltipRequest): ItemTooltipModel | null {
     const model = buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances,
-      this.classId, this.rank, this.gem, this.allocation);
+      this.classId, this.rank, this.gem, this.allocation, this.bonusMap);
     return model.comparison ? model : null;
   }
 
@@ -652,7 +658,7 @@ export class ItemTooltip {
   private render(request: ItemTooltipRequest): void {
     if (request.equipped && ITEMS[request.item].weapon) request = { ...request, gem: this.gem };
     const model = buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances,
-      this.classId, this.rank, this.gem, this.allocation);
+      this.classId, this.rank, this.gem, this.allocation, this.bonusMap);
     this.element.dataset.quality = model.quality;
     if (model.set) this.element.dataset.set = 'true';
     else delete this.element.dataset.set;
