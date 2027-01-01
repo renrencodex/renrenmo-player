@@ -921,6 +921,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   let lifesteal = 0;
   let thorns = 0;
   let pierce = 0, cooldown = 0, bulwark = 0, bloom = 0, surge = 0, execute = 0, arcane = 0;
+  let nodeArmorMult = 1;
   // 跨职业装备只提供基础护甲和基础攻击：套装、词条、强化和法杖特效仅在穿戴本职业装备时生效。
   // 不传职业时保持旧调用方（工具与单测）的全装备计算口径。
   const nativeGear: Equipment = {};
@@ -931,6 +932,23 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   const effects = setEffects(nativeGear);
   const setStats = setStatBonuses(nativeGear, effects);
   const mage = { ...setStats.mage };
+  let weaponNode = 0, shieldNode = 0, armorNode = 0;
+  for (const slot of EQUIP_SLOTS) {
+    const id = gear[slot];
+    if (!id || !nativeOf(id)) continue;
+    const level = sanitizeEnhance(enhance[slot] ?? 0);
+    if (slot === 'mainHand') weaponNode = Math.max(weaponNode, level);
+    else if (slot === 'offHand') shieldNode = Math.max(shieldNode, level);
+    else armorNode = Math.max(armorNode, level);
+  }
+  if (weaponNode >= 5) bonusStats.weaponDamagePct = Math.min(.08, bonusStats.weaponDamagePct + .02);
+  if (weaponNode >= 8) execute += .04;
+  if (shieldNode >= 5) bulwark += .02;
+  if (shieldNode >= 8) bulwark += .02;
+  if (armorNode >= 5) nodeArmorMult = 1.02;
+  if (armorNode >= 8) bloom += .08;
+  if (armorNode >= 10) bulwark += .02;
+  if (armorNode >= 12) bloom += .04;
   for (const slot of EQUIP_SLOTS) {
     const id = gear[slot];
     if (!id) continue;
@@ -975,7 +993,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   if (hasSetEffect(effects, 'shadow', 4)) critDamage += .1;
   if (role === 'archer' && level >= 20) critRate += .05;
   if (role === 'mage' && level >= 25) mage.spellCritRate += .05;
-  armor = Math.round(armor * setStats.armorMultiplier * CLASS_INFO[role].armor * (1 + armorBonus + bonusStats.armorPct));
+  armor = Math.round(armor * nodeArmorMult * setStats.armorMultiplier * CLASS_INFO[role].armor * (1 + armorBonus + bonusStats.armorPct));
   campHealBonus += setStats.regen;
   critRate += setStats.critRate;
   lifesteal += setStats.lifesteal;

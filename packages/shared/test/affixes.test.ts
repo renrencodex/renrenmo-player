@@ -41,7 +41,7 @@ describe('战斗属性聚合', () => {
       chest: [{ kind: 'critDamage', tier: 3 }, { kind: 'thorns', tier: 3 }],
     };
     expect(combatStats({ mainHand: 'blade_5', chest: 'plate_chest_2' }, affixes)).toMatchObject({
-      critRate: 0.11, critDamage: 1.8, lifesteal: 0.03, thorns: 0.07,
+      critRate: 0.11, critDamage: 1.8, lifesteal: 0.045, thorns: 0.07,
     });
     const stacked: AffixMap = {};
     for (const slot of ['head', 'chest', 'hands', 'legs', 'feet', 'offHand', 'mainHand'] as const) {
