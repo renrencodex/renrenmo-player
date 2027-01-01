@@ -136,5 +136,6 @@ export function attackDistance(p: Player) {
 }
 
 export function playerSpeed(p: Player, now: number) {
-  return professionSpeed(p.classId, (p.profession.pursuit ?? 0) > now, (p.profession.spin ?? 0) > now);
+  return professionSpeed(p.classId, (p.profession.pursuit ?? 0) > now, (p.profession.spin ?? 0) > now)
+    * (1 + (p.stats.bonus?.moveSpeed ?? 0));
 }

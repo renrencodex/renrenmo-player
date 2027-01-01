@@ -509,7 +509,6 @@ export class World {
   private readonly nearestPickers = new Map<number, Player>();
   private readonly nearestPickerDist = new Map<number, number>();
   private readonly plannedPickers = new Set<Player>();
-  private readonly pickupRadii = new WeakMap<Equipment, number>();
   /** 最近拾取者是按哪个时刻算的；只有同一个时刻的拾取才按距离让位。 */
   private pickPlanAt = -1;
   private pathQueue: Player[] = [];
@@ -1261,7 +1260,7 @@ export class World {
   private sendWelcome(p: Player, now: number): void {
     p.conn.send({ t: 'welcome', selfId: p.id, seed: this.map.seed, mapVersion: MAP_LAYOUT_VERSION,
       protocolVersion: GAME_PROTOCOL_VERSION, serverTime: now, dayPhaseMs: valleyPhase(this.wallClock()),
-      monsterSpawns: this.spawnHints,
+      monsterSpawns: this.spawnHints, characterId: p.characterId,
       ...(p.conn.chatVersion ? { chatVersion: p.conn.chatVersion } : {}) });
     if (!this.checkWornSets(p, now)) this.sendInventory(p);
     this.sendFirearmState(p);
@@ -3880,7 +3879,8 @@ export class World {
       p.nextManaRegenAt = now + 1000;
       const old = p.mana;
       p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana +
-        (now - p.lastCombatAt >= REGEN_DELAY_MS ? MAGE.idleRegen : MAGE.combatRegen) + p.stats.mage.manaRegen);
+        ((now - p.lastCombatAt >= REGEN_DELAY_MS ? MAGE.idleRegen : MAGE.combatRegen) + p.stats.mage.manaRegen)
+        * (1 + (p.stats.bonus?.resourceRegen ?? 0)));
       if (p.mana !== old) this.sendMana(p);
     }
     const cast = p.mageCast;
@@ -7729,11 +7729,8 @@ export class World {
   private planCellPickUps(players: ReadonlySet<Player>, now: number): void {
     for (const p of players) {
       if (p.dead || p.disconnectedUntil !== null || p.motion || p.lootWrites !== 0) continue;
-      let radius = this.pickupRadii.get(p.publishedEquipment);
-      if (radius === undefined) {
-        radius = pickupRadiusFor(p.publishedEquipment);
-        this.pickupRadii.set(p.publishedEquipment, radius);
-      }
+      const radius = pickupRadiusFor(p.publishedEquipment)
+        + bonusSummary(p.publishedBonus, p.publishedEquipment, p.classId).pickupRadius;
       for (const drop of this.dropGrid.near(p.x, p.z, radius, p.characterId, this.nearbyDrops)) {
         if (!this.canPickUp(p, drop, radius, now)) continue;
         const dist = Math.hypot(drop.x - p.x, drop.z - p.z);
@@ -7765,7 +7762,8 @@ export class World {
    */
   private pickUpNearby(p: Player, now: number): void {
     // 3 件套把拾取半径从 1.2 米扩到 3.2 米；仍然逐堆检查视线，不能隔墙吸。
-    const radius = pickupRadiusFor(p.publishedEquipment);
+    const radius = pickupRadiusFor(p.publishedEquipment)
+      + bonusSummary(p.publishedBonus, p.publishedEquipment, p.classId).pickupRadius;
     const near = this.dropGrid.near(p.x, p.z, radius, p.characterId, this.nearbyDrops);
     // 只有 tick 里先算过最近拾取者才让位；测试直接调用时保持旧行为。
     const planned = this.pickPlanAt === now;
