@@ -1,9 +1,9 @@
 import {
   ARMOR_SERIES, CLASS_SERIES, CLASS_SETS, EQUIPMENT_SETS, canEquip, EQUIP_SLOTS, ITEMS, ITEM_IDS, addRune, runeId, parseRuneId, bagTotals, isNativeClassItem,
-  cloneSlots, levelForXp, maxMana, putInBag, readAffixes, readBag, readEquipment, playerMaxHp, isItemId, sanitizeEnhance,
+  cloneSlots, levelForXp, maxMana, packGemFields, putInBag, readAffixes, readBag, readEquipment, readGemList, stackGemList, playerMaxHp, isItemId, sanitizeEnhance,
   autoAttributesForLevel, talentEffects, EMPTY_TALENT_STATE, equipmentAttributes, sumAttributes, readMana,
 } from '@mmo/shared';
-import type { Affix, BagStack, CharacterClass, Equipment, EnhanceMap, ItemId, ReshapeLine, ArmorSlot } from '@mmo/shared';
+import type { Affix, BagStack, CharacterClass, Equipment, EnhanceMap, GemMap, ItemId, ReshapeLine, ArmorSlot } from '@mmo/shared';
 import type { Queryable, SavedCharacter } from './characters';
 
 const main = { adventurer: 'blade', knight: 'knight_blade', mage: 'mage_staff', archer: 'bow' } as const;
@@ -45,6 +45,7 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
   let runes = { ...saved.runes };
   let returned = 0;
   const equipment: Equipment = {}, enhance: EnhanceMap = {};
+  const equipmentGems: GemMap = {};
   const changes: ReshapeLine[] = [];
   const xpLevel = levelForXp(saved.xp ?? 0);
   // 036 的拆件可能在首次定职前就进入待领区。保留顺序，预览不能改写原凭据。
@@ -70,14 +71,19 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
   }
   const bag = readBag(saved.items, saved.slots);
   const bank = cloneSlots(saved.assets?.bank.slots ?? []);
+  const keepGems = (stack: BagStack) => {
+    const list = stackGemList(stack);
+    const kept = readGemList(list, stack.item);
+    const returnedGems = list.slice(kept.length);
+    for (const item of returnedGems) parcel.push({ item, count: 1 });
+    delete stack.gem; delete stack.gems;
+    Object.assign(stack, packGemFields(kept));
+  };
   for (const [slots, source] of [[bag.slots,'行囊'], [bank,'仓库']] as const) {
     for (const stack of slots) {
       if (!stack || !ITEMS[stack.item].slot) continue;
       stack.item = convert(stack.item, stack.enhance ?? 0, stack.affixes, source);
-      if (stack.gem && stack.gem.startsWith('gem_blue') && role !== 'mage') {
-        parcel.push({ item: stack.gem, count: 1 });
-        delete stack.gem;
-      }
+      keepGems(stack);
       delete stack.affixes;
     }
   }
@@ -97,22 +103,28 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
     if (ITEMS[next].slot === slot) {
       equipment[slot] = next;
       if (level) enhance[slot] = level;
+      const gems = readGemList(saved.equipmentGems?.[slot] ?? (slot === 'mainHand' && saved.weaponGem ? [saved.weaponGem] : []), next);
+      if (gems.length) equipmentGems[slot] = gems;
+      const raw = saved.equipmentGems?.[slot] ?? (slot === 'mainHand' && saved.weaponGem ? [saved.weaponGem] : []);
+      for (const extra of raw.slice(gems.length)) parcel.push({ item: extra, count: 1 });
     } else if (!putInBag(bag, next, 1, undefined, level)) parcel.push({item: next, count: 1, enhance: level});
   }
-  const gem = saved.weaponGem;
-  const weaponGem = gem && equipment.mainHand && (!gem.startsWith('gem_blue') || role === 'mage') ? gem : undefined;
-  if (gem && !weaponGem) parcel.push({ item: gem, count: 1 });
+  const gem = equipmentGems.mainHand?.[0];
+  const weaponGem = gem;
   const previous = saved.profile?.classId ?? 'adventurer';
   const talents = saved.talents ?? EMPTY_TALENT_STATE;
   const points = sumAttributes(autoAttributesForLevel(previous, xpLevel), talentEffects(previous, talents).attributes);
   const nextPoints = sumAttributes(autoAttributesForLevel(role, xpLevel), talentEffects(role, EMPTY_TALENT_STATE).attributes);
-  const before = sumAttributes(points, equipmentAttributes(previous, points, old, gem));
-  const after = sumAttributes(nextPoints, equipmentAttributes(role, nextPoints, equipment, weaponGem));
+  const oldGemMap: GemMap = saved.equipmentGems
+    ? { ...saved.equipmentGems }
+    : saved.weaponGem && old.mainHand ? { mainHand: [saved.weaponGem] } : {};
+  const before = sumAttributes(points, equipmentAttributes(previous, points, old, oldGemMap));
+  const after = sumAttributes(nextPoints, equipmentAttributes(role, nextPoints, equipment, equipmentGems));
   const oldMax = playerMaxHp(xpLevel, previous, before), nextMax = playerMaxHp(xpLevel, role, after);
   // 改职业沿用原血量比例；保留职业时退装只截断上限。死亡与首次进场的标记不变。
   const hp = saved.hp && Math.max(1, Math.min(nextMax, role === previous ? saved.hp : Math.round(saved.hp * nextMax / oldMax)));
   const mana = role === previous ? readMana(saved.mana, role, xpLevel, after) : maxMana(role, xpLevel, after);
-  return { equipment, enhance, weaponGem, runes, bag, bank, hp, mana, parcel, preview: { changes, returned, waiting: parcel.length } };
+  return { equipment, enhance, weaponGem, equipmentGems, runes, bag, bank, hp, mana, parcel, preview: { changes, returned, waiting: parcel.length } };
 }
 
 // 先锁定预览对应的行版本。备份、确认、发放全部在同一 SQL 语句内完成，重发不重复转换。
@@ -125,14 +137,14 @@ export async function confirmReshape(db: Queryable, id: number, saved: SavedChar
     INSERT INTO profession_history(character_id, original, chosen)
     SELECT id, to_jsonb(before_change), $3 FROM before_change RETURNING character_id
   ) UPDATE characters SET profession_pending=false, class_id=$3, mana=$4, focus=100, hp=$5,
-    equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, equipment_bonus='{}'::jsonb, equipment_blessing='{}'::jsonb, equipment_sockets='{}'::jsonb, weapon=$8,
+    equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, equipment_bonus='{}'::jsonb, equipment_blessing='{}'::jsonb, equipment_sockets='{}'::jsonb, equipment_gems=$15::jsonb, weapon=$8,
     bag_slots=$9::jsonb, items=$10::jsonb, warehouse_slots=$11::jsonb, runes=$12::jsonb,
     profession_parcel=$13::jsonb, weapon_gem=$14, skill_ranks='{}'::jsonb, skill_revision=skill_revision+1,
     talent_spec=NULL, talent_investment='{}'::jsonb, talent_revision=talent_revision+1,
     updated_at=now() WHERE id IN (SELECT character_id FROM history) RETURNING id`,
     [id, saved.reshapeVersion, role, r.mana, r.hp, JSON.stringify(r.equipment), JSON.stringify(r.enhance),
       r.equipment.mainHand ?? null, JSON.stringify(r.bag.slots), JSON.stringify(bagTotals(r.bag)), JSON.stringify(r.bank),
-      JSON.stringify(r.runes), JSON.stringify(r.parcel), r.weaponGem ?? null]);
+      JSON.stringify(r.runes), JSON.stringify(r.parcel), r.weaponGem ?? null, JSON.stringify(r.equipmentGems)]);
   if (!rows.length) throw new Error('角色已发生变化，请重新登录');
 }
 
@@ -153,7 +165,7 @@ export async function claimParcel(db: Queryable, id: number, saved: SavedCharact
     }
     if (isItemId(s.item) && ITEMS[s.item].mining && s.count === 1) return !putInBag(bag, s.item, 1);
     return !isItemId(s.item) || !ITEMS[s.item].slot || s.count !== 1 ||
-      !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance), s.gem);
+      !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance), stackGemList(s), s.bonus, s.blessing ?? 0, s.openedSockets ?? 0);
   });
   if (rest.length === parcel.items.length) return;
   const items = bagTotals(bag);

@@ -16,7 +16,7 @@ import {
   isNativeClassItem,
   combatStats,
   enhanceCap,
-  enhanceCost, enhanceBonuses, enhanceEffectiveChance, enhanceProtectFee, ingotCost,
+  enhanceCost, enhanceBonuses, enhanceEffectiveChance, enhanceProtectFee, ingotCost, gemSocketCount, stackGemList, sameGemList,
   enhanceName,
   levelDamage,
   matchesEquipped,
@@ -28,7 +28,7 @@ import {
   runeRollProblem,
   sameAffixes,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Bag, BagStack, BlessingMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, RunePouch } from '@mmo/shared';
+import type { Affix, AffixMap, Bag, BagStack, BlessingMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, RunePouch, SocketMap } from '@mmo/shared';
 import { SmithPanel } from './smithPanel';
 import { equipmentPreview, type ItemTooltip } from './itemTooltip';
 import { rankRequirement } from './militaryBadge';
@@ -56,7 +56,7 @@ function percent(value: number): string {
 }
 const FORGE_SLOT_ORDER: readonly EquipSlot[] = ['mainHand', 'offHand', 'head', 'shoulders', 'chest', 'hands', 'belt', 'legs', 'feet'];
 type ForgeScope = 'all' | 'equipped' | 'bag';
-type ForgeItem = Pick<BagStack, 'item' | 'affixes' | 'gem' | 'blessing'> & { enhance: number };
+type ForgeItem = Pick<BagStack, 'item' | 'affixes' | 'gem' | 'gems' | 'blessing'> & { enhance: number };
 type WornEntry = ForgeItem & { kind: 'equipped'; slot: EquipSlot };
 type ForgeEntry = WornEntry | (ForgeItem & { kind: 'bag'; index: number });
 interface PendingUnequip extends WornEntry {
@@ -68,7 +68,8 @@ interface PendingUnequip extends WornEntry {
 function sameGear(stack: BagStack | null, entry: ForgeItem): boolean {
   return stack?.item === entry.item && (stack.enhance ?? 0) === entry.enhance &&
     (stack.blessing ?? 0) === (entry.blessing ?? 0) &&
-    stack.gem === entry.gem && sameAffixes(stack.affixes, entry.affixes);
+    sameGemList(stackGemList(stack), entry.gems ?? (entry.gem ? [entry.gem] : [])) &&
+    sameAffixes(stack.affixes, entry.affixes);
 }
 
 /** 铁匠四页共用提交等待状态。强化列表直接对应真实背包格。 */
@@ -127,6 +128,7 @@ export class EnhancePanel {
   private enhances: EnhanceMap = {};
   private blessings: BlessingMap = {};
   private weaponGem?: GemId;
+  private equipmentGems: GemMap = {};
   private classId?: CharacterClass;
   private level = 1;
   private rank?: number;
@@ -292,22 +294,28 @@ export class EnhancePanel {
     this.element.hidden = true;
     if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
   }
-  inventory(bag: Bag, gear: Equipment, enhances: EnhanceMap = {}, weaponGem?: GemId, affixes: AffixMap = {}, blessings: BlessingMap = {}): void {
+  inventory(bag: Bag, gear: Equipment, enhances: EnhanceMap = {}, weaponGem?: GemId, affixes: AffixMap = {},
+    blessings: BlessingMap = {}, gems: GemMap = {}, sockets: SocketMap = {}): void {
     const selected = this.selectedEntry();
     const pending = this.unequipping;
+    const nextGems: GemMap = {};
+    for (const [slot, list] of Object.entries(gems) as [EquipSlot, readonly GemId[]][])
+      if (list?.length) nextGems[slot] = [...list];
+    if (!Object.keys(nextGems).length && weaponGem && gear.mainHand) nextGems.mainHand = [weaponGem];
     this.bag = bag;
     this.gear = gear;
     this.enhances = enhances;
-    this.weaponGem = weaponGem;
+    this.weaponGem = nextGems.mainHand?.[0] ?? weaponGem;
     this.affixes = affixes;
     this.blessings = blessings;
+    this.equipmentGems = nextGems;
     this.renderedSelection = undefined;
-    if (pending && !matchesEquipped(gear, affixes, enhances, pending, { gem: weaponGem }, {}, blessings)) {
+    if (pending && !matchesEquipped(gear, affixes, enhances, pending, { gem: this.weaponGem }, {}, blessings, sockets, nextGems)) {
       this.finishUnequip(pending);
     }
     if (selected?.kind === 'bag' && this.stackAt(selected.index)?.item !== selected.item) this.clearSelection();
     if (selected?.kind === 'equipped' && this.selectedEquipped &&
-        !matchesEquipped(gear, affixes, enhances, selected, { gem: weaponGem }, {}, blessings)) this.clearSelection();
+        !matchesEquipped(gear, affixes, enhances, selected, { gem: this.weaponGem }, {}, blessings, sockets, nextGems)) this.clearSelection();
     if (this.open) this.render();
   }
 
@@ -374,14 +382,16 @@ export class EnhancePanel {
   private entryFor(slot: EquipSlot): WornEntry | undefined {
     const item = this.gear[slot];
     if (!item || !ITEMS[item].slot || !this.classId || !isNativeClassItem(this.classId, item)) return;
+    const gems = this.equipmentGems[slot] ?? (slot === 'mainHand' && this.weaponGem ? [this.weaponGem] : []);
     return { kind: 'equipped', slot, item, enhance: this.enhances[slot] ?? 0,
-      blessing: this.blessings[slot], affixes: this.affixes[slot], gem: slot === 'mainHand' ? this.weaponGem : undefined };
+      blessing: this.blessings[slot], affixes: this.affixes[slot], gem: gems[0], gems };
   }
   private bagEntry(index: number): ForgeEntry | undefined {
     const stack = this.stackAt(index);
     if (!stack) return;
+    const gems = stackGemList(stack);
     return { kind: 'bag', index, item: stack.item, enhance: stack.enhance ?? 0,
-      blessing: stack.blessing, gem: stack.gem, affixes: stack.affixes };
+      blessing: stack.blessing, gem: gems[0], gems, affixes: stack.affixes };
   }
   private selectedEntry(): ForgeEntry | undefined {
     if (this.selectedEquipped) return this.entryFor(this.selectedEquipped);
@@ -587,7 +597,7 @@ export class EnhancePanel {
       this.smith.render(page, {
         bag: this.bag, role: this.classId!, busy: this.busy,
         gear: this.gear, enhances: this.enhances, affixes: this.affixes, equippedGem: this.weaponGem,
-        unequipping: !!this.unequipping,
+        equippedGems: this.equipmentGems, unequipping: !!this.unequipping,
       });
     }
     for (const [key, tab] of this.pageTabs) tab.setAttribute('aria-pressed', String(key === (onRunes || work ? page : 'enhance')));
@@ -709,7 +719,7 @@ export class EnhancePanel {
         const requirements = [SLOT_NAMES[def.slot!]];
         if (def.requiredLevel !== undefined) requirements.push(`${def.requiredLevel} 级穿戴`);
         if (def.set) requirements.push((def.requiredLevel === undefined ? '穿戴' : '') + rankRequirement(entry.item, this.rank));
-        if (entry.gem) requirements.push(ITEMS[entry.gem].name);
+        if (entry.gems?.length) requirements.push(entry.gems.map(gem => ITEMS[gem].name).join('、'));
         requirement.textContent = requirements.join(' · ');
         requirement.classList.toggle('level-warning', !canEquip(this.classId!, this.level, entry.item, this.rank));
         const state = uiText('forge-recipe-state', '');
@@ -786,7 +796,7 @@ export class EnhancePanel {
         node.dataset.quality = def.quality;
         const art = block('forge-item-art');
         art.append(itemIcon(item));
-        this.tooltip.bind(art, () => ({ item, enhance: level, gem: entry.gem, affixes: entry.affixes,
+        this.tooltip.bind(art, () => ({ item, enhance: level, gem: entry.gem, ...(entry.gems?.length ? { gems: entry.gems } : {}), affixes: entry.affixes,
           equipped: equipped && level === from }));
         art.setAttribute('aria-label', enhanceName(def.name, level));
         node.append(uiText('forge-caption', label), art,
@@ -800,7 +810,8 @@ export class EnhancePanel {
       const after = combatStats(preview.equipment, preview.affixes, afterEnhance, this.classId, this.level);
       const stats = block('forge-comparison');
       const fixed: { label: string; value: string }[] = itemAttributes(item);
-      if (entry.gem) fixed.push({ label: '宝石孔', value: ITEMS[entry.gem].name });
+      if (gemSocketCount(entry.item) > 0) fixed.push({ label: '宝石孔',
+        value: entry.gems?.length ? entry.gems.map(gem => ITEMS[gem].name).join('、') : `空（0/${gemSocketCount(entry.item)}）` });
       for (const affix of entry.affixes ?? []) fixed.push({ label: '词条', value: runeEffect(affix) });
       for (const { label, value } of fixed) {
         const row = block('forge-stat');

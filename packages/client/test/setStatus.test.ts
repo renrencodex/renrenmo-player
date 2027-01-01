@@ -5,12 +5,12 @@ import { EQUIPMENT_SETS, SET_FX_LABELS } from '@mmo/shared';
 
 it('军装触发提示与各档装备详情使用相同的效果名称', () => {
   const names = {
-    breaker: { 5: 'breakerSpread' },
-    oathkeeper: { 4: 'oathShield', 5: 'lastStand' },
-    dragonspawn: { 5: 'dragonBlood' },
-    riftweaver: { 5: 'riftEcho' },
-    moonveil: { 5: 'moonRevive' },
-    sundrake: { 5: 'sundrake' },
+    breaker: { 6: 'breakerSpread' },
+    oathkeeper: { 4: 'oathShield', 6: 'lastStand' },
+    dragonspawn: { 6: 'dragonBlood' },
+    riftweaver: { 6: 'riftEcho' },
+    moonveil: { 6: 'moonRevive' },
+    sundrake: { 6: 'sundrake' },
   } as const;
   for (const set of Object.values(EQUIPMENT_SETS)) {
     if (!set.effectKey || !(set.effectKey in names)) continue;

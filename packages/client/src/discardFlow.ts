@@ -1,4 +1,4 @@
-import { prepareDiscard } from '@mmo/shared';
+import { prepareDiscard, stackGemList } from '@mmo/shared';
 import type { Bag, DiscardSelection, DiscardRequest, DiscardReceipt } from '@mmo/shared';
 
 /** 普通背包更新不能完成丢弃请求；关闭窗口也不能使未确认请求再次发送。 */
@@ -13,7 +13,7 @@ export class DiscardFlow {
     const stack = bag.slots[index];
     if (this.pending || !stack || stack.item === 'gold') return false;
     this.selection = { index, item: stack.item, expectedCount: stack.count,
-      ...(stack.gem && { expectedGem: stack.gem }),
+      ...(stackGemList(stack)[0] && { expectedGem: stackGemList(stack)[0] }),
       ...(stack.enhance ? { expectedEnhance: stack.enhance } : {}) };
     return true;
   }

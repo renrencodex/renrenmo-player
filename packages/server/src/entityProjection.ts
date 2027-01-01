@@ -31,6 +31,7 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
       ...(e.affixes?.length ? { affixes: [...e.affixes] } : {}),
       ...(e.bonus?.length ? { bonus: e.bonus.map((entry) => ({ ...entry })) } : {}),
       ...(e.gem && { gem: e.gem }),
+      ...(e.gems?.length && { gems: [...e.gems] }),
       ...(e.enhance ? { enhance: e.enhance } : {}),
       ...(e.blessing ? { blessing: e.blessing } : {}),
       ...(e.openedSockets ? { openedSockets: e.openedSockets } : {}),

@@ -5,7 +5,7 @@ import {
   ENHANCE_MAX,
   ENHANCE_SUCCESS_BY_TARGET,
 } from './constants';
-import { BAG_SIZE, BLESSING_MAX_STACKS, ITEMS, sanitizeBlessing, sanitizeEnhance } from './items';
+import { BAG_SIZE, BLESSING_MAX_STACKS, ITEMS, packGemFields, readGemList, sanitizeBlessing, sanitizeEnhance } from './items';
 import type { EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
 import { takeFromBag, cloneSlots } from './bag';
 import type { Bag } from './bag';
@@ -158,12 +158,14 @@ export function prepareEnhance(
   const blessingTo = success ? 0 : Math.min(BLESSING_MAX_STACKS, blessingFrom + 1);
   const slots = cloneSlots(bag.slots);
   const next = {
-    item: stack.item, ...(stack.gem && { gem: stack.gem }),
+    item: stack.item,
+    ...packGemFields(readGemList(stack.gems?.length ? stack.gems : stack.gem, stack.item)),
     count: 1,
     ...(stack.affixes?.length ? { affixes: [...stack.affixes] } : {}),
     ...(stack.bonus?.length ? { bonus: [...stack.bonus] } : {}),
     ...(to > 0 ? { enhance: to } : {}),
     ...(blessingTo > 0 ? { blessing: blessingTo } : {}),
+    ...(stack.openedSockets ? { openedSockets: stack.openedSockets } : {}),
   };
   slots[index] = next;
   return { bag: { ...bag, gold: bag.gold - gold, slots }, from, to, success, downgraded,

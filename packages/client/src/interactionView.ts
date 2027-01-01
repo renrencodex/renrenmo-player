@@ -925,7 +925,8 @@ export class InteractionView {
     this.noticeUntil = performance.now() + 5000;
   }
   inventory(bag: Bag, lostInPvp = false, equipment: Equipment = {}, enhances: EnhanceMap = {},
-    weaponGem?: GemId, affixes: AffixMap = {}, blessing: import('@mmo/shared').BlessingMap = {}): boolean {
+    weaponGem?: GemId, affixes: AffixMap = {}, blessing: import('@mmo/shared').BlessingMap = {},
+    gems: import('@mmo/shared').GemMap = {}, sockets: import('@mmo/shared').SocketMap = {}): boolean {
     if (lostInPvp && this.attempt) {
       this.attempt = null;
       this.forgePhase = 'idle';
@@ -934,7 +935,7 @@ export class InteractionView {
     }
     this.bag = bag;
     if (this.teleportFrom) this.syncTeleport();
-    this.forgePanel.inventory(bag, equipment, enhances, weaponGem, affixes, blessing);
+    this.forgePanel.inventory(bag, equipment, enhances, weaponGem, affixes, blessing, gems, sockets);
     this.syncForge();
     return false;
   }

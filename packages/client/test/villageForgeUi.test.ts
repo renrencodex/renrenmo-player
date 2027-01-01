@@ -13,7 +13,7 @@ function enhancePanel(init: Record<string, unknown> = {}): EnhancePanel {
     element: fakeElement(), classId: 'adventurer', level: 10, rank: undefined, phase: 'idle', blocked: false,
     result: null, selectedIndex: undefined, selectedEquipped: undefined, scope: 'all', query: '', mode: 'gold',
     unequipping: undefined, affixes: {}, onUnequip: vi.fn(), onEnhance: vi.fn(), onBag: vi.fn(),
-    bag: readBag({ gold: 0 }), gear: {}, enhances: {}, weaponGem: undefined, blessings: {}, protect: false,
+    bag: readBag({ gold: 0 }), gear: {}, enhances: {}, weaponGem: undefined, blessings: {}, equipmentGems: {}, protect: false,
     methodButtons: new Map(),
   }, init);
   return panel;
@@ -224,10 +224,11 @@ describe('铁匠宝石武器选择', () => {
   it('同时列出已穿戴主手武器和行囊中本职业可用的武器', () => {
     const smith: SmithPanel = Object.create(SmithPanel.prototype);
     const options = smith['weaponOptions'](ctx);
-    expect(options).toHaveLength(2);
+    expect(options).toHaveLength(3);
     expect(options[0]).toMatchObject({ pick: { kind: 'equipped', slot: 'mainHand' }, item: 'blade_1',
       enhance: 2, gem: 'gem_red_1' });
     expect(options[1]).toMatchObject({ pick: { kind: 'bag', index: 0 }, item: 'blade_1', enhance: 1, gem: 'gem_green_1' });
+    expect(options[2]).toMatchObject({ pick: { kind: 'bag', index: 2 }, item: 'mil_adventurer_1_chest' });
   });
 
   it('卸下后切到行囊武器，不再认为已穿戴主手被选中', () => {

@@ -17,7 +17,7 @@ import {
   warehouseSlotPrice,
   warehouseTransfer,
   exchangeMerit,
-  warehouseUpgradeProblem,
+  warehouseUpgradeProblem, stackGemList,
 } from '@mmo/shared';
 import type { Bag, ItemId, VillageMessage, WarehouseCategory, WarehouseRequest } from '@mmo/shared';
 import type { Hud } from './hud';
@@ -518,22 +518,23 @@ export class VillagePanel {
       cell.type = 'button'; cell.className = 'pack-cell';
       cell.dataset.quality = ITEMS[item].quality;
       cell.dataset.index = String(index); cell.dataset.side = side;
-      cell.setAttribute('aria-label', `${index + 1}，${name} ×${stack.count}${stack.gem ? '，宝石 ' + ITEMS[stack.gem].name : ''}`);
+      const stackGems = stackGemList(stack);
+      cell.setAttribute('aria-label', `${index + 1}，${name} ×${stack.count}${stackGems.length ? '，宝石 ' + stackGems.map(g => ITEMS[g].name).join('、') : ''}`);
       cell.title = `${name} ×${stack.count}`;
       cell.ariaPressed = String(this.selected?.side === side && this.selected.index === index);
       cell.disabled = this.waiting;
       cell.append(itemIcon(item));
       if (stack.enhance) cell.append(uiText('enhance-badge', `+${stack.enhance}`));
-      if (stack.gem) {
+      if (stackGems.length) {
         const gem = document.createElement('span');
         gem.className = 'village-gem-dot';
-        gem.dataset.gem = stack.gem;
-        gem.title = ITEMS[stack.gem].name;
+        gem.dataset.gem = stackGems[0];
+        gem.title = stackGems.map(g => ITEMS[g].name).join('、');
         cell.append(gem);
       }
       if (stack.count > 1) cell.append(uiText('stack-count', String(stack.count)));
       this.hud.itemTooltip?.bind(cell, () => ({
-        item, count: stack.count, gem: stack.gem, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}),
+        item, count: stack.count, gem: stack.gem, ...(stackGems.length ? { gems: stackGems } : {}), ...(stack.affixes?.length ? { affixes: stack.affixes } : {}),
         ...(stack.enhance ? { enhance: stack.enhance } : {}),
       }));
       this.bindCell(cell, { side, item, index, count: stack.count, expectedEnhance: stack.enhance ?? 0 });
@@ -602,7 +603,7 @@ export class VillagePanel {
     copy.className = 'village-action-copy';
     const meta = [SIDE_NAMES[selected.side], `×${available}`, QUALITY_NAMES[def.quality]];
     if (def.slot) meta.push(SLOT_NAMES[def.slot]);
-    if (stack?.gem) meta.push('宝石 ' + ITEMS[stack.gem].name);
+    if (stack && stackGemList(stack).length) meta.push('宝石 ' + stackGemList(stack).map(g => ITEMS[g].name).join('、'));
     const warning = uiText('village-action-warning', '');
     warning.hidden = true;
     copy.append(

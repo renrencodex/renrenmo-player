@@ -19,11 +19,11 @@ import type { Appearance, CharacterProfile } from './appearance';
 import { isFaction } from './villages';
 import type { Faction } from './villages';
 import { BAG_SIZE, isEquipSlot, isItemId, ITEMS } from './items';
-import { isGem, weaponGem } from './items';
+import { gemAllowed, isGem } from './items';
 import type { CampRequest } from './forestry';
 import { readSmith } from './mining';
 import type { SmithRequest, WorkPose, Pickaxe } from './mining';
-import type { BlessingMap, GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId, SocketMap } from './items';
+import type { BlessingMap, GemId, GemMap, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId, SocketMap } from './items';
 import type { BonusMap } from './bonusAffixes';
 import type { BonusAffix } from './bonusAffixes';
 import { ENHANCE_ERRORS } from './enhance';
@@ -207,6 +207,7 @@ export interface DropInfo {
   /** 装备掉落的强化祝福值层数。 */
   blessing?: number;
   gem?: GemId;
+  gems?: readonly GemId[];
   /** 持久掉落结束个人独占的服务器时间，组队掉落仍需看达标者窗口。 */
   publicAt?: number;
   /** 达标者优先期截止的服务器时间，不同步达标名单。 */
@@ -625,7 +626,7 @@ export type ServerMsg =
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;
-      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; equipmentBlessing?: BlessingMap; equipmentSockets?: SocketMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
+      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; equipmentBlessing?: BlessingMap; equipmentSockets?: SocketMap; equipmentGems?: GemMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
       equipRequestId?: number; discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
@@ -668,7 +669,7 @@ function readSystemSellEntry(raw: unknown, baseKeys: readonly string[] = []): Sy
   if (def.slot && (count !== 1 || expectedCount !== 1)) return null;
   if (m.expectedEnhance !== undefined && (!def.slot || !Number.isSafeInteger(m.expectedEnhance) ||
       (m.expectedEnhance as number) < 0 || (m.expectedEnhance as number) > ENHANCE_MAX)) return null;
-  if (m.expectedGem !== undefined && !weaponGem(item, m.expectedGem)) return null;
+  if (m.expectedGem !== undefined && !gemAllowed(item, m.expectedGem)) return null;
   return { index, item, count: count as number, expectedCount: expectedCount as number,
     ...(m.expectedEnhance === undefined ? {} : { expectedEnhance: m.expectedEnhance as number }),
     ...(m.expectedGem === undefined ? {} : { expectedGem: m.expectedGem as GemId }) };
@@ -837,7 +838,7 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
           (m.mode !== 'gold' && m.mode !== 'ingot') || !isPositiveId(m.requestId) ||
           (m.protect !== undefined && typeof m.protect !== 'boolean') ||
           (m.protect === true && m.mode !== 'gold') ||
-          (m.gem !== undefined && (!isItemId(m.item) || !weaponGem(m.item, m.gem))) ||
+          (m.gem !== undefined && (!isItemId(m.item) || !gemAllowed(m.item, m.gem))) ||
           (m.mode === 'ingot' && (!isItemId(m.item) || !ITEMS[m.item].weapon))) return null;
       return typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) && isBagIndex(m.index) &&
         isItemId(m.item) && ITEMS[m.item].slot !== undefined && Number.isSafeInteger(m.target) &&

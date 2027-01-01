@@ -1265,7 +1265,7 @@ export class Hud {
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
-    bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}, sockets: import('@mmo/shared').SocketMap = {}): void {
+    bonus: import('@mmo/shared').BonusMap = {}, blessing: import('@mmo/shared').BlessingMap = {}, sockets: import('@mmo/shared').SocketMap = {}, gems: import('@mmo/shared').GemMap = {}): void {
     const items = bagTotals(bag), weapon = gear.mainHand ?? null;
     this.currentWeapon = weapon;
     const pistol = isPistol(gear);
@@ -1281,7 +1281,7 @@ export class Hud {
     this.firearmPanel.hidden = !pistol;
     this.syncDockClasses();
     this.sparkLabel.hidden = this.chargePips.hidden = !weapon || !ITEMS[weapon].sparkBonus;
-    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem, bonus, blessing, sockets);
+    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem, bonus, blessing, sockets, gems);
     this.shop.setInventory(items, bag.slots);
     this.updateIdleWeapon();
     this.syncPanels();
@@ -1556,7 +1556,7 @@ export class Hud {
   }
 
   showDropTooltip(id: number, item: ItemId, count: number, x: number, y: number, info?: import('@mmo/shared').DropInfo): void {
-    this.itemTooltip.hover(id, { item, count, gem: info?.gem, enhance: info?.enhance, affixes: info?.affixes }, x, y);
+    this.itemTooltip.hover(id, { item, count, gem: info?.gem, ...(info?.gems?.length ? { gems: info.gems } : {}), enhance: info?.enhance, affixes: info?.affixes }, x, y);
   }
 
   hideItemTooltip(owner?: number): void {

@@ -17,11 +17,11 @@ import {
   levelDamage,
   QUALITY_NAMES,
   setInfoFor,
-  sameAffixes,
+  sameAffixes, sameGemList, gemSocketCount,
   SLOT_NAMES,
   threatRuneBonus,
 } from '@mmo/shared';
-import type { Affix, AffixMap, AttributePoints, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, Quality } from '@mmo/shared';
+import type { Affix, AffixMap, AttributePoints, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, Quality } from '@mmo/shared';
 import { ATTRIBUTE_LABELS, itemAttributes, itemIcon, uiText, weaponRangeLabel } from './ui';
 import { weaponEnchantment } from './enchantments';
 
@@ -93,6 +93,13 @@ export interface ItemTooltipRequest {
   /** 这件装备的铁匠强化等级。 */
   enhance?: number;
   gem?: GemId;
+  /** 多个宝石孔内的全部宝石。 */
+  gems?: readonly GemId[];
+}
+
+function tooltipGems(request: Pick<ItemTooltipRequest, 'gem' | 'gems'>): GemId[] {
+  if (request.gems?.length) return [...request.gems];
+  return request.gem ? [request.gem] : [];
 }
 
 const AFFIX_LABELS = { critRate: '暴击率', critDamage: '暴击伤害', lifesteal: '吸血', thorns: '反甲', threat: '仇恨',
@@ -129,16 +136,22 @@ export function equipmentSlotTooltipRequest(
   enhances: EnhanceMap = {},
   candidateEnhance = 0, equippedGem?: GemId, candidateGem?: GemId,
   bonusMap?: import('@mmo/shared').BonusMap, candidateBonus?: readonly BonusAffix[],
+  candidateGems?: readonly GemId[], equippedGems?: GemMap,
 ): ItemTooltipRequest | null {
   const preview = equipmentPreview(equipment, affixes, enhances,
-    candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem }, equippedGem, bonusMap);
+    candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem, gems: candidateGems }, equippedGem, bonusMap);
   const item = preview.equipment[slot];
   if (!item) return null;
   const itemAffixes = preview.affixes[slot];
   const level = preview.enhances[slot];
-  const gem = slot === 'mainHand' && preview.gem;
-  const itemBonus = candidate && preview.slot === slot && candidateBonus?.length ? candidateBonus : bonusMap?.[slot];
-  return { item, ...(gem && { gem }), equipped: preview.slot !== slot, ...(itemAffixes ? { affixes: itemAffixes } : {}),
+  const candidateNow = !!(candidate && preview.slot === slot);
+  const listed = candidateNow
+    ? candidateGems ?? (candidateGem ? [candidateGem] : [])
+    : equippedGems?.[slot] ?? (slot === 'mainHand' && equippedGem ? [equippedGem] : []);
+  const gem = listed[0] ?? (candidateNow ? undefined : slot === 'mainHand' ? preview.gem : undefined);
+  const itemBonus = candidateNow && candidateBonus?.length ? candidateBonus : bonusMap?.[slot];
+  return { item, ...(gem && { gem }), ...(listed.length ? { gems: [...listed] } : {}),
+    equipped: preview.slot !== slot, ...(itemAffixes ? { affixes: itemAffixes } : {}),
     ...(level ? { enhance: level } : {}), ...(itemBonus?.length ? { bonus: itemBonus } : {}) };
 }
 
@@ -207,7 +220,8 @@ export function buildItemTooltip(
   const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request, equippedGem, equippedBonus);
   const setInfo = setInfoFor(item, preview.equipment);
   const stats: ItemTooltipStat[] = [];
-  if (def.weapon) stats.push({ label: '宝石孔', value: request.gem ? ITEMS[request.gem].name : '空' });
+  const gemSlots = gemSocketCount(item), requestGems = tooltipGems(request);
+  if (gemSlots > 0) stats.push({ label: '宝石孔', value: requestGems.length ? requestGems.map(g => ITEMS[g].name).join('、') + `（${requestGems.length}/${gemSlots}）` : `空（0/${gemSlots}）` });
   if (def.classOnly) stats.push({label:'职业', value:CLASS_NAMES[def.classOnly]});
   if (crossClass) stats.push({ label: '跨职业', value: '仅基础属性生效，套装/词条/强化效果与职业技能不生效' });
   stats.push(...itemAttributes(item));
@@ -596,6 +610,7 @@ export class ItemTooltip {
       const changed = this.active.request.item !== request.item ||
         this.active.request.count !== request.count || this.active.request.equipped !== request.equipped ||
         this.active.request.enhance !== request.enhance || this.active.request.gem !== request.gem ||
+        !sameGemList(tooltipGems(this.active.request), tooltipGems(request)) ||
         !sameAffixes(this.active.request.affixes, request.affixes);
       this.active = { owner, request, placement };
       if (changed) this.render(request);

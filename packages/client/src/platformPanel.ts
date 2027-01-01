@@ -2,7 +2,7 @@ import {
   ALLIANCE_APPLY_NOTE_MAX, ALLIANCE_CHAT_MAX, ALLIANCE_DIVIDEND_LEVEL, ALLIANCE_MOTTO_MAX, ALLIANCE_NAME_MAX, ALLIANCE_REST_LEVEL, ALLIANCE_TAG_MAX,
   BOUNTY_DESC_MAX, BOUNTY_TITLE_MAX, ITEM_IDS, ITEMS,
   MAIL_ITEM_FEE, MAIL_TEXT_MAX, MARKET_MAX_PRICE, PLATFORM_ERRORS,
-  enhanceName, isValidUsername, mailGoldFee, mailGoldNet, marketSellerIncome, marketTotalCost, normalizeUsername, systemBuybackPrice,
+  enhanceName, isValidUsername, mailGoldFee, stackGemList, mailGoldNet, marketSellerIncome, marketTotalCost, normalizeUsername, systemBuybackPrice,
 } from '@mmo/shared';
 import type {
   AllianceJoinMode, AllianceRole, AllianceState, AllianceWarView, Bag, BagStack, BountyKind, BountyState,
@@ -79,7 +79,7 @@ interface RecycleTarget {
 function stackSummary(stack: BagStack): string {
   const extra = [
     stack.enhance ? `+${stack.enhance}` : '',
-    stack.gem ? '已镶宝石' : '',
+    stackGemList(stack).length ? '已镶宝石' : '',
     stack.affixes?.length ? `${stack.affixes.length} 条符文` : '',
   ].filter(Boolean).join(' · ');
   const count = stack.count > 1 ? `×${stack.count}` : '';
@@ -913,7 +913,7 @@ export class PlatformPanel {
     if (!target) return false;
     const stack = this.getBag()?.slots[target.index];
     return !!stack && stack.item === target.item && stack.count === target.expectedCount &&
-      (stack.enhance ?? 0) === target.expectedEnhance && stack.gem === target.expectedGem &&
+      (stack.enhance ?? 0) === target.expectedEnhance && stackGemList(stack)[0] === target.expectedGem &&
       target.count >= 1 && target.count <= target.expectedCount && systemBuybackPrice(stack.item) !== undefined;
   }
 
@@ -1002,7 +1002,7 @@ export class PlatformPanel {
       const info = node('div', 'platform-card-main');
       const title = node('div', 'platform-card-title');
       title.append(document.createTextNode(stackName(stack)), node('span', 'platform-count', `×${stack.count}`));
-      if (stack.gem) title.append(tag('宝石退回', 'mine'));
+      if (stackGemList(stack).length) title.append(tag('宝石退回', 'mine'));
       if (stack.affixes?.length) title.append(tag(`${stack.affixes.length} 条符文`, 'muted'));
       info.append(title, node('div', 'platform-card-meta', `系统回收单价 ${price} 金币`));
       top.append(icon, info);
@@ -1036,9 +1036,9 @@ export class PlatformPanel {
       rows.push({ stack, price, readCount, subtotal });
     }
     card.append(list);
-    const special = chosen.some(({ stack }) => stack.gem || stack.affixes?.length || (stack.enhance ?? 0) > 0);
+    const special = chosen.some(({ stack }) => stackGemList(stack).length || stack.affixes?.length || (stack.enhance ?? 0) > 0);
     if (special) {
-      const hasGem = chosen.some(({ stack }) => !!stack.gem);
+      const hasGem = chosen.some(({ stack }) => stackGemList(stack).length > 0);
       const enhances = chosen.filter(({ stack }) => (stack.enhance ?? 0) > 0).map(({ stack }) => `+${stack.enhance}`).join('、');
       card.append(node('p', 'platform-note platform-recycle-warning',
         `强化${enhances ? ` ${enhances}` : ''}、符文和词条不会额外计价${hasGem ? '；镶嵌的宝石会退回行囊' : ''}，出售后无法找回。`));
@@ -1052,7 +1052,7 @@ export class PlatformPanel {
         if (count === null || count < 1 || count > stack.count) return;
         targets.push({
           index, item: stack.item, count, expectedCount: stack.count,
-          expectedEnhance: stack.enhance ?? 0, ...(stack.gem ? { expectedGem: stack.gem } : {}),
+          expectedEnhance: stack.enhance ?? 0, ...(stackGemList(stack)[0] ? { expectedGem: stackGemList(stack)[0] } : {}),
         });
       }
       if (!this.recycleTargetsMatch(targets)) {
@@ -1099,7 +1099,7 @@ export class PlatformPanel {
       const info = node('div', 'platform-card-main');
       const title = node('div', 'platform-card-title');
       title.append(document.createTextNode(stackName(stack)), node('span', 'platform-count', `×${target.count}`));
-      if (stack.gem) title.append(tag('宝石退回', 'mine'));
+      if (stackGemList(stack).length) title.append(tag('宝石退回', 'mine'));
       if (stack.affixes?.length) title.append(tag(`${stack.affixes.length} 条符文`, 'muted'));
       info.append(title, node('div', 'platform-card-meta',
         `系统回收单价 ${price} 金币 · 共 ${target.count} 件 · 小计 ${lineTotal} 金币`));
@@ -1109,7 +1109,7 @@ export class PlatformPanel {
       const loss: string[] = [];
       if ((stack.enhance ?? 0) > 0) loss.push(`强化 +${stack.enhance} 会随装备出售，不返还强化消耗`);
       if (stack.affixes?.length) loss.push(`${stack.affixes.length} 条符文/词条会随装备一起消失`);
-      if (stack.gem) loss.push(`镶嵌的${ITEMS[stack.gem].name}会退回行囊`);
+      for (const gem of stackGemList(stack)) loss.push(`镶嵌的${ITEMS[gem].name}会退回行囊`);
       if (loss.length) warnings.push(`「${ITEMS[stack.item].name}」${loss.join('；')}。`);
     }
     const form = node('div', 'platform-form');
@@ -1345,7 +1345,7 @@ export class PlatformPanel {
         b.append(itemIcon(stack.item), node('span', 'platform-bag-label', stackName(stack)), node('span', 'platform-bag-count', `×${stack.count}`));
         b.onclick = () => {
           this.sellDraft.slot = index;
-          this.sellDraft.count = String(stack.gem || stack.affixes?.length || (stack.enhance ?? 0) > 0 ? stack.count : 1);
+          this.sellDraft.count = String(stackGemList(stack).length || stack.affixes?.length || (stack.enhance ?? 0) > 0 ? stack.count : 1);
           this.buildMarketSellSheet();
         };
         grid.append(b);
@@ -1361,7 +1361,7 @@ export class PlatformPanel {
       this.sheetBody.append(form);
       return;
     }
-    const special = Boolean(chosen.gem || chosen.affixes?.length || (chosen.enhance ?? 0) > 0);
+    const special = Boolean(stackGemList(chosen).length || chosen.affixes?.length || (chosen.enhance ?? 0) > 0);
     const preview = node('p', 'platform-note');
     const updatePreview = (): void => {
       const priceValue = positiveInt(this.sellDraft.price);

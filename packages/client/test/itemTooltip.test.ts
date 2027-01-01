@@ -32,7 +32,7 @@ describe('物品属性提示数据', () => {
     expect(compare(11).comparisons.map(row => row.label)).toEqual(['力量']);
     const robe = buildItemTooltip({ item: 'cloth_head_1' }, { mainHand: 'mage_staff_1' },
       30, {}, {}, 'mage', undefined, 'gem_blue_3', { ...EMPTY_ALLOCATION, intelligence: 2 });
-    expect(robe.comparisons.find(row => row.label === '智慧')).toMatchObject({ before: '21', after: '22' });
+    expect(robe.comparisons.find(row => row.label === '智慧')).toMatchObject({ before: '18', after: '19' });
   });
 
   it('试穿清除互斥主副手，宝石与正式换装一致，卸盾及卸武器的属性都计入变化', () => {
@@ -74,7 +74,7 @@ describe('物品属性提示数据', () => {
     const gem = tooltip['gem'];
     expect(gem).toBe('gem_red_3');
     const current = equipmentSlotTooltipRequest('mainHand', gear, undefined, {}, [], {}, 0, gem)!;
-    expect(buildItemTooltip(current, gear).stats).toContainEqual({ label: '宝石孔', value: '红宝石Ⅲ' });
+    expect(buildItemTooltip(current, gear).stats).toContainEqual({ label: '宝石孔', value: '红宝石Ⅲ（1/1）' });
     const compare = (candidate?: typeof gem) => buildItemTooltip(
       { item: gear.mainHand, gem: candidate }, gear, 30, {}, {}, 'adventurer', undefined, gem);
     expect(compare('gem_red_3').status).toBe('已装备同款');
@@ -185,7 +185,7 @@ describe('物品属性提示数据', () => {
   it('武器同时比较攻击力和攻击间隔，慢武器的间隔差值标为下降', () => {
     const model = buildItemTooltip({ item: 'hammer_2' }, { mainHand: 'blade_1' }, 10);
     expect(model.stats).toEqual([
-      { label: '宝石孔', value: '空' },
+      { label: '宝石孔', value: '空（0/2）' },
       { label: '职业', value: '战士' },
       { label: '力量', value: '+1' },
       { label: '攻击力', value: '+21' },

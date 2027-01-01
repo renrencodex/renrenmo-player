@@ -6,8 +6,8 @@ import type { BonusMap } from './bonusAffixes';
 import { bagTotals, cloneSlots, putInBag, takeFromBag } from './bag';
 import type { Bag } from './bag';
 import type { CharacterClass } from './classes';
-import { BAG_SIZE, EQUIP_SLOTS, ITEMS, isGem, isItemId, weaponGem, isNativeClassItem } from './items';
-import type { Equipment, GemId, ItemId, RuneDrop } from './items';
+import { BAG_SIZE, EQUIP_SLOTS, ITEMS, flattenGems, gemSocketCount, isGem, isItemId, isNativeClassItem, packGemFields, readGemList, stackGemList, weaponGem } from './items';
+import type { Equipment, GemId, GemMap, ItemId, RuneDrop } from './items';
 
 export const MINING_MS = 4000;
 export const PICKAXE_COST = 6;
@@ -42,22 +42,38 @@ export function miningReward(bag: Bag, kind: MineKind, extra: boolean): Bag | nu
 }
 
 export function gemCost(gem: GemId) { return 3 ** (ITEMS[gem].tier - 1); }
-export function gemAttributes(role: CharacterClass, points: AttributePoints, gem?: GemId): AttributePoints {
+export function gemAttributes(role: CharacterClass, points: AttributePoints,
+  gems?: GemId | readonly GemId[] | GemMap): AttributePoints {
   const bonus = { strength: 0, dexterity: 0, intelligence: 0 };
-  if (!gem) return bonus;
-  const n = ITEMS[gem].tier;
-  if (gem.startsWith('gem_red')) bonus.strength = n;
-  if (gem.startsWith('gem_green')) bonus.dexterity = equipmentDexterity(role, points, n);
-  if (gem.startsWith('gem_blue') && role === 'mage') bonus.intelligence = n;
+  let strength = 0, dexterity = 0;
+  for (const gem of flattenGems(gems)) {
+    const n = ITEMS[gem].tier;
+    if (gem.startsWith('gem_red')) strength += n;
+    if (gem.startsWith('gem_green')) dexterity += n;
+  }
+  bonus.strength = strength;
+  bonus.dexterity = equipmentDexterity(role, points, dexterity);
   return bonus;
 }
 
-/** 只汇总实际占用的格位；永久点优先，装备与主手宝石共享剩余敏捷额度。 */
-export function equipmentAttributes(role: CharacterClass, points: AttributePoints, gear: Equipment, gem?: GemId,
-  bonus: BonusMap = {}): AttributePoints {
-  const nativeGem = gear.mainHand && isNativeClassItem(role, gear.mainHand) ? weaponGem(gear.mainHand, gem) : undefined;
+/** 只汇总实际占用的格位；永久点优先，装备与宝石共享剩余敏捷额度。 */
+export function equipmentAttributes(role: CharacterClass, points: AttributePoints, gear: Equipment,
+  gem?: GemId | GemMap, bonus: BonusMap = {}): AttributePoints {
+  const activeGems: GemId[] = [];
+  if (typeof gem === 'string') {
+    if (gear.mainHand && isNativeClassItem(role, gear.mainHand)) {
+      const nativeGem = weaponGem(gear.mainHand, gem);
+      if (nativeGem) activeGems.push(nativeGem);
+    }
+  } else if (gem) {
+    for (const slot of EQUIP_SLOTS) {
+      const id = gear[slot];
+      if (!id || !isNativeClassItem(role, id)) continue;
+      for (const entry of readGemList(gem[slot], id)) activeGems.push(entry);
+    }
+  }
   const bonusAttr = bonusSummary(bonus, gear, role).attributes;
-  const out = gemAttributes(role, points, nativeGem);
+  const out = gemAttributes(role, points, activeGems);
   out.strength += bonusAttr.strength;
   out.dexterity += bonusAttr.dexterity;
   out.intelligence += bonusAttr.intelligence;
@@ -93,7 +109,7 @@ export function readSmith(m: Record<string, unknown>): SmithRequest | null {
   if (!isGem(m.gem)) return null;
   if (m.action === 'cut' && length === 5) return { ...base, action: m.action, gem: m.gem };
   if ((m.action === 'socket' || m.action === 'remove') && length === 8 && isItemId(m.item) &&
-      weaponGem(m.item, m.gem) && Number.isInteger(m.index) && Number(m.index) >= 0 && Number(m.index) < BAG_SIZE &&
+      gemSocketCount(m.item) > 0 && isGem(m.gem) && Number.isInteger(m.index) && Number(m.index) >= 0 && Number(m.index) < BAG_SIZE &&
       Number.isInteger(m.enhance) && Number(m.enhance) >= 0 && Number(m.enhance) <= 12)
     return { ...base, action: m.action, item: m.item, index: Number(m.index), gem: m.gem, enhance: Number(m.enhance) };
   return null;
@@ -124,16 +140,22 @@ export function prepareSmith(bag: Bag, pickaxe: Pickaxe, req: SmithAction): stri
     default: {
       const stack = next.slots[req.index];
       if (!stack || stack.item !== req.item || stack.count !== 1 || (stack.enhance ?? 0) !== req.enhance ||
-          !weaponGem(stack.item, req.gem)) return '武器已变化或宝石不适用。';
+          gemSocketCount(stack.item) < 1 || !isGem(req.gem)) return '装备已变化或宝石不适用。';
+      const gems = stackGemList(stack);
       if (req.action === 'socket') {
-        if (stack.gem) return '请先拆下当前宝石。';
+        if (gems.length >= gemSocketCount(stack.item)) return '宝石孔已满，请先拆下一颗。';
         if (!takeFromBag(next, req.gem, 1)) return '没有这颗宝石。';
-        stack.gem = req.gem;
+        gems.push(req.gem);
+        delete stack.gem; delete stack.gems;
+        Object.assign(stack, packGemFields(gems));
         text = '已镶嵌' + ITEMS[req.gem].name;
       } else {
-        if (stack.gem !== req.gem) return '原格宝石已变化。';
+        const at = gems.indexOf(req.gem);
+        if (at < 0) return '原格宝石已变化。';
         if (!putInBag(next, req.gem, 1)) return full;
-        delete stack.gem;
+        gems.splice(at, 1);
+        delete stack.gem; delete stack.gems;
+        Object.assign(stack, packGemFields(gems));
         text = '已拆下' + ITEMS[req.gem].name;
       }
     }

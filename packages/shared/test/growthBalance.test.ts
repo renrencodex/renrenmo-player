@@ -105,7 +105,7 @@ describe('装备成长', () => {
     expect(enhanceCost('blade_5', 6)).toBe(90);
     const stats = combatStats({ mainHand: 'mage_staff_5', chest: 'plate_chest_4' }, {}, { mainHand: 5, chest: 5 });
     expect(stats.damage).toBe(42);
-    expect(stats.armor).toBe(63);
+    expect(stats.armor).toBe(64);
     expect(stats.mage.spellPower).toBeCloseTo(.145);
   });
 

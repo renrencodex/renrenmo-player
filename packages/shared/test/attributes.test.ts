@@ -48,7 +48,9 @@ describe('穿戴固定属性', () => {
     }
     const permanent = { ...EMPTY_ALLOCATION, dexterity: 7 };
     expect(equipmentAttributes('archer', permanent, { mainHand: 'bow_7' }, 'gem_green_3').dexterity).toBe(5);
-    expect(equipmentAttributes('mage', permanent, { mainHand: 'mage_staff_7' }, 'gem_blue_3').intelligence).toBe(7);
+    // 蓝宝石改为技能消耗降低，不再提供智慧。
+    expect(equipmentAttributes('mage', permanent, { mainHand: 'mage_staff_7' }, 'gem_blue_3').intelligence)
+      .toBe(equipmentAttributes('mage', permanent, { mainHand: 'mage_staff_7' }).intelligence);
     expect(equipmentAttributes('mage', permanent, {}, 'gem_blue_3').intelligence).toBe(0);
   });
 });

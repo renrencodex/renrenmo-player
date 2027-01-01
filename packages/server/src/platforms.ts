@@ -14,7 +14,7 @@ import {
   MARKET_DURATION_MS, MARKET_FEE_PERCENT, MARKET_TAX_PERCENT,
   allianceBossToday, allianceBossWindow, allianceDayKey, allianceDonateXp, allianceLeagueWindow, allianceLevelForXp,
   allianceMemberCap, allianceSeasonIndex, allianceShopPrice, allianceWelfare, allianceWeekIndex, beijingDayStart,
-  bagTotals, buyProblem, clonePlatformStack, cloneSlots, mailGoldFee, mailGoldNet,
+  bagTotals, buyProblem, clonePlatformStack, cloneSlots, packGemFields, stackGemList, mailGoldFee, mailGoldNet,
   marketSellerIncome, marketTotalCost, platformSystemGoods, putInBag, readPlatformStack, systemBuybackPrice, takeFromBag,
   rollAllianceShop, rollAllianceTasks, validAllianceName, validAllianceTag, validPlatformPrice,
   PVP_WEEKLY, PVP_SHOP_OFFERS, pvpShopOffer, pvpWeekKey,
@@ -538,14 +538,14 @@ class PlatformsImpl {
 
   private fitsInBag(p: Player, stack: BagStack): boolean {
     const copy = { gold: p.bag.gold, slots: cloneSlots(p.bag.slots), ...(p.bag.capacity ? { capacity: p.bag.capacity } : {}) };
-    return putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stack.gem, stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0) === stack.count;
+    return putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0) === stack.count;
   }
 
   private fitsAttachments(p: Player, gold: number, items: BagStack[]): boolean {
     if (gold > 0 && p.bag.gold + gold > ITEMS.gold.maxCount) return false;
     const copy = { gold: p.bag.gold + Math.max(0, gold), slots: cloneSlots(p.bag.slots), ...(p.bag.capacity ? { capacity: p.bag.capacity } : {}) };
     for (const stack of items) {
-      const placed = putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stack.gem, stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0);
+      const placed = putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0);
       if (placed !== stack.count) return false;
     }
     return true;
@@ -554,17 +554,17 @@ class PlatformsImpl {
   private giveAttachments(p: Player, gold: number, items: BagStack[]): void {
     if (gold > 0) p.bag.gold += gold;
     for (const stack of items) {
-      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stack.gem, stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0);
+      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0);
     }
   }
 
   private takeSlot(p: Player, index: number, count: number): BagStack | null {
     const stack = p.bag.slots[index];
     if (!stack || !Number.isSafeInteger(count) || count < 1 || count > stack.count) return null;
-    if (count < stack.count && (stack.gem || stack.affixes?.length || stack.bonus?.length || stack.blessing || (stack.enhance ?? 0) > 0 || stack.openedSockets)) return null;
+    if (count < stack.count && (stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length || stack.blessing || (stack.enhance ?? 0) > 0 || stack.openedSockets)) return null;
     const taken: BagStack = {
       item: stack.item, count,
-      ...(stack.gem ? { gem: stack.gem } : {}),
+      ...packGemFields(stackGemList(stack)),
       ...(stack.affixes?.length ? { affixes: stack.affixes.map(a => ({ ...a })) } : {}),
       ...(stack.bonus?.length ? { bonus: stack.bonus.map(a => ({ ...a })) } : {}),
       ...(stack.enhance ? { enhance: stack.enhance } : {}),
@@ -937,7 +937,7 @@ class PlatformsImpl {
     const stack = p.bag.slots[index];
     if (!stack) return this.refuse(p, 'market', 'missing');
     if (!Number.isSafeInteger(count) || count < 1 || count > stack.count) return this.refuse(p, 'market', 'invalid');
-    if (count < stack.count && (stack.gem || stack.affixes?.length || stack.bonus?.length || stack.blessing || (stack.enhance ?? 0) > 0 || stack.openedSockets))
+    if (count < stack.count && (stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length || stack.blessing || (stack.enhance ?? 0) > 0 || stack.openedSockets))
       return this.refuse(p, 'market', 'invalid');
     if ([...this.listings.values()].filter(l => l.status === 'active').length >= 200)
       return this.refuse(p, 'market', 'limit');
@@ -965,7 +965,7 @@ class PlatformsImpl {
     const name = ITEMS[stack.item].name;
     let bagChanged = false;
     if (this.fitsInBag(p, stack)) {
-      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stack.gem, stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0);
+      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0);
       bagChanged = true;
     } else {
       this.deliverSystemMail(p.characterId, p.name, `背包已满，下架的「${name}」已通过邮箱退回。`, 0, [clonePlatformStack(stack)]);
@@ -986,7 +986,7 @@ class PlatformsImpl {
     if (p.bag.gold < total) return this.refuse(p, 'market', 'gold');
     if (!this.fitsInBag(p, listing.stack)) return this.refuse(p, 'market', 'full');
     p.bag.gold -= total;
-    putInBag(p.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, listing.stack.gem, listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0);
+    putInBag(p.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, stackGemList(listing.stack), listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0);
     const income = marketSellerIncome(listing.price);
     this.deliverSystemMail(
       listing.sellerCharId, listing.sellerName,
@@ -1031,7 +1031,7 @@ class PlatformsImpl {
       if (stack.item !== msg.item) return this.refuse(p, 'market', 'changed');
       if (stack.count !== msg.expectedCount || msg.count < 1 || msg.count > stack.count)
         return this.refuse(p, 'market', 'changed');
-      if ((stack.enhance ?? 0) !== (msg.expectedEnhance ?? 0) || stack.gem !== msg.expectedGem)
+      if ((stack.enhance ?? 0) !== (msg.expectedEnhance ?? 0) || stackGemList(stack)[0] !== msg.expectedGem)
         return this.refuse(p, 'market', 'changed');
       if (ITEMS[msg.item].slot && msg.count !== 1) return this.refuse(p, 'market', 'invalid');
       const add = price * msg.count;
@@ -1045,8 +1045,10 @@ class PlatformsImpl {
     }
     // 先清空选中的格子再退回宝石，避免宝石占用仍待出售的格子。
     for (const msg of entries) {
-      const gem = p.bag.slots[msg.index]?.gem;
-      if (gem && putInBag(next, gem, 1) !== 1) return this.refuse(p, 'market', 'full');
+      const stack = p.bag.slots[msg.index];
+      for (const gem of stack ? stackGemList(stack) : []) {
+        if (putInBag(next, gem, 1) !== 1) return this.refuse(p, 'market', 'full');
+      }
     }
     next.gold += total;
     p.bag = next;
@@ -1081,7 +1083,7 @@ class PlatformsImpl {
     const buyerCharId = offer.buyerCharId;
     const itemName = ITEMS[listing.stack.item].name;
     if (buyer && this.fitsInBag(buyer, listing.stack)) {
-      putInBag(buyer.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, listing.stack.gem, listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0);
+      putInBag(buyer.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, stackGemList(listing.stack), listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0);
     } else {
       this.deliverSystemMail(
         buyerCharId, offer.buyerName,

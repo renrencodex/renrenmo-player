@@ -9,12 +9,13 @@ const gear = (set: SetId, pieces: number, extra: Equipment = {}): Equipment => (
 });
 
 describe('客户端套装发光分级', () => {
-  it('混搭更高阶的护肩和腰带不能点亮、提档或增加光效层数', () => {
+  it('军装七件全计入：高阶护肩和腰带两件即点亮，不与低阶散件拼凑层数', () => {
     const { shoulders, belt } = EQUIPMENT_SETS.mil_knight_7.items;
-    expect(bestSetGlow({ shoulders, belt })).toBeNull();
+    const pair = bestSetGlow({ shoulders, belt });
+    expect(pair).toMatchObject({ set: 'mil_knight_7', pieces: 2 });
     for (let count = 1; count <= 5; count++) {
       const core = gear('mil_knight_3', count);
-      expect(bestSetGlow({ ...core, shoulders, belt })).toEqual(bestSetGlow(core));
+      expect(bestSetGlow({ ...core, shoulders, belt })).toEqual(pair);
     }
   });
 

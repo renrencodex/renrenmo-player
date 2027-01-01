@@ -1,8 +1,8 @@
 import {
   bagRoom, bagTotals, isNativeClassItem, enhanceName, gemCost, GEM_COLORS, GEM_NAMES, GEM_STATS,
-  ITEMS, ORE_PER_INGOT, PICKAXE_COST, prepareSmith, runeEffect, weaponGem,
+  ITEMS, ORE_PER_INGOT, PICKAXE_COST, gemSocketCount, isGem, prepareSmith, runeEffect, stackGemList,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Bag, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, Pickaxe, SmithAction } from '@mmo/shared';
+import type { Affix, AffixMap, Bag, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, Pickaxe, SmithAction } from '@mmo/shared';
 import { itemIcon, uiText } from './ui';
 
 function block(className: string, tag = 'div'): HTMLElement {
@@ -28,6 +28,7 @@ export interface SmithRenderContext {
   enhances: EnhanceMap;
   affixes?: AffixMap;
   equippedGem?: GemId;
+  equippedGems?: GemMap;
   unequipping?: boolean;
 }
 type WeaponPick = { kind: 'equipped'; slot: EquipSlot } | { kind: 'bag'; index: number };
@@ -36,6 +37,7 @@ interface WeaponOption {
   item: ItemId;
   enhance: number;
   gem?: GemId;
+  gems?: readonly GemId[];
   affixes?: readonly Affix[];
 }
 
@@ -68,15 +70,21 @@ export class SmithPanel {
   }
   private weaponOptions(ctx: SmithRenderContext): WeaponOption[] {
     const options: WeaponOption[] = [];
-    const main = ctx.gear.mainHand;
-    if (main && ITEMS[main].weapon && isNativeClassItem(ctx.role, main)) {
-      options.push({ pick: { kind: 'equipped', slot: 'mainHand' }, item: main, enhance: ctx.enhances.mainHand ?? 0,
-        gem: ctx.equippedGem, affixes: ctx.affixes?.mainHand });
+    const order: EquipSlot[] = ['mainHand', ...(['head', 'shoulders', 'chest', 'hands', 'offHand', 'belt', 'legs', 'feet'] as EquipSlot[])];
+    for (const slot of order) {
+      const item = ctx.gear[slot];
+      if (!item || gemSocketCount(item) < 1 || !isNativeClassItem(ctx.role, item)) continue;
+      const stored = ctx.equippedGems?.[slot];
+      const gems = stored?.length ? [...stored]
+        : slot === 'mainHand' && ctx.equippedGem ? [ctx.equippedGem] : [];
+      options.push({ pick: { kind: 'equipped', slot }, item, enhance: ctx.enhances[slot] ?? 0,
+        gem: gems[0], gems, affixes: ctx.affixes?.[slot] });
     }
     ctx.bag.slots.forEach((stack, index) => {
-      if (!stack || !ITEMS[stack.item].weapon || !isNativeClassItem(ctx.role, stack.item)) return;
+      if (!stack || gemSocketCount(stack.item) < 1 || !isNativeClassItem(ctx.role, stack.item)) return;
+      const gems = stackGemList(stack);
       options.push({ pick: { kind: 'bag', index }, item: stack.item, enhance: stack.enhance ?? 0,
-        gem: stack.gem, affixes: stack.affixes });
+        gem: gems[0], gems, affixes: stack.affixes });
     });
     return options;
   }
@@ -170,7 +178,7 @@ export class SmithPanel {
       layout.append(manage);
 
       const socket = block('smith-card');
-      socket.append(uiText('forge-section-title', '武器镶嵌 · 独立一孔 · 免费拆卸'));
+      socket.append(uiText('forge-section-title', '宝石镶嵌 · 品质决定孔位 · 免费拆卸'));
       const options = this.weaponOptions(ctx);
       const match = (pick: WeaponPick, option: WeaponOption) => pick.kind === 'equipped'
         ? option.pick.kind === 'equipped' && option.pick.slot === pick.slot
@@ -179,11 +187,11 @@ export class SmithPanel {
       const active = pick === undefined ? options[0] : pick && options.find(option => match(pick, option));
       if (pick !== undefined || active) this.pick = active?.pick ?? null;
       if (!options.length) {
-        socket.append(uiText('forge-runes-intro', '行囊和身上都没有适合当前职业的武器。'));
+        socket.append(uiText('forge-runes-intro', '行囊和身上都没有带宝石孔的本职业装备。'));
       } else {
         const list = block('smith-weapon-list');
         list.setAttribute('role', 'listbox');
-        list.setAttribute('aria-label', '选择镶嵌武器');
+        list.setAttribute('aria-label', '选择镶嵌装备');
         for (const option of options) {
           const def = ITEMS[option.item];
           const chosen = active === option;
@@ -199,8 +207,11 @@ export class SmithPanel {
           const tag = uiText('forge-equip-tag', option.pick.kind === 'equipped' ? '已穿戴' : '行囊');
           tag.dataset.kind = option.pick.kind;
           nameRow.append(uiText('smith-weapon-name', enhanceName(def.name, option.enhance)), tag);
-          const gem = option.gem ? ITEMS[option.gem].name : '空孔 · 可镶嵌宝石';
-          copy.append(nameRow, uiText('smith-weapon-meta', [gem, ...(option.affixes ?? []).map(runeEffect)].join(' · ')));
+          const capacity = gemSocketCount(option.item);
+          const gemText = option.gems?.length
+            ? option.gems.map(gem => ITEMS[gem].name).join('、')
+            : `空孔 0/${capacity}`;
+          copy.append(nameRow, uiText('smith-weapon-meta', [gemText, ...(option.affixes ?? []).map(runeEffect)].join(' · ')));
           b.append(icon, copy);
           b.onclick = () => { this.pick = option.pick; refresh(); };
           list.append(b);
@@ -209,13 +220,14 @@ export class SmithPanel {
 
         const detail = block('smith-socket');
         if (!active) {
-          detail.append(uiText('smith-socket-note', '请选择要操作的武器。'));
+          detail.append(uiText('smith-socket-note', '请选择要操作的装备。'));
         } else if (active.pick.kind === 'equipped') {
           const slot = active.pick.slot;
           const room = bagRoom(ctx.bag, active.item, active.enhance) > 0;
-          const note = ctx.unequipping ? '正在卸下武器，请稍候…'
-            : !room ? '这把武器正穿戴在身上，但行囊已满。请先腾出一格再卸下。'
-            : `这把武器正穿戴在身上${active.gem ? '，当前宝石：' + ITEMS[active.gem].name : ''}。卸下后才能镶嵌或拆卸宝石。`;
+          const activeGems = active.gems ?? (active.gem ? [active.gem] : []);
+          const note = ctx.unequipping ? '正在卸下装备，请稍候…'
+            : !room ? '这件装备正穿戴在身上，但行囊已满。请先腾出一格再卸下。'
+            : `这件装备正穿戴在身上${activeGems.length ? '，当前宝石：' + activeGems.map(gem => ITEMS[gem].name).join('、') : ''}。卸下后才能镶嵌或拆卸宝石。`;
           detail.append(uiText('smith-socket-note', note));
           const b = document.createElement('button');
           b.type = 'button'; b.className = 'forge-submit';
@@ -223,7 +235,7 @@ export class SmithPanel {
           b.textContent = ctx.unequipping ? '正在卸下…' : !room ? '行囊已满' : '卸下并继续';
           b.onclick = () => {
             if (b.disabled) return;
-            this.feedback('正在卸下武器，请稍候…', true);
+            this.feedback('正在卸下装备，请稍候…', true);
             this.onUnequip?.(slot, active.item);
           };
           detail.append(b);
@@ -231,16 +243,18 @@ export class SmithPanel {
           const index = active.pick.index;
           const stack = bag.slots[index]!;
           const base = { index, item: stack.item, enhance: stack.enhance ?? 0 };
-          if (stack.gem) {
-            const row = line(detail, ITEMS[stack.gem].name, '拆卸需行囊空间', stack.gem);
-            action(row, '拆卸', { action: 'remove', ...base, gem: stack.gem });
-          } else {
-            const gems = bag.slots.flatMap(s => {
-              const gem = weaponGem(stack.item, s?.item);
-              return gem ? [gem] : [];
-            });
-            if (!gems.length) detail.append(uiText('forge-runes-intro', '暂无适用宝石，可在左侧切割。'));
-            for (const gem of new Set(gems)) {
+          const capacity = gemSocketCount(stack.item);
+          const current = stackGemList(stack);
+          detail.append(uiText('smith-socket-note', `宝石孔 ${current.length}/${capacity}${current.length >= capacity ? ' · 已满' : ''}`));
+          for (const gem of current) {
+            const row = line(detail, ITEMS[gem].name, '拆卸需行囊空间', gem);
+            action(row, '拆卸', { action: 'remove', ...base, gem });
+          }
+          if (current.length < capacity) {
+            const available = [...new Set(bag.slots.flatMap(s =>
+              s && isGem(s.item) && (totals[s.item] ?? 0) > 0 ? [s.item] : []))];
+            if (!available.length) detail.append(uiText('forge-runes-intro', '暂无适用宝石，可在左侧切割。'));
+            for (const gem of available) {
               const row = line(detail, ITEMS[gem].name, ITEMS[gem].description!, gem);
               action(row, '镶嵌', { action: 'socket', ...base, gem });
             }

@@ -1,6 +1,6 @@
 import { cloneSlots, takeFromBag } from './bag';
 import type { Bag } from './bag';
-import { BAG_SIZE, isItemId, ITEMS, sanitizeEnhance, weaponGem } from './items';
+import { BAG_SIZE, gemAllowed, isItemId, ITEMS, sanitizeEnhance, stackGemList } from './items';
 import type { GemId, ItemId } from './items';
 import { PVP_DISCONNECT_MS, REGEN_DELAY_MS } from './constants';
 
@@ -40,7 +40,7 @@ export function validDiscardSelection(value: DiscardSelection & { count: number 
     value.expectedCount > 0 && value.expectedCount <= ITEMS[value.item].stackSize &&
     (value.expectedEnhance === undefined || Number.isSafeInteger(value.expectedEnhance) &&
       value.expectedEnhance >= 0 && value.expectedEnhance <= 12) &&
-    (value.expectedGem === undefined || !!weaponGem(value.item, value.expectedGem)) &&
+    (value.expectedGem === undefined || gemAllowed(value.item, value.expectedGem)) &&
     Number.isSafeInteger(value.count) && value.count > 0 && value.count <= value.expectedCount;
 }
 
@@ -48,7 +48,7 @@ export function validDiscardSelection(value: DiscardSelection & { count: number 
 export function prepareDiscard(bag: Bag, request: DiscardSelection & { count: number }): Bag | null {
   if (!validDiscardSelection(request) || ITEMS[request.item].discardable === false) return null;
   const stack = bag.slots[request.index];
-  if (stack?.item !== request.item || stack.count !== request.expectedCount || stack.gem !== request.expectedGem ||
+  if (stack?.item !== request.item || stack.count !== request.expectedCount || stackGemList(stack)[0] !== request.expectedGem ||
     sanitizeEnhance(stack.enhance) !== (request.expectedEnhance ?? 0)) return null;
   const next = { gold: bag.gold, slots: cloneSlots(bag.slots) };
   return takeFromBag(next, request.item, request.count, request.index) ? next : null;

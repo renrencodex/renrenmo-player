@@ -4,7 +4,7 @@ import type {
   MonsterCastInfo, MonsterKind, MonsterSkillDef, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
   DiscardReceipt, CombatMotion, ThreatTable, WarehouseBagChange,
 } from '@mmo/shared';
-import type { Affix, AffixMap, BlessingMap, BonusAffix, BonusMap, RunePouch, SocketMap } from '@mmo/shared';
+import type { Affix, AffixMap, BlessingMap, BonusAffix, BonusMap, GemMap, RunePouch, SocketMap } from '@mmo/shared';
 import type { BattleContributions } from './contributions';
 import type { DragonReward } from './dragonChallenge';
 import type { MonsterHabitat } from './monsterSpawns';
@@ -135,8 +135,10 @@ export interface Player extends EntityBase {
   pickaxe: import('@mmo/shared').Pickaxe;
   publishedPickaxe: import('@mmo/shared').Pickaxe;
   mines: Map<string, import('@mmo/shared').ChestState>;
+  /** 旧版主手宝石镜像；新逻辑以 equipmentGems 为准。 */
   socket: import('@mmo/shared').WeaponSocket;
-  publishedGem?: import('@mmo/shared').GemId;
+  equipmentGems: GemMap;
+  publishedGems: GemMap;
   restAt?: Point;
   villageRest?: RestRecovery;
   readonly kind: 'player';
@@ -514,6 +516,7 @@ export interface Drop {
   /** 掉落的装备已额外开启的符文孔数。 */
   openedSockets?: number;
   gem?: import('@mmo/shared').GemId;
+  gems?: readonly import('@mmo/shared').GemId[];
   persistent?: { key: string; ownerId: number; publicAt: number; reserved: boolean; ownerOnly: boolean };
   /** 旧进程升级期间的兼容别名；新代码统一写 persistent。 */
   pvp?: { key: string; ownerId: number; publicAt: number; reserved: boolean; ownerOnly?: boolean };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bagTotals, decodeClientMsg, decodeServerPacket, EMPTY_ALLOCATION, equipFromBag, gemAttributes, gemCost, ingotCost,
-  ITEMS, miningReward, prepareEnhance, prepareSmith, putInBag, readBag, rollWildRune, unequipToBag, weaponGem,
+  ITEMS, combatStats, gemCombatStats, gemSocketCount, miningReward, prepareEnhance, prepareSmith, putInBag, readBag, rollWildRune, unequipToBag, weaponGem,
 } from '../src';
 import type { Bag, Equipment, SmithAction, WeaponSocket } from '../src';
 
@@ -65,34 +65,39 @@ describe('矿石与铁匠', () => {
     expect(ITEMS.iron_ore.stackSize).toBe(99);
   });
 
-  it('同款换装、卸下和读档保留宝石，拆卸空间不足时原物不动', () => {
+  it('多宝石孔：主手按品质开放多孔，同款换装、卸下和读档保留全部宝石', () => {
     const bag = readBag({});
     putInBag(bag, target.item, 1, undefined, 9);
-    putInBag(bag, target.gem, 1);
-    const { bag: next } = work(bag, { ...target, action:'socket' });
-    expect(prepareSmith(next,'bronze',{...target,action:'socket'})).toContain('拆下');
-    const socket: WeaponSocket = { gem:'gem_green_1' };
+    putInBag(bag, target.gem, 3);
+    const first = work(bag, { ...target, action:'socket' });
+    expect(first.bag.slots[0]?.gem).toBe(target.gem);
+    const second = work(first.bag, { ...target, action:'socket' });
+    expect(second.bag.slots[0]?.gems).toEqual([target.gem, target.gem]);
+    expect(prepareSmith(second.bag,'bronze',{...target,action:'socket'})).toContain('宝石孔已满');
+    const socket: WeaponSocket = { gems: ['gem_green_1'] };
     const gear: Equipment = { mainHand:target.item };
     const levels = { mainHand:9 };
-    expect(equipFromBag(next,gear,{},target.item,0,levels,socket)).toBe(true);
-    expect(next.slots[0]?.gem).toBe('gem_green_1');
-    expect(socket.gem).toBe(target.gem);
-    expect(unequipToBag(next,gear,{},'mainHand',target.item,levels,socket)).toBe(true);
+    expect(equipFromBag(second.bag,gear,{},target.item,0,levels,socket)).toBe(true);
+    expect(second.bag.slots[0]?.gem).toBe('gem_green_1');
+    expect(socket.gems).toEqual([target.gem, target.gem]);
+    expect(unequipToBag(second.bag,gear,{},'mainHand',target.item,levels,socket)).toBe(true);
     expect(socket.gem).toBeUndefined();
-    const stored = readBag(bagTotals(next), next.slots, 2);
-    const remove = { ...target, action:'remove', index:1 } as const;
-    expect(prepareSmith(stored,'bronze',remove)).toContain('空间');
-    expect(stored.slots[1]?.gem).toBe(target.gem);
-    const result = work(next,remove);
-    expect(bagTotals(result.bag)[target.gem]).toBe(1);
-    expect(result.bag.slots[1]?.gem).toBeUndefined();
+    const returnedIndex = second.bag.slots.findIndex(s => s?.item === target.item && s.gems?.length === 2);
+    expect(returnedIndex).toBeGreaterThanOrEqual(0);
+    const stored = readBag(bagTotals(second.bag), second.bag.slots, 3);
+    expect(stored.slots[returnedIndex]?.gems).toEqual([target.gem, target.gem]);
+    const remove = { ...target, action:'remove', index:returnedIndex } as const;
+    const result = work(second.bag, remove);
+    expect(bagTotals(result.bag)[target.gem]).toBe(2);
+    expect(result.bag.slots[returnedIndex]?.gem).toBe(target.gem);
   });
 
-  it('三色增益独立于永久点，敏捷总值封顶 27，蓝宝石只适用于法师武器', () => {
+  it('宝石增益：敏捷与力量独立于永久点并受上限约束，蓝宝石改为技能消耗降低', () => {
     const points = { ...EMPTY_ALLOCATION, dexterity:11 };
     expect(gemAttributes('archer',points,'gem_green_3').dexterity).toBe(1);
-    expect(gemAttributes('mage',points,'gem_blue_3').intelligence).toBe(3);
+    expect(gemAttributes('mage',points,'gem_blue_3').intelligence).toBe(0);
     expect(gemAttributes('knight',points,'gem_red_3').strength).toBe(3);
+    expect(gemAttributes('knight',points,['gem_red_2','gem_red_3','gem_purple_3']).strength).toBe(5);
     expect(weaponGem('blade_1','gem_blue_2')).toBe('gem_blue_2');
     expect(weaponGem('mage_staff_1','gem_blue_2')).toBe('gem_blue_2');
     expect(points.dexterity).toBe(11);
@@ -108,6 +113,39 @@ describe('矿石与铁匠', () => {
       {...ask, requestId:0}, {...order, mode:undefined}, {...order, requestId:undefined},
       {...order, gold:0}, {...order, item:'shield_4', gem:undefined}, {...order, mode:'free'},
       ...[0,1.5,1321].map(count=>({...forge,t:'smith',action:'smelt',count}))]) expect(decode(invalid)).toBeNull();
+  });
+
+  it('宝石孔由品质与部位决定，六色宝石按档位提供暴击、护甲、冷却与技能消耗降低', () => {
+    expect(gemSocketCount('blade_1')).toBe(1);
+    expect(gemSocketCount('blade_5')).toBe(2);
+    expect(gemSocketCount('dragon_blade')).toBe(3);
+    expect(gemSocketCount('cloth_head_1')).toBe(0);
+    expect(gemSocketCount('dragonspawn_head')).toBe(1);
+    expect(gemSocketCount('dragon_plate')).toBe(2);
+    expect(gemCombatStats({ mainHand: ['gem_purple_3', 'gem_blue_2'], chest: ['gem_amber_3', 'gem_cyan_1'] }))
+      .toEqual({ critRate: .015, armorPct: .03, cooldownReduction: .005, skillCostReduction: .02 });
+    expect(gemCombatStats(['gem_blue_3', 'gem_blue_3', 'gem_blue_3']).skillCostReduction).toBe(.06);
+    const gear = { mainHand: 'blade_1', chest: 'dragon_plate' } as const;
+    const plain = combatStats(gear, {}, {}, 'adventurer', 30);
+    const gemmed = combatStats(gear, {}, {}, 'adventurer', 30, 0, {},
+      { mainHand: ['gem_purple_2'], chest: ['gem_cyan_2', 'gem_amber_3'] });
+    expect(gemmed.critRate).toBeCloseTo(plain.critRate + .01);
+    expect(gemmed.cooldownReduction).toBeCloseTo(plain.cooldownReduction + .01);
+    expect(gemmed.armor).toBeGreaterThan(plain.armor);
+  });
+
+  it('护甲装备也可按品质孔位镶嵌和拆卸宝石', () => {
+    const bag = readBag({});
+    putInBag(bag, 'dragonspawn_head', 1);
+    putInBag(bag, 'gem_amber_2', 2);
+    const one = work(bag, { action: 'socket', index: 0, item: 'dragonspawn_head', enhance: 0, gem: 'gem_amber_2' });
+    expect(one.bag.slots[0]?.gem).toBe('gem_amber_2');
+    expect(prepareSmith(one.bag, 'bronze', { action: 'socket', index: 0, item: 'dragonspawn_head', enhance: 0, gem: 'gem_amber_2' }))
+      .toContain('宝石孔已满');
+    expect(prepareSmith(one.bag, 'bronze', { action: 'remove', index: 0, item: 'dragonspawn_head', enhance: 0, gem: 'gem_amber_1' }))
+      .toContain('原格宝石已变化');
+    const removed = work(one.bag, { action: 'remove', index: 0, item: 'dragonspawn_head', enhance: 0, gem: 'gem_amber_2' });
+    expect(removed.bag.slots[0]?.gem).toBeUndefined();
   });
 
   it('普通与精锐符文独立判定并覆盖临界值，地面符文不能塞入普通格', () => {

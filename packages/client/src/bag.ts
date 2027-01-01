@@ -30,9 +30,11 @@ import {
   SET_IDS,
   SLOT_NAMES,
   socketProblem,
+  gemSocketCount,
+  stackGemList,
   VILLAGE_NAMES,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Appearance, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
+import type { Affix, AffixMap, Appearance, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
 import { EquipCompareDialog } from './equipCompareDialog';
@@ -132,6 +134,7 @@ export class BagPanel {
   private bonus: import('@mmo/shared').BonusMap = {};
   private blessings: BlessingMap = {};
   private equipmentSockets: SocketMap = {};
+  private equipmentGems: GemMap = {};
   private enhances: EnhanceMap = {};
   private runes: RunePouch = {};
   private runePending = false;
@@ -200,7 +203,7 @@ export class BagPanel {
       socket.addEventListener('contextmenu', ev => this.openEquipmentMenu(ev, slot, socket));
       this.tooltip.bind(socket, () => {
         const candidate = this.previewCandidate;
-        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem, this.bonus, candidate?.bonus);
+        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem, this.bonus, candidate?.bonus, candidate ? stackGemList(candidate) : undefined, this.equipmentGems);
       });
       this.sockets.set(slot, socket);
       stage.append(socket);
@@ -421,22 +424,27 @@ export class BagPanel {
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
-    bonus: import('@mmo/shared').BonusMap = {}, blessing: BlessingMap = {}, sockets: SocketMap = {}): void {
+    bonus: import('@mmo/shared').BonusMap = {}, blessing: BlessingMap = {}, sockets: SocketMap = {}, gemMap: GemMap = {}): void {
     this.closeContextMenu();
     // 同款互换时原格仍是相同编号，不能继续试穿刚换下的那件。
+    const nextGems: GemMap = {};
+    for (const [slot, list] of Object.entries(gemMap) as [EquipSlot, readonly GemId[]][])
+      if (list?.length) nextGems[slot] = [...list];
+    if (!Object.keys(nextGems).length && gem && gear.mainHand) nextGems.mainHand = [gem];
     const selected = this.previewCandidate;
-    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets) &&
-      matchesEquipped(gear, affixes, enhances, selected, { gem }, bonus, blessing, sockets)) this.choice = undefined;
+    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets, this.equipmentGems) &&
+      matchesEquipped(gear, affixes, enhances, selected, { gem }, bonus, blessing, sockets, nextGems)) this.choice = undefined;
     this.bag = bag;
     this.skills?.setGold(bag.gold);
     this.gear = gear;
-    this.affixes = affixes; this.gem = gem;
+    this.affixes = affixes; this.gem = nextGems.mainHand?.[0] ?? gem;
     this.runes = runes;
     this.enhances = enhances;
     this.bonus = { ...bonus };
     this.blessings = { ...blessing };
     this.equipmentSockets = { ...sockets };
-    this.tooltip.setEquipment(gear, affixes, enhances, gem, bonus);
+    this.equipmentGems = nextGems;
+    this.tooltip.setEquipment(gear, affixes, enhances, this.gem, bonus);
     // 已确认的背包到了，镶嵌或拆卸的等待结束。
     this.runePending = false;
     this.discardDialog.inventory(bag, discarded);
@@ -532,7 +540,7 @@ export class BagPanel {
     const stack = this.bag.slots[choice.index];
     if (stack?.item !== choice.item) return null;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, choice.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems);
     return request && typeof this.tooltip.comparisonModel === 'function'
       ? this.tooltip.comparisonModel(request) : null;
   }
@@ -716,7 +724,7 @@ export class BagPanel {
         cell.dataset.upgrade = 'true';
       }
       cell.addEventListener('contextmenu', ev => this.openItemMenu(ev, item, index, cell));
-      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(enhance ? { enhance } : {}) }));
+      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stackGemList(stack).length ? { gems: stackGemList(stack) } : {}), ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(enhance ? { enhance } : {}) }));
       this.addDragSource(cell, index, !filtered && this.alive && !this.busy);
       if (!filtered) this.addDropTarget(cell, index);
       cell.append(itemIcon(item));
@@ -753,7 +761,7 @@ export class BagPanel {
     if (!def.slot || !canEquip(this.classId, this.level, stack.item, this.rank)) return false;
     if (typeof this.tooltip.comparisonModel !== 'function') return false;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, stack.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems);
     const model = request && this.tooltip.comparisonModel(request);
     return model?.comparison?.summary === '属性提升';
   }
@@ -1015,9 +1023,12 @@ export class BagPanel {
           itemNote(id, enhance, this.level, this.classId)].join(' · '),
       ),
     );
-    if (def.weapon) {
-      const gem = choice ? this.bag.slots[choice.index]?.gem : this.gem;
-      title.append(uiText('detail-note', gem ? '宝石 · ' + ITEMS[gem].name + ' · ' + ITEMS[gem].description : '宝石孔 · 空 · 可在铁匠处镶嵌'));
+    const gemSlots = gemSocketCount(id);
+    if (gemSlots > 0) {
+      const gems = choice ? stackGemList(this.bag.slots[choice.index]) : slot ? this.equipmentGems[slot] ?? [] : [];
+      title.append(uiText('detail-note', gems.length
+        ? `宝石 ${gems.map(gem => ITEMS[gem].name).join('、')} · ${gems.length}/${gemSlots}`
+        : `宝石孔 0/${gemSlots} · 空 · 可在铁匠处镶嵌`));
     }
     if (def.requiredLevel && choice) title.firstElementChild?.append(
       uiText(locked ? 'level-warning' : 'detail-note', ` · ${def.requiredLevel} 级`));
@@ -1055,7 +1066,7 @@ export class BagPanel {
           else this.onUse?.(id, choice.index);
         },
       );
-      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets);
+      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets, this.equipmentGems);
       action.disabled = !this.alive || (def.slot ? !trying || !canEquip : def.heal || def.useEffect === 'rations' ? !this.canHeal : !this.canUseOther);
       if (def.slot && !canEquipClass(this.classId, id)) { action.disabled = true; action.textContent = '当前职业不可穿戴'; }
       else if (def.slot && !meetsRank(id, this.rank)) { action.disabled = true; action.textContent = '军衔不足'; }

@@ -51,7 +51,8 @@ export type DragonLegendary = typeof DRAGON_LEGENDARIES[number];
 export type SetItemId = `${MilitarySetId}_${ArmorSlot}` | `scavenger_${SetPieceSlot}`;
 export const GEM_COLORS = ['red', 'green', 'blue', 'purple', 'amber', 'cyan'] as const;
 export type GemId = `gem_${typeof GEM_COLORS[number]}_${1 | 2 | 3}`;
-export interface WeaponSocket { gem?: GemId }
+export interface WeaponSocket { gem?: GemId; gems?: readonly GemId[] }
+export type GemMap = Partial<Record<EquipSlot, readonly GemId[]>>;
 export const GEM_NAMES = { red: '红宝石', green: '绿宝石', blue: '蓝宝石', purple: '紫水晶', amber: '琥珀', cyan: '青玉' };
 export const GEM_STATS = { red: '力量', green: '敏捷', blue: '智慧', purple: '暴击率', amber: '护甲', cyan: '冷却缩减' };
 export type RuneDrop = `rune_${AffixKind}_${1 | 2}`;
@@ -676,16 +677,111 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = defineItems();
 export function isGem(id: unknown): id is GemId {
   return typeof id === 'string' && /^gem_(red|green|blue|purple|amber|cyan)_[123]$/.test(id);
 }
+/** 旧版只检查主手单孔；新代码用 gemSocketCount 与 gemListForItem 支持全装备多孔。 */
+export function gemAllowed(item: ItemId | undefined, gem: unknown): gem is GemId {
+  return !!item && isGem(gem) && gemSocketCount(item) > 0;
+}
 export function weaponGem(item: ItemId | undefined, gem: unknown): GemId | undefined {
   if (!item || !ITEMS[item]?.weapon || !isGem(gem)) return;
   return gem;
 }
-export function gemCombatStats(gem?: GemId): { critRate: number; armorPct: number; cooldownReduction: number } {
-  const tier = gem ? ITEMS[gem].tier : 0;
+/** 品质决定宝石孔数：主手 1/2/2/3，其他部位 0/1/1/2（普通/精良/稀有/传奇）。 */
+export function gemSocketCount(item: ItemId | undefined): number {
+  if (!item) return 0;
+  const def = ITEMS[item];
+  if (!def?.slot) return 0;
+  const q = def.quality;
+  if (def.slot === 'mainHand') return q === 'common' ? 1 : q === 'legendary' ? 3 : 2;
+  return q === 'common' ? 0 : q === 'legendary' ? 2 : 1;
+}
+/** 规范化一格宝石列表：过滤非法宝石与重复超量，按孔位截断。 */
+export function readGemList(value: unknown, item: ItemId): GemId[] {
+  const capacity = gemSocketCount(item);
+  if (!capacity) return [];
+  const raw = Array.isArray(value) ? value : isGem(value) ? [value] : [];
+  const list: GemId[] = [];
+  for (const entry of raw) {
+    if (list.length >= capacity) break;
+    if (isGem(entry)) list.push(entry);
+  }
+  return list;
+}
+/** 兼容单宝石 gem 与多宝石 gems 字段，返回完整列表。 */
+export function stackGemList(stack: Pick<BagStackLike, 'gem' | 'gems'> & { item?: ItemId } | null | undefined): GemId[] {
+  if (!stack) return [];
+  return readGemList(Array.isArray(stack.gems) && stack.gems.length ? stack.gems : stack.gem, stack.item ?? '' as ItemId);
+}
+interface BagStackLike { gem?: GemId; gems?: readonly GemId[] }
+/** 把宝石列表打包回背包格字段：单颗仍写 gem，多颗写 gems，保持旧存档与旧界面兼容。 */
+export function packGemFields(gems: readonly GemId[]): { gem?: GemId; gems?: GemId[] } {
+  if (!gems.length) return {};
+  return gems.length === 1 ? { gem: gems[0] } : { gems: [...gems] };
+}
+export function gemListForItem(item: ItemId, gems: readonly GemId[]): GemId[] {
+  return readGemList(gems, item);
+}
+/** 读整份装备位宝石：每件装备不超过品质决定的孔数。 */
+export function readGemMap(value: unknown, gear: Equipment): GemMap {
+  const map: GemMap = {};
+  if (!value || typeof value !== 'object') return map;
+  for (const slot of EQUIP_SLOTS) {
+    const item = gear[slot];
+    if (!item) continue;
+    const raw = (value as Record<string, unknown>)[slot];
+    const list = readGemList(raw, item);
+    if (list.length) map[slot] = list;
+  }
+  return map;
+}
+/** 换装后把宝石搬到新装备位；被互斥替下的部位宝石一并清掉。 */
+export function equipmentGemsWithItem(gear: Equipment, gems: GemMap, item: ItemId,
+  itemGems: readonly GemId[] = []): GemMap {
+  const result: GemMap = { ...gems };
+  const slot = ITEMS[item].slot;
+  if (!slot) return result;
+  const next = equipmentWithItem(gear, item);
+  for (const key of EQUIP_SLOTS) if (!next[key]) delete result[key];
+  const list = gemListForItem(item, itemGems);
+  if (list.length) result[slot] = list;
+  else delete result[slot];
+  return result;
+}
+export function sameGemList(left: readonly GemId[] | undefined, right: readonly GemId[] | undefined): boolean {
+  const a = left ?? [], b = right ?? [];
+  return a.length === b.length && a.every((gem, i) => gem === b[i]);
+}
+export function cloneGemMap(map: GemMap): GemMap {
+  const out: GemMap = {};
+  for (const slot of EQUIP_SLOTS) if (map[slot]?.length) out[slot] = [...map[slot]!];
+  return out;
+}
+export function sameGemMap(left: GemMap, right: GemMap): boolean {
+  return EQUIP_SLOTS.every(slot => sameGemList(left[slot], right[slot]));
+}
+/** 展开装备位宝石映射或单颗旧宝石为列表。 */
+export function flattenGems(gems?: GemId | readonly GemId[] | GemMap): GemId[] {
+  if (!gems) return [];
+  if (typeof gems === 'string') return isGem(gems) ? [gems] : [];
+  if (Array.isArray(gems)) return (gems as readonly GemId[]).filter(isGem);
+  const out: GemId[] = [];
+  for (const slot of EQUIP_SLOTS) for (const gem of (gems as GemMap)[slot] ?? []) if (isGem(gem)) out.push(gem);
+  return out;
+}
+export function gemCombatStats(gems?: GemId | readonly GemId[] | GemMap): {
+  critRate: number; armorPct: number; cooldownReduction: number; skillCostReduction: number;
+} {
+  let critRate = 0, armorPct = 0, cooldownReduction = 0, skillCostReduction = 0;
+  for (const gem of flattenGems(gems)) {
+    const tier = ITEMS[gem].tier;
+    if (gem.startsWith('gem_purple')) critRate += tier * .005;
+    else if (gem.startsWith('gem_amber')) armorPct += tier * .01;
+    else if (gem.startsWith('gem_cyan')) cooldownReduction += tier * .005;
+    else if (gem.startsWith('gem_blue')) skillCostReduction += tier * .01;
+  }
   return {
-    critRate: gem?.startsWith('gem_purple') ? tier * .005 : 0,
-    armorPct: gem?.startsWith('gem_amber') ? tier * .01 : 0,
-    cooldownReduction: gem?.startsWith('gem_cyan') ? tier * .005 : 0,
+    critRate, armorPct: Math.min(.12, armorPct),
+    cooldownReduction: Math.min(.12, cooldownReduction),
+    skillCostReduction: Math.min(.06, skillCostReduction),
   };
 }
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
@@ -952,7 +1048,7 @@ export function attackDamage(weapon: ItemId | null, enhance = 0, classId: Charac
   const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
   return Math.round((PLAYER_ATTACK_DAMAGE + weaponDamage) * CLASS_INFO[classId].attack);
 }
-export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}, gem?: GemId) {
+export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}, gem?: GemId | GemMap) {
   const weapon = gear.mainHand ?? null;
   const role = classId ?? 'adventurer';
   const bonusStats = bonusSummary(bonus, gear, classId);
@@ -1060,6 +1156,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
     healingRest: Math.min(AFFIX_CAPS.bloom, bloom),
     resourceRegen: Math.min(AFFIX_CAPS.surge, surge),
     executeDamage: Math.min(AFFIX_CAPS.execute, execute),
+    skillCostReduction: gemStats.skillCostReduction,
     mage,
     bonus: bonusStats,
   };
