@@ -4,8 +4,8 @@
 
 | 常量 | 位置 | 当前值 | 何时递增 |
 | --- | --- | ---: | --- |
-| `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.65.0 | 每次发布新版本（小版本递增） |
-| `GAME_PROTOCOL_VERSION` | 同上 | 58 | 客户端/服务端消息或快照编码不兼容时 |
+| `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.66.0 | 每次发布新版本（小版本递增） |
+| `GAME_PROTOCOL_VERSION` | 同上 | 59 | 客户端/服务端消息或快照编码不兼容时 |
 | `SNAPSHOT_VERSION` | 同上 | 3 | 二进制快照结构变化时 |
 | `MAP_LAYOUT_VERSION` | 同上 | 21 | 地图生成、障碍、交互点布局变化时 |
 | `CHEST_LAYOUT_VERSION` | 同上 | 8 | 宝箱布局变化时；只增加无阻挡剧情点不改它 |
@@ -29,6 +29,7 @@
 - 社交：`chatSend`、`chatMessage`、`chatError`、`systemNotice`，以及组队的 `partyCreate`、`partyInvite`、`partyReply`、`partyState` 等。
 - PvP/活动：`duelInvite`、`duelReply`、`duelCancel`、`duelSurrender`、`arena`、`pvpShop`、`pvpState`、`pvpNotice`、`militaryBoard`、`militaryCraft`、`claimMilitary`。
 - 采集与场景：`interact`、`campAction`、`smith`、`enhance`、`workPose`、`restPose`、`mines`、`forest`、`teleport`、`teleported`、`teleportError`。
+- 地图信息：客户端 `mapMonsters`（带 `open` 布尔值，打开/关闭地图时各发一次），服务端 `mapMonsters`（`now` 与紧凑怪物标记数组；打开期间每 2 秒推送，关闭即停）。标记只包含常驻存活怪物和死亡稀有/梗怪的 `respawnAt`，不包含分身、猎手、涌动怪与首领。
 
 > 新增消息时：先在 `protocol.ts` 定义类型与严格的解码校验，再在服务端 `index.ts` 分发到 `World` 或对应服务，客户端通过 `net.ts` 接收并更新状态；同步更新本页总表与对应功能文档。
 

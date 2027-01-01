@@ -1,10 +1,11 @@
 import { loadMapFont, mapFont } from './mapFonts';
-import { MAP_SIZE, portals, teleportCost, TELEPORT_QUEST_GOLD, type ChestState, type GameMap, type Point, type PvpStateView, type TeleportCost, type TeleportQuestState, type WorldObject } from '@mmo/shared';
+import { MAP_MONSTER_ELITE, MAP_MONSTER_RARE, MAP_SIZE, REGULAR_MONSTER_KINDS, portals, teleportCost, TELEPORT_QUEST_GOLD, type ChestState, type GameMap, type MapMonsterMark, type Point, type PvpStateView, type TeleportCost, type TeleportQuestState, type WorldObject } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
-import { oreMark, riftMark, woodlandMark } from './worldMapArt';
+import { monsterMark, oreMark, riftMark, woodlandMark } from './worldMapArt';
 import { paintMapLabels } from './worldMapLabels';
 import { MINE_BADGE, mineGroupScale, resourceActive, type MineMarker, type ResourceFilter } from './mineMarkers';
+import { hitMonsterMarker, layoutMonsterMarkers, MONSTER_BADGE, MONSTER_DETAIL_ZOOM, type MonsterMapMarker } from './monsterMapMarkers';
 
 const SIDE = 720;
 const isTap = (start: Point, end: Point) => Math.hypot(end.x - start.x, end.z - start.z) <= 8;
@@ -55,6 +56,8 @@ function mapLegend() {
   item('伐木场', ctx => woodlandMark(ctx, 'timber', true));
   item('营火', ctx => woodlandMark(ctx, 'hearth', true));
   item('冷却中', ctx => oreMark(ctx, 'normal', false));
+  item('普通怪', ctx => monsterMark(ctx, 'wolf', 1, 0));
+  item('稀有/梗怪', ctx => monsterMark(ctx, 'demon', 23, MAP_MONSTER_ELITE | MAP_MONSTER_RARE));
   return legend;
 }
 
@@ -74,6 +77,8 @@ export class WorldMapPanel {
   private center: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private scale = 1;
   onMine?: (object: WorldObject) => void;
+  /** 点选单个存活的怪物标记时触发；再由游戏交给冒险日志导航。 */
+  onMonster?: (mark: MapMonsterMark) => void;
   /** 传送模式：从某座传送阵里打开整张地图选目的地，报价与服务端共用同一套规则。 */
   onTeleport?: (dest: WorldObject, cost: TeleportCost) => void;
   onTeleportClose?: () => void;
@@ -92,6 +97,10 @@ export class WorldMapPanel {
   private readonly teleportButton = document.createElement('button');
   private hitPortal?: (tap: Point) => WorldObject | undefined;
   private tapPortal?: { start: Point; portal: WorldObject };
+  private monsterMarks: readonly MapMonsterMark[] = [];
+  private monsterMarkers: MonsterMapMarker[] = [];
+  private hitMonster?: (tap: Point) => MonsterMapMarker | undefined;
+  private tapMonster?: { start: Point; marker: MonsterMapMarker };
   private filter: ResourceFilter = 'all';
   private readonly mineralFilter = document.createElement('button');
   private readonly forestFilter = document.createElement('button');
@@ -107,6 +116,11 @@ export class WorldMapPanel {
     for (const s of states) this.mineStates.set(s.id, s);
     this.clock = clock;
     this.draw();
+  }
+  setMonsters(marks: readonly MapMonsterMark[], clock: () => number) {
+    this.monsterMarks = marks;
+    this.clock = clock;
+    if (this.open) this.draw();
   }
   private readonly pointers = new Map<number, Point>();
   private gestureBox?: DOMRect;
@@ -187,7 +201,9 @@ export class WorldMapPanel {
       const at = { x: start.x * k, z: start.z * k };
       const marker = this.pointers.size === 1 && this.hitResource?.(at);
       this.tap = marker ? { start, marker } : undefined;
-      const portal = !marker && this.pointers.size === 1 ? this.hitPortal?.(at) : undefined;
+      const monster = !marker && this.pointers.size === 1 && !this.teleportSession ? this.hitMonster?.(at) : undefined;
+      this.tapMonster = monster ? { start, marker: monster } : undefined;
+      const portal = !marker && !monster && this.pointers.size === 1 ? this.hitPortal?.(at) : undefined;
       this.tapPortal = portal ? { start, portal } : undefined;
     });
     this.canvas.addEventListener('pointermove', event => {
@@ -198,6 +214,7 @@ export class WorldMapPanel {
       const current = this.pointer(event, box);
       if (this.tap && !isTap(this.tap.start, current)) this.tap = undefined;
       if (this.tapPortal && !isTap(this.tapPortal.start, current)) this.tapPortal = undefined;
+      if (this.tapMonster && !isTap(this.tapMonster.start, current)) this.tapMonster = undefined;
       this.pointers.set(event.pointerId, current);
       if (this.pointers.size === 1) {
         this.center.x -= (current.x - previous.x) / this.scale;
@@ -222,9 +239,14 @@ export class WorldMapPanel {
       if (!this.checkGestureBox(box)) return;
       this.pointers.delete(event.pointerId);
       if (!this.pointers.size) this.gestureBox = undefined;
-      const tap = this.tap, tapPortal = this.tapPortal;
+      const tap = this.tap, tapPortal = this.tapPortal, tapMonster = this.tapMonster;
       this.tap = undefined;
       this.tapPortal = undefined;
+      this.tapMonster = undefined;
+      if (tapMonster) {
+        if (event.type === 'pointerup' && isTap(tapMonster.start, this.pointer(event, box))) this.activateMonster(tapMonster.marker);
+        return;
+      }
       if (tapPortal) {
         if (event.type === 'pointerup' && isTap(tapPortal.start, this.pointer(event, box))) this.pickPortal(tapPortal.portal);
         return;
@@ -259,8 +281,8 @@ export class WorldMapPanel {
     this.forestFilter.textContent = filter === 'timber' ? '林木' : filter === 'hearth' ? '营火' : '林场';
     this.mineralFilter.setAttribute('aria-pressed', String(!forest && filter !== 'all'));
     this.forestFilter.setAttribute('aria-pressed', String(forest));
-    this.note.textContent = filter === 'hearth' ? '灰色火塘可点火，橙色营火可休息' :
-      '数字为可采数量，点数字放大，点单个图标导航';
+    this.note.textContent = (filter === 'hearth' ? '灰色火塘可点火，橙色营火可休息' :
+      '点数字放大、点图标导航') + '；怪物按等级分绿金红，紫色为稀有或梗怪，点选可前往';
     this.draw();
   }
 
@@ -272,6 +294,9 @@ export class WorldMapPanel {
     this.cancelGesture();
     this.hitResource = undefined;
     this.hitPortal = undefined;
+    this.hitMonster = undefined;
+    this.monsterMarks = [];
+    this.monsterMarkers = [];
     this.map = map; this.atlas = atlas; this.view = null;
     this.center = { x: map.size / 2, z: map.size / 2 };
     this.scale = SIDE / map.size;
@@ -321,6 +346,7 @@ export class WorldMapPanel {
     this.cancelGesture();
     this.hitResource = undefined;
     this.hitPortal = undefined;
+    this.hitMonster = undefined;
     if (this.teleportSession) this.closeTeleport();
   }
 
@@ -445,6 +471,7 @@ export class WorldMapPanel {
     this.gestureBox = undefined;
     this.tap = undefined;
     this.tapPortal = undefined;
+    this.tapMonster = undefined;
   }
 
   // 转屏时可能先收到松手、再收到尺寸通知，不能用新画布解释旧触点。
@@ -498,6 +525,10 @@ export class WorldMapPanel {
     ctx.clearRect(0, 0, resolution, resolution);
     this.view.draw(ctx, resolution, this.center, this.scale * resolution / SIDE);
     ctx.setTransform(resolution / side, 0, 0, resolution / side, 0, 0);
+    if (this.teleportSession) {
+      this.monsterMarkers = [];
+      this.hitMonster = undefined;
+    } else this.drawMonsters(ctx, side, scale, map);
     const { markers, labels, hitResource } = paintMapLabels(ctx, map, side, scale, this.center, this.player, this.yaw, this.questMarkers, this.filter);
     this.hitResource = hitResource;
     this.hitPortal = undefined;
@@ -543,6 +574,60 @@ export class WorldMapPanel {
       if (!at) continue;
       ctx.fillStyle = '#fff3d3'; ctx.strokeStyle = '#302316';
       ctx.strokeText(left, at.x, at.z + 4); ctx.fillText(left, at.x, at.z + 4);
+    }
+    ctx.restore();
+  }
+
+  /** 点汇总图标放大地图；点单个存活怪物导航，死亡中的稀有/梗怪只显示倒计时。 */
+  private activateMonster(marker: MonsterMapMarker): void {
+    if (!this.map || this.teleportSession) return;
+    if (marker.count > 1) {
+      this.center = { x: marker.anchor.x, z: marker.anchor.z };
+      const overview = SIDE / this.map.size;
+      this.scale = Math.min(overview * 8, Math.max(this.scale * 1.8, overview * (MONSTER_DETAIL_ZOOM + .3)));
+      this.clamp(); this.draw();
+      return;
+    }
+    if (marker.dead) return;
+    const mark = marker.marks[0];
+    if (mark) this.onMonster?.(mark);
+  }
+
+  private drawMonsters(ctx: CanvasRenderingContext2D, side: number, scale: number, map: GameMap): void {
+    const zoom = this.scale * map.size / SIDE;
+    this.monsterMarkers = layoutMonsterMarkers(this.monsterMarks, this.center, scale, side, zoom >= MONSTER_DETAIL_ZOOM);
+    const markers = this.monsterMarkers;
+    this.hitMonster = markers.length ? tap => hitMonsterMarker(this.monsterMarkers, tap) : undefined;
+    if (!markers.length) return;
+    const now = this.clock();
+    const unit = markers[0]!.unit;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.font = mapFont('hud', Math.round(10 * unit));
+    for (const marker of markers) {
+      const kind = REGULAR_MONSTER_KINDS[marker.kind] ?? 'wolf';
+      ctx.save();
+      ctx.translate(marker.x, marker.z);
+      ctx.scale(marker.unit, marker.unit);
+      if (marker.dead) ctx.globalAlpha = .62;
+      monsterMark(ctx, kind, marker.level, (marker.elite ? MAP_MONSTER_ELITE : 0) | (marker.rare ? MAP_MONSTER_RARE : 0));
+      ctx.restore();
+      if (marker.count > 1) {
+        ctx.save();
+        ctx.translate(marker.x, marker.z);
+        ctx.scale(marker.unit, marker.unit);
+        ctx.fillStyle = '#ffe8b0'; ctx.strokeStyle = '#3a2412'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(MONSTER_BADGE.x, MONSTER_BADGE.z, MONSTER_BADGE.radius, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#2f1d10'; ctx.fillText(String(marker.count), MONSTER_BADGE.x, MONSTER_BADGE.z + 3.5);
+        ctx.restore();
+      }
+      if (marker.dead && marker.respawnAt !== undefined) {
+        const left = Math.max(0, Math.ceil((marker.respawnAt - now) / 1000));
+        const text = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        const y = marker.z + 16 * marker.unit;
+        ctx.lineWidth = 3; ctx.strokeStyle = '#3a2412'; ctx.strokeText(text, marker.x, y);
+        ctx.fillStyle = '#fff0c8'; ctx.fillText(text, marker.x, y);
+      }
     }
     ctx.restore();
   }

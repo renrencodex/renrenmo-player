@@ -8,7 +8,7 @@ const RADIUS = 32;
 const SIDE = 256;
 const TERRAIN_SCALE = 1;
 const UPDATE_MS = 100;
-const DESCRIPTION = '查看世界地图。小地图中的青色圆环是安全区，金色方块是商人，青绿色标记是仓库，亮色三角是任务目标';
+const DESCRIPTION = '查看世界地图。小地图中的青色圆环是安全区，金色方块是商人，青绿色标记是仓库，亮色三角是任务目标，彩色圆点是附近怪物，金紫色标记是精锐或稀有怪';
 
 // 在页面画布上设置字体或绘字会让浏览器同步处理本帧的标签和 HUD 样式。
 // 桥名固定，换图和字库就绪时各绘制一次，走动时只移动位图。
@@ -32,6 +32,12 @@ function bridgeLabel(name: string): HTMLCanvasElement | null {
 export interface QuestMarker extends Point {
   home?: boolean;
 }
+/** 小地图上的附近怪物标记，只来自 AOI 已同步的实体。 */
+export interface MinimapMonster extends Point {
+  level: number;
+  elite?: boolean;
+  rare?: boolean;
+}
 /** 地图标记留一点边距，避免标记的一半被圆框裁掉。 */
 export function minimapMarker(x: number, z: number, point: Point): Point | null {
   const dx = point.x - x;
@@ -52,6 +58,7 @@ export class Minimap {
   private merchants: Point[] = [];
   private warehouses: Point[] = [];
   private questMarkers: readonly QuestMarker[] = [];
+  private monsters: readonly MinimapMonster[] = [];
   private treasureHint: (Point & { until: number }) | null = null;
   private carriers: import('@mmo/shared').CarrierMarker[] = [];
   setCarriers(markers: import('@mmo/shared').CarrierMarker[]): void { this.carriers = markers; this.lastX = -Infinity; }
@@ -61,6 +68,7 @@ export class Minimap {
   private lastX = -Infinity;
   private lastZ = -Infinity;
   private lastYaw = -Infinity;
+  private lastMonsterPaint = -Infinity;
 
   constructor() {
     this.element.type = 'button';
@@ -76,6 +84,7 @@ export class Minimap {
 
   setMap(map: GameMap, atlas?: HTMLCanvasElement | ImageBitmap | null): void {
     this.carriers = [];
+    this.monsters = [];
     this.terrain = atlas ?? terrainImage(map);
     const capital = map.landmarks.some(site => site.kind === 'village' && site.name === '归桥城');
     this.bridges = map.bridges.flatMap(b => b.name ? [{
@@ -104,6 +113,10 @@ export class Minimap {
     this.lastX = -Infinity;
   }
 
+  setMonsters(monsters: readonly MinimapMonster[]): void {
+    this.monsters = monsters;
+  }
+
   setTreasureHint(point: Point, until: number): void {
     this.treasureHint = { ...point, until };
     this.lastX = -Infinity;
@@ -122,9 +135,11 @@ export class Minimap {
     }
     const { ctx, terrain } = this;
     if (!ctx || !terrain || now - this.lastPaint < UPDATE_MS) return;
+    const monsterDue = this.monsters.length > 0 && now - this.lastMonsterPaint >= 250;
     if (x === this.lastX && z === this.lastZ && yaw === this.lastYaw &&
-      !(this.treasureHint && this.treasureHint.until <= now)) return;
+      !(this.treasureHint && this.treasureHint.until <= now) && !monsterDue) return;
     this.lastPaint = now;
+    this.lastMonsterPaint = now;
     this.lastX = x;
     this.lastZ = z;
     this.lastYaw = yaw;
@@ -167,6 +182,26 @@ export class Minimap {
       ctx.lineWidth = 2;
       ctx.fillRect(-4, -4, 8, 8);
       ctx.strokeRect(-4, -4, 8, 8);
+      ctx.restore();
+    }
+    for (const monster of this.monsters) {
+      const marker = minimapMarker(x, z, monster);
+      if (!marker) continue;
+      const px = half + marker.x * half, pz = half + marker.z * half;
+      const fill = monster.rare ? '#d6a6ff' : monster.elite ? '#ffd166'
+        : monster.level <= 9 ? '#a7e28d' : monster.level <= 20 ? '#ffcf72' : '#ff8d74';
+      ctx.save();
+      ctx.translate(px, pz);
+      ctx.fillStyle = fill; ctx.strokeStyle = '#2a1c10'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (monster.rare || monster.elite) {
+        ctx.moveTo(0, -5.2); ctx.lineTo(5.2, 0); ctx.lineTo(0, 5.2); ctx.lineTo(-5.2, 0); ctx.closePath();
+      } else ctx.arc(0, 0, 3.2, 0, 2 * Math.PI);
+      ctx.fill(); ctx.stroke();
+      if (monster.rare) {
+        ctx.fillStyle = '#fff3c4';
+        ctx.beginPath(); ctx.arc(0, 0, 1.3, 0, 2 * Math.PI); ctx.fill();
+      }
       ctx.restore();
     }
     for (const marker of this.questMarkers) {

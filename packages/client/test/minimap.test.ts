@@ -33,6 +33,33 @@ describe('小地图标记', () => {
     }
   });
 
+  it('附近怪物变化时站定也刷新，稀有和普通怪分别画标记', () => {
+    const drawImage = vi.fn(), arc = vi.fn(), moveTo = vi.fn();
+    const ctx = {
+      drawImage, arc, moveTo, fillText: vi.fn(), strokeText: vi.fn(), fillRect() {}, save() {}, restore() {},
+      translate() {}, rotate() {}, beginPath() {}, lineTo() {}, closePath() {}, stroke() {}, fill() {},
+    };
+    vi.stubGlobal('document', {
+      createElement: () => ({ setAttribute() {}, append() {}, getContext: () => ctx }),
+      fonts: { load: async () => [] },
+    });
+    try {
+      const minimap = new Minimap(), atlas = { width: 724 } as HTMLCanvasElement;
+      minimap.setMap(emptyMap(), atlas);
+      minimap.setMonsters([{ x: 101, z: 101, level: 5 }, { x: 103, z: 102, level: 25, rare: true }]);
+      minimap.update(100, 100, 100, 0);
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(arc).toHaveBeenCalledTimes(2);
+      expect(moveTo).toHaveBeenCalledTimes(2);
+      minimap.update(200, 100, 100, 0);
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      minimap.update(400, 100, 100, 0);
+      expect(drawImage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('以玩家为中心，东边在右、北边在上', () => {
     expect(minimapMarker(128, 128, { x: 128, z: 128 })).toEqual({ x: 0, z: 0 });
     expect(minimapMarker(128, 128, { x: 144, z: 120 })).toEqual({ x: 0.5, z: -0.25 });

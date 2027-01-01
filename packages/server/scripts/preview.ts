@@ -317,6 +317,7 @@ wss.on('connection', (ws, req) => {
       }
       case 'ping': client.conn.send({ t: 'pong', c: msg.c, s: now }); break;
       case 'syncReady': if (id !== null) world.requestKeyframe(id); break;
+      case 'mapMonsters': if (id !== null) world.setMapMonstersOpen(id, msg.open, now); break;
       case 'moveTo': if (id !== null) world.moveTo(id, msg.x, msg.z, now, msg.keyboard || msg.joystick); break;
       case 'target': if (id !== null) world.setTarget(id, msg.id, msg.seq, msg.stopMove, msg.manual, now); break;
       case 'attack': if (id !== null) world.attackInput(id, msg.pressed, now, msg.direction); break;

@@ -1,5 +1,6 @@
 import { mapFont } from './mapFonts';
-import type { MineKind } from '@mmo/shared';
+import { MAP_MONSTER_ELITE, MAP_MONSTER_RARE } from '@mmo/shared';
+import type { MineKind, RegularMonsterKind } from '@mmo/shared';
 type Pen = CanvasRenderingContext2D;
 const brown = '#503118', cream = '#ffedbf';
 const paths = new Map<string, Path2D>();
@@ -172,4 +173,51 @@ export function riftMark(ctx:Pen,active:boolean) {
   ctx.restore();
   ink(ctx,'M0 -7L5 0 0 7 -5 0Z',active ? '#c3a0ff' : '#a9a396','#33241a',1.1);
   ink(ctx,'M0 -4L2.8 0 0 4 -2.8 0Z',active ? '#fbf1ff' : '#ded8ca');
+}
+
+/** 地图怪物图标：按等级段着色，物种用简化剪影区分，精锐加金环、稀有/梗怪加紫环。 */
+export function monsterMark(ctx: Pen, kind: RegularMonsterKind, level: number, flags = 0) {
+  const rare = (flags & MAP_MONSTER_RARE) !== 0, elite = (flags & MAP_MONSTER_ELITE) !== 0;
+  const [fill, stroke] = rare ? ['#d9b3ff', '#4b2a68']
+    : level <= 9 ? ['#b8e39a', '#2b4b25']
+    : level <= 20 ? ['#ffd581', '#6b4217'] : ['#f4a184', '#642418'];
+  circle(ctx, 8.6, fill, stroke, 1.6);
+  // 剪影统一用深色，缩小到手机屏仍能分出物种。
+  const inkGlyph = '#332215';
+  switch (kind) {
+    case 'wolf':
+      ink(ctx, 'M-5 4L-4 -5 -1 -1 2 -5 5 4 2 6 -2 6Z', inkGlyph);
+      ink(ctx, 'M-2 1H0M1 1H3', '', fill, .8);
+      break;
+    case 'slime':
+      ink(ctx, 'M-6 4Q-8 -4 0 -5 8 -4 6 4Z', inkGlyph);
+      ink(ctx, 'M-3 1H-1M1 1H3', '', fill, 1);
+      break;
+    case 'mushroom':
+      ink(ctx, 'M-6 -1Q-7 -6 0 -6 7 -6 6 -1Z', inkGlyph);
+      ink(ctx, 'M-2 -1H2V5H-2Z', inkGlyph);
+      ink(ctx, 'M-3 -3H-2M1 -4H2', '', fill, 1);
+      break;
+    case 'bull':
+      ink(ctx, 'M-6 -4Q-3 -7 -1 -2H1Q3 -7 6 -4 4 -3 3 0 1 5 -1 5 -3 5 -5 0 -4 -3 -6 -4Z', inkGlyph);
+      ink(ctx, 'M-2 1H-1M1 1H2', '', fill, .8);
+      break;
+    case 'ghost':
+      ink(ctx, 'M-5 5V-2Q-5 -6 0 -6 5 -6 5 -2V5L3 3 1 5 -1 3 -3 5Z', inkGlyph);
+      ink(ctx, 'M-2 -1H-1M1 -1H2', '', fill, .9);
+      break;
+    case 'skullGhost':
+      ink(ctx, 'M-5 0Q-6 -6 0 -6 6 -6 5 0L4 2V5H2V3H0V5H-2V3H-4V2Z', inkGlyph);
+      ink(ctx, 'M-3 -2H-1M1 -2H3', '', fill, .9);
+      break;
+    case 'demon':
+      ink(ctx, 'M-5 4Q-5 -1 -2 -2L-4 -6 -1 -4Q0 -5 1 -4L4 -6 2 -2Q5 -1 5 4Z', inkGlyph);
+      ink(ctx, 'M-2 0H-1M1 0H2', '', fill, .9);
+      break;
+  }
+  if (elite) circle(ctx, 10.6, '', rare ? '#ffe08a' : '#f6c84c', 1.4);
+  if (rare) {
+    // 右上角小星标，和普通精锐区分。
+    ink(ctx, 'M6 -9L7 -6 10 -6 7.5 -4 8.5 -1 6 -3 3.5 -1 4.5 -4 2 -6 5 -6Z', '#ffe27a', '#4b2a68', .8);
+  }
 }

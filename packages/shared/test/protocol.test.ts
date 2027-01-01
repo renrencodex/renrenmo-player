@@ -13,6 +13,7 @@ import {
   encode,
   encodeSnapshot,
   FACTIONS,
+  type MapMonsterMark,
   MAP_LAYOUT_VERSION,
   MAX_CONTRACT_OFFER_ID,
   MAX_NAME_LENGTH,
@@ -70,6 +71,19 @@ describe('protocol', () => {
     for (const value of [{ seq: 0 }, { time: -1 }, { x: null }, { z: '7' }]) {
       expect(decodeServerMsg(JSON.stringify({ ...ack, ...value }))).toBeNull();
     }
+  });
+
+  it('地图怪物开关只接受无额外字段的布尔消息，地图标记消息校验坐标与数量', () => {
+    expect(decodeClientMsg(encode({ t: 'mapMonsters', open: true }))).toEqual({ t: 'mapMonsters', open: true });
+    expect(decodeClientMsg(encode({ t: 'mapMonsters', open: false }))).toEqual({ t: 'mapMonsters', open: false });
+    for (const bad of [{ open: 1 }, { open: undefined }, { open: true, extra: 1 }]) {
+      expect(decodeClientMsg(JSON.stringify({ t: 'mapMonsters', ...bad }))).toBeNull();
+    }
+    const msg: { t: 'mapMonsters'; now: number; marks: MapMonsterMark[] } = { t: 'mapMonsters', now: 1200,
+      marks: [[7, 0, 100.5, 200.5, 3, 0], [8, 1, 120.5, 220.5, 20, 3, 60000]] };
+    expect(decodeServerMsg(encode(msg))).toEqual(msg);
+    expect(decodeServerMsg(encode({ ...msg, marks: [[7, 9, 100.5, 200.5, 3, 0]] }))).toBeNull();
+    expect(decodeServerMsg(encode({ ...msg, marks: [[7, 0, 2000, 200.5, 3, 0]] }))).toBeNull();
   });
 
   it('自动重连要求合法的入场编号，保留老客户端的手动进入', () => {

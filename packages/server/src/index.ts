@@ -782,6 +782,9 @@ async function main(): Promise<void> {
             world.requestKeyframe(client.player.playerId);
           }
           break;
+        case 'mapMonsters':
+          if (client.player) world.setMapMonstersOpen(client.player.playerId, msg.open, now);
+          break;
         case 'target':
           if (client.player) world.setTarget(client.player.playerId, msg.id, msg.seq, msg.stopMove, msg.manual, now);
           break;

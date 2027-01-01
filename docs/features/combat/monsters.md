@@ -7,9 +7,10 @@
 ## 生态与刷新
 
 - **标准地图布局 21**：共 446 只常驻怪物。以归桥城为圆心，1–9 级沿四道城门外练级道（三种城郊物种混生，共 118 只），10–20 级在四方位田野（按群落混生七种野怪，普通怪 218 只），21–30 级在四角边地（80 只，约一成精锐）；4 只 20 级稀有精英与 26 个 21–26 级网络梗怪刷新位各占一格、从田野配额中扣除。
-- **稀有精英**：15–25 分钟冷却，刷新位 `RARE_ELITE_SPAWNS`；奖励与公告沿用精锐/稀有路径。
-- **网络梗怪**：`MEME_MONSTER_SLOTS` 每象限固定格子只定物种（西北蛮牛 4/幽魂 4，东北幽魂 6，西南骷髅幽魂 6，东南恶魔 6），`World.drawMemeSlot` 用地图种子派生的随机源在同象限名册里抽一只（优先避开在场编号），`World.dressMemeSlot`/`MonsterAi.respawn` 的 `memeReroll` 重算名字、等级、生命、伤害、`aggroRadius`、`stopDistance`、`reach` 和 `rareById`；位置沿用栖息地随机点，落在 230–268 米带内；等级 21–26；名字前缀「梗怪·」、金币 ×2 并额外掉 2 份裂隙结晶；`MonsterRespawns.memeRespawnDelay` 抽 4–7 分钟。
-- **普通怪重生**：死亡后 60–90 秒冷却，由 `monsterRespawns.ts` 独立抽取、限额、轮转选点；候选点避让完整 AOI 与独立驻点索引，不占用掉落随机数。常驻配额 446 不含挂机猎手、巨龙、活动 Boss 等。
+- **稀有精英**：15–25 分钟冷却，刷新位 `RARE_ELITE_SPAWNS`；在首次死亡驻点约 36 米领地内换点复活，奖励与公告沿用精锐/稀有路径，世界地图显示存活位置或刷新倒计时。
+- **网络梗怪**：`MEME_MONSTER_SLOTS` 每象限固定格子只定物种（西北蛮牛 4/幽魂 4，东北幽魂 6，西南骷髅幽魂 6，东南恶魔 6），`World.drawMemeSlot` 用地图种子派生的随机源在同象限名册里抽一只（优先避开在场编号），`World.dressMemeSlot`/`MonsterAi.respawn` 的 `memeReroll` 重算名字、等级、生命、伤害、`aggroRadius`、`stopDistance`、`reach` 和 `rareById`；位置在原驻点约 36 米领地内随机，仍在 230–268 米带附近；等级 21–26；名字前缀「梗怪·」、金币 ×2 并额外掉 2 份裂隙结晶；`MonsterRespawns.memeRespawnDelay` 抽 4–7 分钟。
+- **普通怪重生**：死亡后 60–90 秒冷却，由 `monsterRespawns.ts` 独立抽取、限额、轮转选点；优先在首次死亡驻点 `MONSTER_RESPAWN_TERRITORY_RADIUS`（36 米）领地内换点，连续 `MONSTER_RESPAWN_TERRITORY_RETRIES`（3 次）找不到位置才回退整片栖息地。同一栖息地存活数不超过一半（`MONSTER_RESPAWN_PRESSURE_RATIO`）时，普通怪冷却按 `MONSTER_RESPAWN_PRESSURE_SCALE`（0.65）缩短，仍不改变随机数顺序；稀有精英和梗怪不缩放。候选点避让完整 AOI 与独立驻点索引，不占用掉落随机数。常驻配额 446 不含挂机猎手、巨龙、活动 Boss 等。
+- **世界地图找怪**：打开世界地图时客户端发送 `mapMonsters { open: true }`，服务端立即回一份 `mapMonsters` 标记并只对打开地图的玩家每 2 秒推送一次；关闭发 `open: false` 即停。标记 `[id, 物种下标, x, z, 等级, 标记位, respawnAt?]` 只含常驻存活怪物和死亡中的稀有/梗怪（`respawnAt`），不含分身、猎手、涌动怪与首领；同一玩家 250ms 内重复请求会节流并在窗口结束时补发。客户端总览按屏幕距离合并为带数量图标，放大后逐个显示（`MONSTER_DETAIL_ZOOM = 1.75`），稀有/梗怪始终单独显示并带倒计时；绿色/金色/红色对应 1–9/10–20/21–30 级，紫色为稀有或梗怪，点单个存活怪物按可走路线导航。右上角小地图也按等级色显示 AOI 内附近怪物。
 - **特殊生成**：
   - `AFK_HUNTER`：仅在启动入口调用 `World.scheduleAfkHunter()` 后启用；玩家连续挂机且不在安全区、冷却结束时，在 7–11 米可走可视点刷 `hunter: true` 的狼（`habitat: null`、生命 ×1.5、普攻 ×1.1、索敌 16 米、移速 4.2、不复活、双倍金币/1.5 倍经验）；目标死亡/断线/离开 24 米或 2 分钟到点后移除。单测不调用调度则不触发。
   - 复读机/芭比Q分身 `clone: true`、`habitat: null`、不继承机制不复活，尸体消失由 `updateMemeClones` 移除；爆炸复用 `dealDamage`，安全区和墙后不受伤。
@@ -40,19 +41,19 @@
 
 - 共享：`packages/shared/src/monsters.ts`、`monsterSkills.ts`、`monsterSpawns.ts`。
 - 服务端：`packages/server/src/monsterAi.ts`、`monsterSpawns.ts`、`monsterRespawns.ts`、`world.ts`（伤害/抗性/护盾/持续伤害/召唤/广播）、`separation.ts`、`visibilityManager.ts`、`contributions.ts`。
-- 客户端：`packages/client/src/entities.ts`、`creatureLooks.ts`、`creatureLooks.json`、`creatureGait.ts`、`creatureMaterials.ts`、`creaturePrograms.ts`、`effects.ts`、`renderer.ts`、`portraitQueue.ts`、`portraits.ts`、`hud.ts`（目标框/怪物图鉴页）、`minimap.ts`/`worldMap.ts`（标记）。
+- 客户端：`packages/client/src/entities.ts`、`creatureLooks.ts`、`creatureLooks.json`、`creatureGait.ts`、`creatureMaterials.ts`、`creaturePrograms.ts`、`effects.ts`、`renderer.ts`、`portraitQueue.ts`、`portraits.ts`、`hud.ts`（目标框/怪物图鉴页）、`monsterMapMarkers.ts`（地图怪物布局/命中）、`worldMapArt.ts`（物种图标）、`minimap.ts`/`worldMap.ts`（标记）、`questView.ts`（地图点怪导航）。
 - 表现素材由图鉴维护（`monster` 模型、头像、等级色、倒地声、gait），同步见[素材库与跨仓同步](../../overview/materials-pipeline.md)。
 
 ## 协议与数据
 
-- 怪物随 AOI 通过 `enter`/`leave` 与二进制快照同步；技能预警/区域/状态用可靠或可丢弃消息 `monsterCast`、`monsterZone`、`monsterState`、`monsterTarget`、`threatState`。怪物不进角色存档（巨龙与活动状态另见对应文档），刷新布置由地图种子与共享刷新表确定；调整布局需递增 `MAP_LAYOUT_VERSION`。
+- 怪物随 AOI 通过 `enter`/`leave` 与二进制快照同步；技能预警/区域/状态用可靠或可丢弃消息 `monsterCast`、`monsterZone`、`monsterState`、`monsterTarget`、`threatState`。新增协议 59 的客户端 `mapMonsters { open }` 与服务端 `mapMonsters { now, marks }`，只用于世界地图图标与稀有/梗怪倒计时，不改变战斗权威。怪物不进角色存档（巨龙与活动状态另见对应文档），初始刷新布置由地图种子与共享刷新表确定（本次未改布局，`MAP_LAYOUT_VERSION` 仍为 21）；调整布局需递增 `MAP_LAYOUT_VERSION`。
 - 怪物击杀经验用 `monsterXpMilli` 一次舍入、余量保存在 `quests.xpRemainder`；任务进度、掉落、军功、悬赏计数在服务端事务中记录（见各系统文档）。
 
 ## 测试与验收
 
 - 共享：`packages/shared/test/monster*`（如有）、`quests.test.ts`、`threat.test.ts`。
-- 服务端：`monsterAttacks.test.ts`、`monsterSpawns.test.ts`、`monsterRespawns.test.ts`、`memeMonsters.test.ts`、`wolfGuard.test.ts`、`bossStatus.test.ts`、`threat.test.ts`、`loot.test.ts`、`combat.test.ts`、`rangerAoe.test.ts`、`frostStorm.test.ts`、`ambient.test.ts`、`ambientHome.test.ts`。
-- 客户端：`entityAnimation.test.ts`、`creatureMaterials.test.ts`、`creatureSkinAssets.test.ts`、`monsterPortraits.test.ts`、`monsterPortraitAssets.test.ts`、`effects` 相关、`hud`/`layout` 相关。
+- 服务端：`monsterAttacks.test.ts`、`monsterSpawns.test.ts`、`monsterRespawns.test.ts`（领地重生、压力加速与回退）、`mapMonsters.test.ts`（地图标记、节流与停推）、`memeMonsters.test.ts`、`wolfGuard.test.ts`、`bossStatus.test.ts`、`threat.test.ts`、`loot.test.ts`、`combat.test.ts`、`rangerAoe.test.ts`、`frostStorm.test.ts`、`ambient.test.ts`、`ambientHome.test.ts`。
+- 客户端：`monsterMapMarkers.test.ts`、`minimap.test.ts`、`mapMonsterPanel.test.ts`（需 Chromium）、`entityAnimation.test.ts`、`creatureMaterials.test.ts`、`creatureSkinAssets.test.ts`、`monsterPortraits.test.ts`、`monsterPortraitAssets.test.ts`、`effects` 相关、`hud`/`layout` 相关。
 - 改动怪物数值/技能/刷新后跑 `pnpm test`、`pnpm balance`、相关图鉴同步/头像/模型基准，并按[素材库与跨仓同步](../../overview/materials-pipeline.md)核对两个仓库。
 
 ## 关联文档

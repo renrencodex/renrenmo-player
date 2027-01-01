@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   defaultAppearance, emptyMap, generateMap, MAX_MONSTER_RESPAWN_CHECKS_PER_TICK, MONSTER_COUNT,
   MONSTER_AMBIENT, MONSTER_CORPSE_MS, MONSTER_RESPAWN_CANDIDATES, MONSTER_RESPAWN_MIN_MS,
-  MONSTER_RESPAWN_MAX_MS, MONSTER_RESPAWN_RETRY_MS, mulberry32, Pathfinder, TICK_MS, totalXpForLevel, villagePositions,
+  MONSTER_RESPAWN_MAX_MS, MONSTER_RESPAWN_PRESSURE_SCALE, MONSTER_RESPAWN_RETRY_MS, MONSTER_RESPAWN_TERRITORY_RADIUS,
+  MONSTER_RARE_RESPAWN_MIN_MS, mulberry32, Pathfinder, TICK_MS, totalXpForLevel, villagePositions,
 } from '@mmo/shared';
 import type { Point, ServerMsg } from '@mmo/shared';
 import type { Monster } from '../src/entity';
@@ -132,6 +133,58 @@ describe('普通怪物重生调度', () => {
     expect(seen.size).toBe(100);
     scheduler.onDeath(m, 120_000); control.onDeath(other, 120_000);
     expect(m.respawnAt).toBe(other.respawnAt);
+  });
+
+  it('普通怪优先在原驻点领地内重生，连续拥挤后才回到整片栖息地', () => {
+    const near = Array.from({ length: 45 }, (_, i) => ({ x: 100.5 + (i % 9) * 3, z: 40.5 + Math.floor(i / 9) * 3 }));
+    const far = { x: 320.5, z: 40.5 };
+    const m = monster(7, [...near, far]);
+    m.homeX = m.x = 100.5; m.homeZ = m.z = 40.5;
+    const h = host(), ai = new MonsterAi(h, 5);
+    h.canRespawn = vi.fn((_, point) => Math.hypot(point.x - 100.5, point.z - 40.5) <= MONSTER_RESPAWN_TERRITORY_RADIUS);
+    ai.onDeath(m, 0);
+    const deadline = m.respawnAt;
+    ai.update([m], deadline);
+    expect(m.dead).toBe(false);
+    expect(Math.hypot(m.x - 100.5, m.z - 40.5)).toBeLessThanOrEqual(MONSTER_RESPAWN_TERRITORY_RADIUS);
+    expect(Math.floor(m.x) === 100 && Math.floor(m.z) === 40).toBe(false);
+    // 领地全部被占后，回退整片栖息地把远处的候选也纳入检查。
+    const m2 = monster(8, [...near, far]);
+    m2.homeX = m2.x = 100.5; m2.homeZ = m2.z = 40.5;
+    const h2 = host(), ai2 = new MonsterAi(h2, 5);
+    h2.canRespawn = vi.fn((_, point) => point.x > 300);
+    ai2.onDeath(m2, 0);
+    let now = m2.respawnAt;
+    for (let i = 0; i < 8 && m2.dead; i++) ai2.update([m2], now += MONSTER_RESPAWN_RETRY_MS);
+    expect(m2.dead).toBe(false);
+    expect(m2.x).toBe(far.x);
+    expect(m2.z).toBe(far.z);
+  });
+
+  it('栖息地存活不足一半时普通怪死亡冷却缩短，稀有精英不受影响', () => {
+    const world = new World(emptyMap(256), () => .9);
+    const points = [{ x: 100.5, z: 80.5 }, { x: 120.5, z: 80.5 }, { x: 140.5, z: 80.5 }];
+    const habitat = { id: '被清空的栖息地', points };
+    const regular = [100.5, 120.5, 140.5, 160.5].map(x => world.spawnMonster(x, 80.5, 'wolf', 1, habitat));
+    const rare = world.spawnMonster(180.5, 80.5, 'bull', 20, habitat, false, false, { rare: true });
+    const ai = world['ai'];
+    let normalized = 0;
+    for (const [index, id] of regular.entries()) {
+      const monster = world['monstersById'].get(id)!;
+      monster.dead = true; monster.hp = 0;
+      ai.onDeath(monster, index * 1000);
+      if (index < 2) expect(monster.respawnAt - index * 1000).toBeGreaterThanOrEqual(MONSTER_RESPAWN_MIN_MS);
+      else {
+        normalized++;
+        expect(monster.respawnAt - index * 1000).toBeLessThan(MONSTER_RESPAWN_MIN_MS);
+        expect(monster.respawnAt - index * 1000).toBeGreaterThanOrEqual(Math.round(MONSTER_RESPAWN_MIN_MS * MONSTER_RESPAWN_PRESSURE_SCALE));
+      }
+    }
+    expect(normalized).toBe(2);
+    const rareMonster = world['monstersById'].get(rare)!;
+    rareMonster.dead = true; rareMonster.hp = 0;
+    ai.onDeath(rareMonster, 0);
+    expect(rareMonster.respawnAt).toBeGreaterThanOrEqual(MONSTER_RARE_RESPAWN_MIN_MS);
   });
 
   it('巨龙不再由怪物 AI 重生：固定钟点刷新由世界调度，尸体照常隐藏', () => {

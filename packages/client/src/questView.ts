@@ -143,7 +143,7 @@ export class QuestView {
   }
   private pendingVisit: QuestLandmark | null = null;
   /** 点击任务里的怪物名后自动前往最近的刷新点或视野内最近的该怪物。 */
-  private huntVisit: { name: string; destination: Point; live: boolean } | null = null;
+  private huntVisit: { name: string; destination: Point; live: boolean; direct?: boolean } | null = null;
   private x = 0;
   private z = 0;
   private moving = false;
@@ -344,6 +344,18 @@ export class QuestView {
     this.navigationNotice.hidden = true; this.navigationNotice.textContent = '';
   }
 
+  /** 世界地图点选怪物标记时直接沿可走路线前往该坐标。 */
+  navigatePoint(point: Point, name: string): boolean {
+    this.interrupt();
+    const result = this.navigation.start({ x: this.x, z: this.z }, point, this.move);
+    if (result === 'moving') {
+      this.huntVisit = { name, destination: point, live: true, direct: true };
+      return true;
+    }
+    this.navigationFailed(result);
+    return false;
+  }
+
   /** 任务里的怪物名入口：优先前往最近的该怪物刷新点，视野里有该怪物时也作为候选。 */
   navigateToMonster(kind: MonsterKind, minLevel?: number): boolean {
     this.interrupt();
@@ -472,7 +484,8 @@ export class QuestView {
       if (result === 'arrived') {
         const visit = this.huntVisit;
         this.huntVisit = null;
-        this.navigationNotice.textContent = visit.live ? `已到达${visit.name}附近。` : `已到达${visit.name}的刷新地点附近。`;
+        this.navigationNotice.textContent = visit.direct ? `已到达${visit.name}。`
+          : visit.live ? `已到达${visit.name}附近。` : `已到达${visit.name}的刷新地点附近。`;
         this.navigationNotice.hidden = false;
       } else if (result !== 'moving' && result !== 'idle') this.navigationFailed(result);
     }
@@ -492,9 +505,11 @@ export class QuestView {
       next = `正在前往${kind} · ${meters} 米 · 点地面可取消`;
     } else if (this.huntVisit) {
       const meters = Math.ceil(distance(this.huntVisit.destination, x, z));
-      signature = `hunt|${this.huntVisit.live}|${this.huntVisit.name}|${meters}`;
-      next = `正在前往${this.huntVisit.live ? '最近的' : ''}${this.huntVisit.name}${this.huntVisit.live ? '' : '的刷新地点'} · ` +
-        `${meters} 米 · 点地面可取消`;
+      signature = `hunt|${this.huntVisit.direct ? 'direct' : this.huntVisit.live}|${this.huntVisit.name}|${meters}`;
+      next = this.huntVisit.direct
+        ? `正在前往${this.huntVisit.name} · ${meters} 米 · 点地面可取消`
+        : `正在前往${this.huntVisit.live ? '最近的' : ''}${this.huntVisit.name}${this.huntVisit.live ? '' : '的刷新地点'} · ` +
+          `${meters} 米 · 点地面可取消`;
     } else if (this.nearMentor) {
       signature = 'near-mentor'; next = '导师就在身边';
     } else if (this.nearBoard) {

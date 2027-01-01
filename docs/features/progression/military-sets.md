@@ -1,6 +1,6 @@
 # 军衔套装与职业散件
 
-**当前协议 58**　[军衔表与晋升条件](../social/military-ranks.md) · [逐件属性与套装效果](../../reference/player-catalog.md#军衔套装) · [成长测算](../../reference/growth-balance.md)
+**当前协议 59**　[军衔表与晋升条件](../social/military-ranks.md) · [逐件属性与套装效果](../../reference/player-catalog.md#军衔套装) · [成长测算](../../reference/growth-balance.md)
 
 打开「角色装备 → 军衔 → 军衔套装」，选择档位和部位。部位名称旁显示单件护甲、孔数和固定属性，模型下方显示七件合计的护甲与固定属性。选中护肩或腰带时，军衔要求旁会显示「不计套装件数」。手机短横屏下，左侧预览整套军装，右侧选件和制作，向下滚动可查看效果。
 

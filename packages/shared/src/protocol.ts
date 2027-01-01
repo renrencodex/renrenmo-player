@@ -223,6 +223,13 @@ export interface SnapshotFrame {
   entities: SnapEntity[];
 }
 
+/** 世界地图怪物标记：[id, 物种下标（REGULAR_MONSTER_KINDS）, x, z, 等级, 标记位, 重生时间]。 */
+export type MapMonsterMark = [number, number, number, number, number, number, number?];
+/** 精锐（含稀有）标记位。 */
+export const MAP_MONSTER_ELITE = 1;
+/** 稀有精英或梗怪标记位；死亡时附带服务端重生时间，供地图显示倒计时。 */
+export const MAP_MONSTER_RARE = 2;
+
 const HEADER_BYTES = 20;
 const ENTITY_BYTES = 13;
 
@@ -365,6 +372,8 @@ export type ClientMsg =
   | { t: 'join'; token: string; mapVersion: number; chatVersion?: typeof CHAT_VERSION; protocolVersion?: number;
       entryId?: string; reconnect?: true }
   | { t: 'syncReady' }
+  /** 打开或关闭世界地图时各提交一次；服务端只在打开期间推送怪物标记。 */
+  | { t: 'mapMonsters'; open: boolean }
   | ChatSend
   | { t: 'partySync' }
   | { t: 'partyCreate' }
@@ -509,6 +518,8 @@ export type ServerMsg =
   | { t: 'teleported'; x: number; z: number; portal: string; requestId: number }
   | { t: 'teleportError'; reason: TeleportError; requestId: number }
   | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION; monsterSpawns?: MonsterSpawn[] }
+  /** 世界地图打开期间的怪物标记快照；只含该玩家可见的常驻怪物和稀有/梗怪冷却。 */
+  | { t: 'mapMonsters'; now: number; marks: MapMonsterMark[] }
   | ChatMessage | ChatError
   | { t: 'focusState'; focus: number }
   | { t: 'technique'; id: number; skill: ActionSkillId; target?: number; center: Point; at: number;
@@ -737,6 +748,9 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return { t: 'moveTo', x: m.x, z: m.z, ...(m.keyboard ? { keyboard: true } : m.joystick ? { joystick: true } : {}) };
     case 'syncReady':
       return { t: 'syncReady' };
+    case 'mapMonsters':
+      return Object.keys(m).length === 2 && typeof m.open === 'boolean'
+        ? { t: 'mapMonsters', open: m.open } : null;
     case 'confirmProfession':
       return Object.keys(m).length === 2 && isCharacterClass(m.classId) ? { t: 'confirmProfession', classId: m.classId } : null;
     case 'chooseCharacter': {
@@ -1092,6 +1106,14 @@ function readServerMsg(value: unknown): ServerMsg | null {
   if (m.t === 'monsterTarget') {
     return isPositiveId(m.id) && (m.targetId === null || isPositiveId(m.targetId))
       ? { t: 'monsterTarget', id: m.id as number, targetId: m.targetId as number | null } : null;
+  }
+  if (m.t === 'mapMonsters') {
+    if (!isFiniteNumber(m.now) || m.now < 0 || !Array.isArray(m.marks) || m.marks.length > 1024) return null;
+    const marks = m.marks.filter(mark => Array.isArray(mark) && mark.length >= 6 && mark.length <= 7 &&
+      mark.every(value => isFiniteNumber(value)) && mark[1] >= 0 && mark[1] <= 6 &&
+      mark[2] >= 0 && mark[2] <= 1024 && mark[3] >= 0 && mark[3] <= 1024 &&
+      mark[4] >= 1 && mark[4] <= 30 && mark[5] >= 0 && mark[5] <= 3);
+    return marks.length === m.marks.length ? { t: 'mapMonsters', now: m.now, marks: marks as MapMonsterMark[] } : null;
   }
   if (m.t === 'threatState') {
     if (!isPositiveId(m.id) || !(m.targetId === null || isPositiveId(m.targetId)) || !Array.isArray(m.top) ||

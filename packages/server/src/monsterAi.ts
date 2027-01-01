@@ -39,6 +39,8 @@ export interface AiHost {
   hide(m: Monster): void;
   show(m: Monster): void;
   canRespawn(m: Monster, point: Point): boolean;
+  /** 普通怪死亡时按所在栖息地被清空的程度缩短重生等待；缺省不缩放。 */
+  respawnDelayScale?(m: Monster): number;
   targetChanged(m: Monster, previousId: number): void;
   rareSpawned?(m: Monster): void;
   memeAggroed?(m: Monster): void;
@@ -344,7 +346,7 @@ export class MonsterAi {
     m.moving = false;
     m.hideAt = now + MONSTER_CORPSE_MS;
     clearThreat(m);
-    this.respawns.onDeath(m, now);
+    this.respawns.onDeath(m, now, this.host.respawnDelayScale?.(m));
   }
 
   private startChase(m: Monster, target: Player, now: number): void {

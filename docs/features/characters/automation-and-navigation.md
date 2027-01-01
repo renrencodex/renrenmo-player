@@ -23,7 +23,7 @@
 
 ### 任务导航与自动休息
 
-- **冒险日志导航**：点击主线、委托、每周悬赏里的怪物名，客户端从 `welcome` 的静态刷新点中选择最近且满足等级的刷新点寻路；视野内该怪物也作为候选；自己移动或点地面取消，到达给出提示。剧情/任务详情见[主线与委托](../quests/story-and-quests.md)。
+- **冒险日志导航**：点击主线、委托、每周悬赏里的怪物名，客户端从 `welcome` 的静态刷新点中选择最近且满足等级的刷新点寻路；视野内该怪物也作为候选；自己移动或点地面取消，到达给出提示。世界地图点选单个存活的怪物图标也走同一套普通移动寻路（`navigatePoint`），关闭地图后前往该坐标并用冒险日志提示进度；点汇总图标只放大地图。剧情/任务详情见[主线与委托](../quests/story-and-quests.md)。
 - **长途导航**：`questNavigation.ts` 沿可走路线分段，`longRoute.ts` 按地图缓存路网；直连后仍不连通的相邻节点才尝试局部寻路（每次最多 512 格）；绕障拐点双向保留且不占起终点附近候选名额；自动续行不能触发手动导航取消；移动失败要清除待访问地点并显示原因，不逐帧重发。不能提高服务器单次移动上限。
 - **自动休息**：见[战斗规则](../combat/combat-rules.md)与[营地、宝箱与场景交互](../world/camps-chests-and-interactions.md#休息)：归桥城安全区内脱战满 6 秒且未满血会自动坐下；移动、受伤、回满结束。
 
@@ -31,12 +31,12 @@
 
 - 共享：`packages/shared/src/movement.ts`、`pathfinding.ts`、`loot.ts`、`items.ts`、`threat.ts`、`classes.ts`。
 - 服务端：`packages/server/src/world.ts`（`playerAttack`、拾取资格、停步/目标序列）、`combat`、`drops.ts`、`visibilityManager.ts`、`compute.ts`。
-- 客户端：`packages/client/src/autoAttack.ts`、`autoPickup.ts`、`targeting.ts`、`mouseSkills.ts`、`actionBindings.ts`、`questNavigation.ts`、`longRoute.ts`、`questView.ts`、`hud.ts`。
+- 客户端：`packages/client/src/autoAttack.ts`、`autoPickup.ts`、`targeting.ts`、`mouseSkills.ts`、`actionBindings.ts`、`questNavigation.ts`、`longRoute.ts`、`questView.ts`、`worldMap.ts`、`monsterMapMarkers.ts`、`hud.ts`。
 - 文档/测试入口：`controls-and-camera.md`、`combat-rules.md`、`drops` 相关。
 
 ## 协议与数据
 
-- 只使用现有消息：`target`、`attack.pressed` / `attack.direction`、`moveTo`、`attackMiss`；不新增“自动”消息，也不允许客户端上报命中/拾取结果。
+- 只使用现有消息：`target`、`attack.pressed` / `attack.direction`、`moveTo`、`attackMiss`；地图找怪使用 `mapMonsters` 开关只读取服务端怪物标记，导航仍通过普通 `moveTo`；不新增“自动”消息，也不允许客户端上报命中/拾取结果。
 - 自动拾取资格来自 `DropInfo.pickupPriority` / `partyPublicAt` 与服务器 `drops.ts` 小格子索引；客户端只决定“走过去”，不决定掉落归属。
 - 开关存入本机设置（`autoAttack` / `autoPickup`），不写角色存档；普通移动与停步的序号规则见[移动、寻路与停步](movement-and-pathing.md)。
 

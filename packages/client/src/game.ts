@@ -37,6 +37,8 @@ import {
   WAREHOUSE_NPC_NAME,
   warehousePosition,
   MONSTERS,
+  REGULAR_MONSTER_KINDS,
+  MAP_MONSTER_RARE,
   Pathfinder,
   patrolSites,
   PLAYER_MAX_HP,
@@ -62,6 +64,7 @@ import type {
   GameMap,
   Inventory,
   ItemId,
+  MapMonsterMark,
   MonsterKind,
   MonsterSpawn,
   MountId,
@@ -380,6 +383,8 @@ export class Game {
   private stepIn = FIRST_STEP;
   private footfall?: { cue: Cue; landing: boolean };
   private lastFrameAt = performance.now();
+  private mapWasOpen = false;
+  private nextMinimapMonstersAt = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -586,6 +591,17 @@ export class Game {
       this.clearTarget(true, 'manual');
       this.headingToShop = null; this.headingToWarehouse = null;
       this.quest?.navigateMine(object, () => this.interactions.selectMine(object.id));
+    };
+    this.hud.worldMap.onMonster = (mark: MapMonsterMark) => {
+      this.hud.closeMap();
+      if (this.selfDead) return;
+      this.interactions.close();
+      this.clearTarget(true, 'manual');
+      this.headingToShop = null; this.headingToWarehouse = null;
+      const kind = REGULAR_MONSTER_KINDS[mark[1]] ?? 'wolf';
+      const rare = (mark[5] & MAP_MONSTER_RARE) !== 0;
+      const name = rare ? `${mark[4]} 级稀有怪物` : `${mark[4]} 级${MONSTERS[kind].name}`;
+      this.quest?.navigatePoint({ x: mark[2], z: mark[3] }, name);
     };
     this.hud.setPotionCooldown(this.potionReadyAt);
     this.hud.onUsePotion = (item = 'potion', index) => this.usePotion(item, index);
@@ -829,6 +845,9 @@ export class Game {
         }
         break;
       }
+      case 'mapMonsters':
+        this.hud.setMapMonsters(msg.marks, () => this.net.serverNow());
+        break;
       case 'forest':
         this.interactions.forest(msg.states);
         this.hud.worldMap.setMines(msg.states, () => this.net.serverNow());
@@ -1411,6 +1430,7 @@ export class Game {
     this.frontlineFx.dispose();
     this.relics.dispose();
     this.hud.worldMap.onMine = undefined;
+    this.hud.worldMap.onMonster = undefined;
     this.interactions.dispose();
     this.quest?.dispose();
     for (const remote of this.remotes.values()) remote.view.dispose();
@@ -3424,6 +3444,27 @@ export class Game {
     this.world.setViewScale(this.rig.viewScale);
   };
 
+  /** 地图打开/关闭只各发一次请求；小地图的怪物点直接来自当前 AOI 实体。 */
+  private updateMapIntel(now: number): void {
+    const open = this.hud.mapOpen;
+    if (open !== this.mapWasOpen) {
+      this.mapWasOpen = open;
+      this.net.send({ t: 'mapMonsters', open });
+    }
+    if (now < this.nextMinimapMonstersAt) return;
+    this.nextMinimapMonstersAt = now + 200;
+    const monsters: { x: number; z: number; level: number; elite?: boolean; rare?: boolean }[] = [];
+    for (const remote of this.remotes.values()) {
+      if (remote.kind !== 'monster' || remote.dead) continue;
+      if (Math.hypot(remote.x - this.local.x, remote.z - this.local.z) > 36) continue;
+      const rare = remote.name.startsWith('稀有·') || remote.name.startsWith('梗怪·');
+      const elite = rare || remote.name.startsWith('精锐·');
+      monsters.push({ x: remote.x, z: remote.z, level: remote.view.characterLevel,
+        ...(elite ? { elite: true } : {}), ...(rare ? { rare: true } : {}) });
+    }
+    this.hud.setMinimapMonsters(monsters);
+  }
+
   private readonly frame = (): void => {
     const now = performance.now();
     if (!this.pacer.due(now, frameIntervalMs(this.frameRate))) return;
@@ -3442,6 +3483,7 @@ export class Game {
     }
 
     if (this.threatExpiresAt && now >= this.threatExpiresAt) this.resetThreat();
+    this.updateMapIntel(now);
     this.input.update(now);
     this.hud.duel.frame(this.net.serverNow());
     this.hud.updateCast(this.net.serverNow());

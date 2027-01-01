@@ -84,7 +84,8 @@ import {
   MONSTER_ATTACK_INTERVAL_MS,
   MONSTER_CONTRIBUTION_WINDOW_MS,
   MONSTER_QUEST_CREDIT_RATIO,
-  MONSTER_RESPAWN_PLAYER_MARGIN, MONSTER_SPAWN_SPACING, STARTER_HIGH_LEVEL_MARGIN,
+  MONSTER_RESPAWN_PLAYER_MARGIN, MONSTER_RESPAWN_PRESSURE_RATIO, MONSTER_RESPAWN_PRESSURE_SCALE,
+  MONSTER_SPAWN_SPACING, STARTER_HIGH_LEVEL_MARGIN, REGULAR_MONSTER_KINDS, MAP_MONSTER_ELITE, MAP_MONSTER_RARE,
   MONSTER_STOP_DISTANCE,
   monsterDamage,
   monsterMaxHp,
@@ -196,6 +197,7 @@ import type {
   GameMap,
   Inventory,
   ItemId,
+  MapMonsterMark,
   Point,
   QuestState,
   StorySite, StoryErrorReason,
@@ -355,6 +357,8 @@ const DT = 1 / TICK_RATE;
 const DROP_CELL_SIZE = Math.max(2, PICKUP_RADIUS);
 /** 掉落物离尸体至少这么远，免得和尸体叠在一起看不清。 */
 const DROP_SCATTER_MIN = 0.5;
+/** 世界地图打开期间重新采集怪物标记的间隔；只推给正在看地图的玩家。 */
+const MAP_MONSTER_REFRESH_MS = 2000;
 const DISCONNECTED: Connection = { send() {} };
 
 /**
@@ -459,6 +463,10 @@ export class World {
   private habitatPlanner?: MonsterHabitatPlanner;
   /** 登录欢迎包携带的怪物刷新点，供客户端任务日志点击怪物名时寻路；不参与服务端判定。 */
   private spawnHints: MonsterSpawn[] = [];
+  /** 正打开世界地图的玩家编号；打开时推一次，之后按固定间隔刷新。 */
+  private readonly mapMonsterViewers = new Set<number>();
+  private nextMapMonstersAt = 0;
+  private readonly mapMonsterRequestAt = new WeakMap<Player, number>();
   /** 所有实体，包括玩家、怪物和地上的物品。AOI 里的 id 都能在这里找到。 */
   private readonly entities = new Map<number, Entity>();
   private readonly players = new Map<number, Player>();
@@ -674,6 +682,7 @@ export class World {
       findPlayer: (id) => this.players.get(id),
       inSafeZone: (x, z) => this.inSafeZone(x, z),
       canRespawn: (m, point) => this.canRespawnMonster(m, point),
+      respawnDelayScale: m => this.respawnDelayScale(m),
       dealDamage: (attacker, target, amount, now, fx) => this.dealDamage(attacker, target, amount, now, undefined, fx ?? {}),
       healed: (m, amount) => this.messages.broadcastNear(m.id, { t: 'heal', id: m.id, amount }),
       // 黏糊和孢子复用寒霜减速，同时广播状态让受击者和其他玩家看到减速图标。
@@ -1265,6 +1274,8 @@ export class World {
     if (expiresAt > this.clock) this.skillHistory.set(player.characterId, {
       expiresAt, active: { ...player.skillCooldowns }, survivalReady, pursuitReady,
     });
+    this.mapMonsterViewers.delete(id);
+    if (!this.mapMonsterViewers.size) this.nextMapMonstersAt = 0;
     this.players.delete(id);
     this.chat.remove(player);
     this.entities.delete(id);
@@ -4835,6 +4846,74 @@ export class World {
     return spawns.length;
   }
 
+  /** 同一栖息地存活数降到一半以下时，普通怪的死亡冷却缩短，避免清场后长时间无怪可打。 */
+  private respawnDelayScale(m: Monster): number {
+    if (m.rare || m.memeId || !m.habitat) return 1;
+    let alive = 0, total = 0;
+    for (const other of this.monsters) {
+      if (other.habitat !== m.habitat || other.clone || other.minion || other.hunter || other.surge || other.relicGuard) continue;
+      total++;
+      if (!other.dead) alive++;
+    }
+    return total >= 3 && alive / total <= MONSTER_RESPAWN_PRESSURE_RATIO ? MONSTER_RESPAWN_PRESSURE_SCALE : 1;
+  }
+
+  /** 打开或关闭地图时登记；打开时立即回一份怪物标记，关闭后不再推送。 */
+  setMapMonstersOpen(id: number, open: boolean, now = this.clock): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (!open) {
+      this.mapMonsterViewers.delete(id);
+      if (!this.mapMonsterViewers.size) this.nextMapMonstersAt = 0;
+      return;
+    }
+    this.mapMonsterViewers.add(id);
+    const last = this.mapMonsterRequestAt.get(p) ?? -Infinity;
+    if (now - last < 250) {
+      // 刚关闭又立刻打开时不允许刷包，但要在节流窗口结束时补发一次，避免地图一直空白。
+      const at = last + 250;
+      this.nextMapMonstersAt = this.nextMapMonstersAt ? Math.min(this.nextMapMonstersAt, at) : at;
+      return;
+    }
+    this.nextMapMonstersAt = now + MAP_MONSTER_REFRESH_MS;
+    this.mapMonsterRequestAt.set(p, now);
+    p.conn.send({ t: 'mapMonsters', now, marks: this.mapMonsterMarks() });
+  }
+
+  private sendMapMonsters(now: number): void {
+    if (!this.mapMonsterViewers.size) return;
+    if (now < this.nextMapMonstersAt) return;
+    this.nextMapMonstersAt = now + MAP_MONSTER_REFRESH_MS;
+    const marks = this.mapMonsterMarks();
+    for (const id of this.mapMonsterViewers) {
+      const p = this.players.get(id);
+      if (!p) { this.mapMonsterViewers.delete(id); continue; }
+      if (p.disconnectedUntil !== null) continue;
+      p.conn.send({ t: 'mapMonsters', now, marks });
+    }
+  }
+
+  /** 常驻怪物全量标记 + 稀有/梗怪的死亡倒计时；分身、召唤、猎手、首领等临时实体不进地图。 */
+  private mapMonsterMarks(): MapMonsterMark[] {
+    const marks: MapMonsterMark[] = [];
+    for (const m of this.monsters) {
+      if (!m.habitat || m.monsterKind === 'ancientDragon' || m.clone || m.minion || m.hunter || m.relicGuard ||
+        m.surge || m.trialId !== undefined || m.allianceBoss !== undefined) continue;
+      if (m.dead && !m.rare) continue;
+      const kind = REGULAR_MONSTER_KINDS.indexOf(m.monsterKind);
+      if (kind < 0) continue;
+      let flags = 0;
+      if (m.elite) flags |= MAP_MONSTER_ELITE;
+      if (m.rare) flags |= MAP_MONSTER_RARE;
+      const base: MapMonsterMark = [m.id, kind, Math.round(m.x * 10) / 10, Math.round(m.z * 10) / 10, m.level, flags];
+      if (m.dead) {
+        if (!Number.isFinite(m.respawnAt)) continue;
+        marks.push([base[0], base[1], base[2], base[3], base[4], base[5], Math.round(m.respawnAt)]);
+      } else marks.push(base);
+    }
+    return marks;
+  }
+
   private canRespawnMonster(monster: Monster, point: Point): boolean {
     const close = (x: number, z: number, margin: number) => (x - point.x) ** 2 + (z - point.z) ** 2 < margin ** 2;
     const spacing = (other: Monster) => (monster.habitat?.starterVillage && other.level >= 7)
@@ -4889,6 +4968,7 @@ export class World {
     this.updateMemeClones(now);
     this.updateBosses(now);
     this.ai.update(this.monsters, now);
+    this.sendMapMonsters(now);
     this.tickMonsterZones(now);
     if (this.tickCount % 10 === 0) { this.pruneThreat(); this.sendThreatStates(now); }
     const monstersDone = performance.now();

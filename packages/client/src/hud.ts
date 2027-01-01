@@ -12,7 +12,7 @@ import {
   PVP_HEAT, SKILLS, ULTIMATES, ULTIMATE_CHARGE_MAX, ULTIMATE_LEVEL, isWantedHeat, totalXpForLevel, xpForNextLevel,
 } from '@mmo/shared';
 import type {
-  AffixMap, AvatarModel, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, Inventory, ItemId, MonsterKind, NewyearPhase, Point, PvpStateView, SkillId, SkillState,
+  AffixMap, AvatarModel, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, Inventory, ItemId, MapMonsterMark, MonsterKind, NewyearPhase, Point, PvpStateView, SkillId, SkillState,
   PartyRecruitApplicant, PartyRecruitPost, PartyState, TeleportQuestState, WorldObject,
 } from '@mmo/shared';
 import type { CharacterAssets } from './entities';
@@ -31,7 +31,7 @@ import { setPortraitImage } from './portraits';
 import { type OwnRank, setOwnRank } from './militaryBadge';
 import type { GameSettings } from './settings';
 import { ItemTooltip } from './itemTooltip';
-import { Minimap } from './minimap';
+import { Minimap, type MinimapMonster } from './minimap';
 import { WorldMapPanel } from './worldMap';
 import type { QuestMarker } from './minimap';
 import { QuestTrackerLayout } from './questLayout';
@@ -1032,6 +1032,14 @@ export class Hud {
 
   setTreasureHint(x: number, z: number, until: number): void {
     this.minimap.setTreasureHint({ x, z }, until);
+  }
+
+  setMapMonsters(marks: readonly MapMonsterMark[], clock: () => number): void {
+    this.worldMap.setMonsters(marks, clock);
+  }
+
+  setMinimapMonsters(monsters: readonly MinimapMonster[]): void {
+    this.minimap.setMonsters(monsters);
   }
 
   enterPlayer(info: Pick<CharacterInfo, 'name' | 'classId' | 'level'>, portrait: AvatarModel): void {

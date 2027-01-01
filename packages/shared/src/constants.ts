@@ -1,9 +1,9 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本，与 README 和 docs/RELEASE_NOTES.md 的最新版本同步。 */
-export const GAME_VERSION = '1.65.0';
+export const GAME_VERSION = '1.66.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
-export const GAME_PROTOCOL_VERSION = 58;
+export const GAME_PROTOCOL_VERSION = 59;
 
 // ---- 铁匠强化 ----
 export const ENHANCE_MAX = 10;
@@ -217,6 +217,14 @@ export const MONSTER_RESPAWN_RETRY_MS = 1000;
 export const MONSTER_RESPAWN_PLAYER_MARGIN = 12;
 export const MONSTER_RESPAWN_CANDIDATES = 32;
 export const MAX_MONSTER_RESPAWN_CHECKS_PER_TICK = 128;
+/** 普通怪优先在原驻点周围的领地内换点重生，保持练级点稳定、地图标记可预期。 */
+export const MONSTER_RESPAWN_TERRITORY_RADIUS = 36;
+/** 领地内连续找不到可用点时，经过这么多次重试才允许回到整片栖息地。 */
+export const MONSTER_RESPAWN_TERRITORY_RETRIES = 3;
+/** 同一栖息地存活比例不高于该值时，普通怪的死亡冷却缩短。 */
+export const MONSTER_RESPAWN_PRESSURE_RATIO = 0.5;
+/** 栖息地大量清空后的重生等待倍率；仍高于尸体保留时间并保留随机区间。 */
+export const MONSTER_RESPAWN_PRESSURE_SCALE = 0.65;
 /** 每只怪物每隔这么久做一次决策（找目标、重新寻路）。 */
 export const MONSTER_THINK_MS = 200;
 /** 每个 tick 所有怪物加起来最多寻路几次，和玩家的寻路上限分开算。 */
