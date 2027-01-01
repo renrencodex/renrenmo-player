@@ -1,7 +1,7 @@
 /**
  * 仇恨：怪物按仇恨选目标。奖励贡献和抽签独立计算。
  * 这里只有常量和纯函数，服务器的世界与怪物 AI、客户端的仇恨条共用同一份。
- * 数值只在本文件改；改完要同步 docs/THREAT_SYSTEM_PLAN.md 和 README。
+ * 数值只在本文件改；改完要同步 docs/features/combat/threat-and-loot.md 和 README。
  */
 import type { AffixMap } from './items';
 

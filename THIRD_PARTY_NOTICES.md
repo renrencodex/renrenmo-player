@@ -44,7 +44,7 @@ TextureCan 的[许可说明](https://www.texturecan.com/terms/)声明资源采�
 - Kenney 的 [RPG Audio](https://kenney.nl/assets/rpg-audio)、[Impact Sounds](https://kenney.nl/assets/impact-sounds) 和 [Interface Sounds](https://kenney.nl/assets/interface-sounds)，用于脚步、物品、战斗、倒地与界面反馈。
 - Thimras 的 [Park Ambiences](https://opengameart.org/content/park-ambiences)，使用鸟鸣、河流与风声录音片段。河水与风声也用于部分怪物的倒地音效。
 
-采样文件与 SHA-256 记录在素材库 `scripts/audio/sources.json`。发布包清单保留该来源清单的指纹。制作与复核步骤见[音频说明](docs/AUDIO.md)。
+采样文件与 SHA-256 记录在素材库 `scripts/audio/sources.json`。发布包清单保留该来源清单的指纹。制作与复核步骤见[音频说明](docs/features/interface/audio.md)。
 
 ## 登录背景
 

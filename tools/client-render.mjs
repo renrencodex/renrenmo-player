@@ -25,7 +25,7 @@ const sizes = { desktop: [1280, 720], landscape: [844, 390], portrait: [390, 844
 if (!Object.hasOwn(sizes, device) || !['solo', 'crowd', 'battle', 'mixed', 'spread', 'travel', 'camp', 'arrival', 'surfaces', 'meters', 'newyear'].includes(scene) ||
   !['low', 'high', 'ultra'].includes(quality) ||
   !Number.isInteger(frames) || frames < 1 || frames > 3600) {
-  throw new Error('请检查场景、设备、画质和帧数，详见 docs/CLIENT_RENDERING.md。');
+  throw new Error('请检查场景、设备、画质和帧数，详见 docs/overview/client-rendering.md。');
 }
 const [width, height] = sizes[device];
 const executablePath = process.env.MMO_AUTH_TEST_CHROMIUM;
