@@ -11,6 +11,7 @@ import {
   REGEN_DELAY_MS,
   chestRewards,
   bagTotals,
+  putInBag,
   takeFromBag,
   payRuneRoll,
   rollRuneCandidates,
@@ -155,6 +156,8 @@ export class WorldInteractions {
       this.cancel(p); this.error(p, 'bagFull'); return;
     }
     p.bag = miningReward(p.bag, kind, config.chance > 0 && this.miningRandom() < config.chance)!;
+    const gather = p.stats.bonus?.gatherEfficiency ?? 0;
+    if (gather > 0 && this.miningRandom() < gather) putInBag(p.bag, config.item, 1);
     this.host.work?.(p, null);
     this.host.gather?.(p, now);
     state.phase = node.phase = 'settling';
