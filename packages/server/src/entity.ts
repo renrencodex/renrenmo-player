@@ -142,6 +142,9 @@ export interface Player extends EntityBase {
   readonly kind: 'player';
   conn: Connection;
   readonly characterId: number;
+  readonly accountId: number;
+  /** 账号级已解锁的营建图纸；基础套始终包含。 */
+  buildingUnlocks: import('@mmo/shared').BuildingBlueprintId[];
   readonly faction?: Faction;
   appearance?: Appearance;
   nextAppearanceAt: number;

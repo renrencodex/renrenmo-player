@@ -21,7 +21,7 @@
 - 同一栖息地存活怪物不超过一半时，普通怪的死亡冷却按 65% 计算；稀有精英和梗怪保持原冷却，稀有精英地图标记会显示剩余刷新时间。怪物种类、等级与常驻 446 只配额不变，不跨河换岸。
 - 世界地图新增怪物图标：按 1–9、10–20、21–30 级分别显示绿、金、红色物种图标，精锐带金环，稀有精英与梗怪带紫环和星标；总览自动汇总为带数量图标，放大后逐个显示并可按物种辨认，死亡中的稀有/梗怪显示倒计时。点汇总图标放大地图，点单个存活怪物关闭地图并按可走路线导航。
 - 右上角小地图同步显示 AOI 内附近怪物：普通怪按等级色显示圆点，精锐和稀有/梗怪显示金紫菱形；小地图说明同步更新。
-- 协议升至 61：v59 新增客户端 `mapMonsters` 开关，服务端在打开期间推送 `mapMonsters` 标记快照；v60 新增 `market` 的 `sellSystemBatch` 批量系统回收消息并保留单格 `sellSystem` 兼容；v61 新增玩家营建相关消息、迁移 `043_player_buildings.sql`（同版另有装备随机词条的迁移 `042_equipment_bonus.sql`）。地图布局 21、快照版本 3 与宝箱布局 8 不变，刷新页面即可。
+- 协议升至 62：v59 新增客户端 `mapMonsters` 开关，服务端在打开期间推送 `mapMonsters` 标记快照；v60 新增 `market` 的 `sellSystemBatch` 批量系统回收消息并保留单格 `sellSystem` 兼容；v61 新增玩家营建相关消息、迁移 `043_player_buildings.sql`（同版另有装备随机词条的迁移 `042_equipment_bonus.sql`）；v62 新增账号图纸解锁列表与 `buildingUnlocks` 消息、迁移 `044_account_building_unlocks.sql`。地图布局 21、快照版本 3 与宝箱布局 8 不变，刷新页面即可。
 
 ### 系统回收多选
 
@@ -33,12 +33,13 @@
 - 归桥城商人常售木板、灰泥、石料、红石、顶片、铁件、玻璃七种建材。右侧「营建」面板支持放置、移除和清理三种模式：1 米网格逐块扣料实时落成，拆除返还一半材料；单栋最多 12×12 米、2 层、600 体块，建筑外框各留 2 米缓冲，每 64×64 米区块最多 3 栋且占地不超过 25%。
 - 主城、道路、桥面、水面、固定建筑和关键设施附近禁建；普通树木和石块可用「清理」移除并各得 1 份木板或石料，永久消失且全服共享。体块不能压住玩家或怪物，也不能堵住门正前方 2 格通道。
 - 体块按玩家身高范围参与动态寻路与视线：外墙、门、基础方块和排气管同时挡移动与视线，采光板只挡移动不挡视线，立杆和栅栏只挡移动，屋顶与地板不挡地面。服务端、怪物寻路、客户端预测与寻路线程共用最新覆盖层。
-- 选择自己的建筑可打开「屋内布置」：独立 3D 房间按 0/1 两层免费摆放或移除家具，家具不能越出 12×12 网格或重叠，室内不参与主世界碰撞。当前仅屋主本人可操作自己的建筑与室内；图纸解锁交易、公开参观、产权交易、维护费、个人家园和攻防尚未开放。
-- 建筑与清树石记录保存在 `world_buildings`、`world_cleared_nature`，与角色背包变化和幂等回执同事务提交，重启后可恢复；客户端按 64 米区块流式同步并重建被清理的树石地貌。
+- 选择自己的建筑可打开「屋内布置」：独立 3D 房间按 0/1 两层免费摆放或移除家具，家具不能越出 12×12 网格或重叠，室内不参与主世界碰撞。选择他人的建筑会打开只读「屋内参观」，可切换楼层和旋转镜头但不能改动家具；当前仅屋主本人可修改自己的建筑与室内。
+- 岁启新元积分商店新增活动限定「余烬大屋图纸」（60 积分，每个角色限购一次），图纸为稀有物品、每格 1 张，可交易；使用后消耗并永久解锁账号的余烬顶板、彩绘板和余烬挂件，同一账号下角色共享解锁，重复使用不会消耗。未解锁时无法放置余烬部件。系统产权交易、出租、维护费、个人家园和攻防尚未开放。
+- 建筑与清树石记录保存在 `world_buildings`、`world_cleared_nature`，账号图纸解锁保存在 `account_building_unlocks`，与角色背包变化和幂等回执同事务提交，重启后可恢复；客户端按 64 米区块流式同步并重建被清理的树石地貌。
 
 ### 验证
 
-- 玩家营建规则、协议、服务端事务/恢复/寻路 worker 与网格生成见 `packages/shared/test/building.test.ts`、`buildingWorld.test.ts`、`packages/server/test/building.test.ts`、`packages/client/test/buildingMesh.test.ts`、`buildingInteriorMesh.test.ts`。
+- 玩家营建规则、协议、服务端事务/恢复/寻路 worker、账号图纸解锁与网格生成见 `packages/shared/test/building.test.ts`、`buildingWorld.test.ts`、`packages/server/test/building.test.ts`、`packages/client/test/buildingMesh.test.ts`、`buildingInteriorMesh.test.ts`；2027 元旦积分商店图纸兑换见 `packages/shared/test/festival.test.ts`。
 - 规则在 `packages/shared/src/constants.ts`、`protocol.ts`，服务端在 `packages/server/src/monsterRespawns.ts`、`monsterAi.ts` 与 `world.ts`，客户端在 `packages/client/src/monsterMapMarkers.ts`、`worldMap.ts`、`minimap.ts`。自动验证见 `monsterRespawns.test.ts`、`mapMonsters.test.ts`、`monsterMapMarkers.test.ts`、`minimap.test.ts` 与 `mapMonsterPanel.test.ts`。
 - 系统回收批量消息与多选面板验证见 `packages/shared/test/platforms.test.ts`、`packages/server/test/platforms.test.ts` 与 `packages/client/test/platformPanelRecycle.test.ts`。
 

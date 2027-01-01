@@ -16,6 +16,7 @@ type InteriorMode = 'place' | 'remove';
 export interface BuildingInteriorPanelOptions {
   view: BuildingView;
   send: (message: ClientMsg) => boolean;
+  getCharacterId: () => number | undefined;
 }
 
 const REASON_TEXT: Record<string, string> = {
@@ -46,6 +47,7 @@ export class BuildingInteriorPanel {
   private readonly closeButton = document.createElement('button');
   private buildingId?: string;
   private buildingRevision = -1;
+  private editable = false;
   private mode: InteriorMode = 'place';
   private floor: 0 | 1 = 0;
   private item: BuildingFurnitureId = 'bed';
@@ -84,7 +86,7 @@ export class BuildingInteriorPanel {
             <button type="button" data-interior-mode="place">放置</button>
             <button type="button" data-interior-mode="remove">移除</button>
           </div>
-          <label class="building-panel-field"><span>层号</span><select data-interior-floor></select></label>
+          <label class="building-panel-field building-interior-floor-field"><span>层号</span><select data-interior-floor></select></label>
           <label class="building-panel-field"><span>家具</span><select data-interior-item></select></label>
           <label class="building-panel-field"><span>色调</span><select data-interior-tone></select></label>
           <label class="building-panel-field"><span>朝向</span><select data-interior-rotation></select></label>
@@ -155,7 +157,7 @@ export class BuildingInteriorPanel {
       this.actAt(cell.x, cell.z);
     });
     this.canvas.addEventListener('pointermove', event => {
-      if (event.pointerType !== 'mouse') return;
+      if (event.pointerType !== 'mouse' || !this.editable) return;
       const cell = this.cellAt(event.clientX, event.clientY);
       if (!cell || this.mode !== 'place') this.hideGhost();
       else this.moveGhost(cell.x, cell.z);
@@ -177,7 +179,13 @@ export class BuildingInteriorPanel {
     this.placeButton.classList.toggle('active', mode === 'place');
     this.removeButton.classList.toggle('active', mode === 'remove');
     if (mode !== 'place') this.hideGhost();
-    this.setStatus(mode === 'place' ? '点地面放置所选家具' : '点已有家具将其移除');
+    if (this.editable) this.setStatus(mode === 'place' ? '点地面放置所选家具' : '点已有家具将其移除');
+  }
+
+  private setEditable(editable: boolean): void {
+    this.editable = editable;
+    this.dialog.classList.toggle('readonly', !editable);
+    this.updateGhost();
   }
 
   private setStatus(text: string): void {
@@ -257,6 +265,7 @@ export class BuildingInteriorPanel {
     this.pending = 0;
     this.floor = 0;
     this.floorSelect.value = '0';
+    this.setEditable(building.ownerCharacterId === this.options.getCharacterId());
     this.setMode('place');
     if (!this.dialog.open) this.dialog.showModal();
     this.closeButton.focus();
@@ -275,11 +284,16 @@ export class BuildingInteriorPanel {
     }
     if (building.revision === this.buildingRevision) return;
     this.buildingRevision = building.revision;
-    this.title.textContent = `屋内布置 · X${building.originX} Z${building.originZ}`;
-    if (!building.blueprint.pieces.some(piece => piece.part === 'door')) {
-      this.setStatus('先安装一扇门，再布置屋内');
-    } else if (!this.pending) {
-      this.setStatus(this.mode === 'place' ? '点地面放置所选家具' : '点已有家具将其移除');
+    const own = building.ownerCharacterId === this.options.getCharacterId();
+    if (own !== this.editable) this.setEditable(own);
+    const hasDoor = building.blueprint.pieces.some(piece => piece.part === 'door');
+    if (!this.editable) {
+      this.title.textContent = `屋内参观 · X${building.originX} Z${building.originZ}`;
+      if (!this.pending) this.setStatus(hasDoor ? '公开参观 · 仅屋主可以布置家具' : '这栋屋子还没有安装门');
+    } else {
+      this.title.textContent = `屋内布置 · X${building.originX} Z${building.originZ}`;
+      if (!hasDoor) this.setStatus('先安装一扇门，再布置屋内');
+      else if (!this.pending) this.setStatus(this.mode === 'place' ? '点地面放置所选家具' : '点已有家具将其移除');
     }
     this.rebuildFurniture();
   }
@@ -338,7 +352,7 @@ export class BuildingInteriorPanel {
     const ghost = this.ghost;
     if (!ghost) return;
     const material = ghost.material as THREE.MeshBasicMaterial;
-    if (this.mode !== 'place') { ghost.visible = false; return; }
+    if (!this.editable || this.mode !== 'place') { ghost.visible = false; return; }
     material.color.setHex(this.overlap(this.current()?.blueprint.interior, Math.floor(ghost.position.x), Math.floor(ghost.position.z)) ? 0xd97862 : 0xa4d68e);
   }
 
@@ -347,6 +361,7 @@ export class BuildingInteriorPanel {
   }
 
   private actAt(x: number, z: number): void {
+    if (!this.editable) return;
     const building = this.current();
     if (!building || !this.buildingId) return;
     if (this.pending) {

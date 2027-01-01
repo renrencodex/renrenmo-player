@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  NEWYEAR_END, NEWYEAR_START, NEWYEAR_TASKS, NEWYEAR_WORLD_TIERS, TICK_MS, emptyMap, newyearActive,
+  NEWYEAR_END, NEWYEAR_SHOP, NEWYEAR_START, NEWYEAR_TASKS, NEWYEAR_WORLD_TIERS, TICK_MS, emptyMap, newyearActive,
 } from '@mmo/shared';
 import type { ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
@@ -52,6 +52,20 @@ describe('长期盼头服务端', () => {
     expect(world.festivalAction(id, 'dailyChest', 2)).toBe(true);
     expect(p.quests.meta.daily.claimedChests).toEqual([2]);
     expect(conn.take().some((m) => m.t === 'quests')).toBe(true);
+  });
+
+  it('积分商店可兑换活动图纸，每个角色限购一次且进入行囊', () => {
+    const { world, conn, id, p } = setup();
+    const index = NEWYEAR_SHOP.findIndex((item) => item.id === 'blueprintEmber');
+    expect(index).toBeGreaterThanOrEqual(0);
+    p.quests.newyear.sparks = 120;
+    expect(world.festivalAction(id, 'newyearShop', index)).toBe(true);
+    expect(p.quests.newyear.sparks).toBe(60);
+    expect(p.bag.slots.reduce((count, stack) => count + (stack?.item === 'blueprint_ember' ? stack.count : 0), 0)).toBe(1);
+    expect(conn.take().length).toBeGreaterThan(0);
+    expect(world.festivalAction(id, 'newyearShop', index)).toBe(false);
+    expect(conn.take().some((m) => m.t === 'festivalError' && m.reason === 'claimed')).toBe(true);
+    expect(p.quests.newyear.sparks).toBe(60);
   });
 
   it('跨日后晨钟重置，连续天数保留', () => {

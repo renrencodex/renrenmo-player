@@ -3,7 +3,7 @@ import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { CharacterClass, BagStack, VillageAssets, TalentState, TalentSpecId } from '@mmo/shared';
 import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readBonusList, readBonusMap, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
-import type { Affix, BonusAffix, BuildingBlueprint, ChestState, ItemId } from '@mmo/shared';
+import type { Affix, BonusAffix, BuildingBlueprint, BuildingBlueprintId, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
 import { DragonConflictError } from './dragonStore';
 
@@ -64,7 +64,8 @@ export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
   | { kind: 'discard'; stacks: readonly LootStack[] }
   | { kind: 'death'; stacks: readonly LootStack[] }
   | { kind: 'pickup'; key: string; before: number; count: number }
-  | { kind: 'building'; change: BuildingChange });
+  | { kind: 'building'; change: BuildingChange }
+  | { kind: 'blueprint'; change: { accountId: number; blueprintId: BuildingBlueprintId } });
 
 /** 只有普通背包快照不依赖其他角色、世界状态或退装待领区。 */
 export function isPlainInventory(transfer: LootTransfer): boolean {
@@ -138,6 +139,17 @@ export async function writeLootTransfer(
          AND $47::int = 0 AND $48::int = 0 ${buildingGuard}
        ON CONFLICT (map_seed, x, z) DO UPDATE SET cleared_by = EXCLUDED.cleared_by, cleared_at = now()
        RETURNING x`;
+  const blueprint = transfer.kind === 'blueprint' ? transfer.change : undefined;
+  const blueprintSql = blueprint ? `, blueprint_result AS MATERIALIZED (
+    INSERT INTO account_building_unlocks (account_id, blueprint_id)
+    SELECT $41::int, $42::text
+    WHERE $8 IS NULL AND $17 IS NULL AND $21 IS NULL AND $23::jsonb IS NULL
+      AND NOT EXISTS (SELECT 1 FROM pvp_loot_transfers WHERE id = $1::uuid)
+    ON CONFLICT (account_id, blueprint_id) DO NOTHING
+    RETURNING blueprint_id
+  )` : '';
+  const blueprintCondition = blueprint ? 'AND EXISTS (SELECT 1 FROM blueprint_result)' : '';
+  const blueprintParams = blueprint ? [blueprint.accountId, blueprint.blueprintId] : [];
   const buildingSql = building ? `, building_result AS MATERIALIZED (${buildingOperation})` : '';
   const buildingCondition = building ? 'AND EXISTS (SELECT 1 FROM building_result)' : '';
   const buildingParams = !building ? [] : building.op === 'clear'
@@ -193,13 +205,14 @@ export async function writeLootTransfer(
          AND character_id = $2 AND claimed_by IS NULL FOR UPDATE
      ), relic_applied AS MATERIALIZED (
        SELECT apply_relic_change($1::uuid, $23::jsonb) AS ok WHERE $23::jsonb IS NOT NULL
-     )${buildingSql}, applied AS (
+     )${buildingSql}${blueprintSql}, applied AS (
        INSERT INTO pvp_loot_transfers (id, character_id, settled_at)
        SELECT $1::uuid, $2::int, CASE WHEN $23::jsonb IS NULL THEN clock_timestamp() ELSE now() END WHERE ($8 IS NULL OR EXISTS (SELECT 1 FROM reserved))
          AND ($17 IS NULL OR EXISTS (SELECT 1 FROM chest_reserved))
          AND ($23::jsonb IS NULL OR (SELECT ok FROM relic_applied))
          AND ($21 IS NULL OR EXISTS (SELECT 1 FROM dragon_reserved))
          ${buildingCondition}
+         ${blueprintCondition}
          ${reserveAttributes}
        ON CONFLICT (id) DO NOTHING RETURNING settled_at
      ), saved AS (
@@ -259,6 +272,7 @@ export async function writeLootTransfer(
       ...(talents ? [talents.revision, talents.classId, talents.spec, JSON.stringify(talents.investment)]
         : skills ? [null, null, null, null, skills.revision, skills.classId, JSON.stringify(skills.ranks)] : []),
       ...buildingParams,
+      ...blueprintParams,
     ],
   );
   const settledAt = result.rows[0]?.settled_at;
@@ -287,6 +301,12 @@ export async function writeLootTransfer(
       const at = prior.rows[0]?.settled_at;
       if (typeof at === 'number') return { id, settledAt: at };
       throw new Error('营建记录已变化，未能保存');
+    }
+    if (blueprint) {
+      const prior = await db.query('SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM pvp_loot_transfers WHERE id = $1', [id]);
+      const at = prior.rows[0]?.settled_at;
+      if (typeof at === 'number') return { id, settledAt: at };
+      throw new Error('图纸解锁未能保存');
     }
     if (chest) throw new ChestConflictError();
     if (dragon) {

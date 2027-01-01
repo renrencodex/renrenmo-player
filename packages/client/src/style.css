@@ -7092,6 +7092,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .building-panel-modes { display: flex; gap: 6px; margin-bottom: 8px; }
 .building-panel-modes button { flex: 1; }
 .building-panel-modes button.active { border-color: var(--gold); background: #394329; color: #fff1c2; }
+.building-interior-open.visit { border-color: #8f8a64; color: #e9dfbe; }
 .building-interior-open { width: 100%; min-height: 28px; margin: 0 0 8px; border: 1px solid #6d6245; border-radius: 2px; background: #222a1e; color: var(--cream); font: inherit; cursor: pointer; }
 .building-panel-field { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); }
 .building-panel-field select { width: 100%; min-height: 28px; border: 1px solid #5f5d43; border-radius: 2px; background: #1b2318; color: var(--cream); font: inherit; }
@@ -7111,6 +7112,9 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .building-interior-stage { position: relative; width: 100%; height: min(54vh, 460px); min-height: 240px; border: 1px solid #5f5d43; background: #1b1d17; overflow: hidden; }
 .building-interior-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .building-interior-controls { min-width: 0; }
+.building-interior-dialog.readonly .building-interior-modes,
+.building-interior-dialog.readonly .building-interior-controls > .building-panel-field:not(.building-interior-floor-field),
+.building-interior-dialog.readonly .building-interior-controls > .building-panel-hint { display: none; }
 
 @media (pointer: coarse) {
   .building-toggle { min-height: 40px; padding: 6px 12px; font-size: 13px; }

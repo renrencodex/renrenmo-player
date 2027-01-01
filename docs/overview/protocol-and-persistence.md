@@ -5,7 +5,7 @@
 | 常量 | 位置 | 当前值 | 何时递增 |
 | --- | --- | ---: | --- |
 | `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.66.0 | 每次发布新版本（小版本递增） |
-| `GAME_PROTOCOL_VERSION` | 同上 | 61 | 客户端/服务端消息或快照编码不兼容时 |
+| `GAME_PROTOCOL_VERSION` | 同上 | 62 | 客户端/服务端消息或快照编码不兼容时 |
 | `SNAPSHOT_VERSION` | 同上 | 3 | 二进制快照结构变化时 |
 | `MAP_LAYOUT_VERSION` | 同上 | 21 | 地图生成、障碍、交互点布局变化时 |
 | `CHEST_LAYOUT_VERSION` | 同上 | 8 | 宝箱布局变化时；只增加无阻挡剧情点不改它 |
@@ -29,7 +29,7 @@
 - 社交：`chatSend`、`chatMessage`、`chatError`、`systemNotice`，以及组队的 `partyCreate`、`partyInvite`、`partyReply`、`partyState` 等。
 - PvP/活动：`duelInvite`、`duelReply`、`duelCancel`、`duelSurrender`、`arena`、`pvpShop`、`pvpState`、`pvpNotice`、`militaryBoard`、`militaryCraft`、`claimMilitary`。
 - 采集与场景：`interact`、`campAction`、`smith`、`enhance`、`workPose`、`restPose`、`mines`、`forest`、`teleport`、`teleported`、`teleportError`。
-- 玩家营建：客户端 `buildingPlace`、`buildingRemove`、`buildingInterior`、`buildingClear`、`buildingSync`；服务端 `buildingResult`、`buildingChunk`、`buildingUpdated`、`buildingRemoved`、`buildingCleared`。`buildingChunk` 按 64 米区块下发 3×3 内建筑与已清除树石格，蓝图用紧凑二进制编码 base64，室内家具以 JSON 单独随建筑线格式保存。详细字段与事务见[玩家营建](../features/world/player-buildings.md)。
+- 玩家营建：客户端 `buildingPlace`、`buildingRemove`、`buildingInterior`、`buildingClear`、`buildingSync`；服务端 `buildingResult`、`buildingChunk`、`buildingUpdated`、`buildingRemoved`、`buildingCleared`。`buildingChunk` 按 64 米区块下发 3×3 内建筑与已清除树石格，蓝图用紧凑二进制编码 base64，室内家具以 JSON 单独随建筑线格式保存。v62 在 `welcome` 中可选下发账号已解锁图纸，并在解锁后发送 `buildingUnlocks`；`useError` 增加图纸已解锁／账号无效原因。详细字段与事务见[玩家营建](../features/world/player-buildings.md)。
 - 地图信息：客户端 `mapMonsters`（带 `open` 布尔值，打开/关闭地图时各发一次），服务端 `mapMonsters`（`now` 与紧凑怪物标记数组；打开期间每 2 秒推送，关闭即停）。标记只包含常驻存活怪物和死亡稀有/梗怪的 `respawnAt`，不包含分身、猎手、涌动怪与首领。
 
 > 新增消息时：先在 `protocol.ts` 定义类型与严格的解码校验，再在服务端 `index.ts` 分发到 `World` 或对应服务，客户端通过 `net.ts` 接收并更新状态；同步更新本页总表与对应功能文档。
@@ -46,8 +46,8 @@
 ## 4. 数据库与迁移
 
 - PostgreSQL 保存账号和角色（位置、血量、法力、职业、属性、背包、装备、阵营、造型、经验、任务、天赋、技能、仓库容量、符文、军衔、平台状态等）；Redis 存会话令牌哈希、登录/改密尝试计数与反脚本记录，键统一带 `redis.ts` 的 `KEY_PREFIX`（`mmo:`），不存明文令牌或密码。具体键与限流见[账号与登录](../features/characters/account-and-auth.md)。
-- 迁移文件位于 `packages/server/migrations/`，**只能新增**编号更大的 `.sql`，不能修改已执行过的迁移。当前最后编号为 `043_player_buildings.sql`。所有 SQL 使用参数占位符，不拼接字符串。
-- 关键历史迁移：`027/028/029/033–043` 涉及地图压缩、双村合并、职业重塑、护肩腰带拆分、平台、天赋与技能、装备随机特殊属性（042）和玩家营建（043）；跨越不兼容迁移的部署备份规则见[部署与线上运维](deployment-and-operations.md)。
+- 迁移文件位于 `packages/server/migrations/`，**只能新增**编号更大的 `.sql`，不能修改已执行过的迁移。当前最后编号为 `044_account_building_unlocks.sql`。所有 SQL 使用参数占位符，不拼接字符串。
+- 关键历史迁移：`027/028/029/033–044` 涉及地图压缩、双村合并、职业重塑、护肩腰带拆分、平台、天赋与技能、装备随机特殊属性（042）、玩家营建（043）和账号营建图纸解锁（044）；跨越不兼容迁移的部署备份规则见[部署与线上运维](deployment-and-operations.md)。
 - 事务模型：
   - `CharacterStore` 只依赖 `Queryable`，方便无数据库单测；`World` 不直接依赖 `ws`、`pg`、`redis`。
   - 位置/血量/法力由 `markVitals` 分批落库，退出时 `markDirty` 保存完整角色。
@@ -56,6 +56,7 @@
   - `AccountEntries` 按账号串行处理登录、建角、重塑、矿脉查询、补领和入场；同一账号的并发离线入场不能读到旧背包。
   - 共享世界资源（宝箱、矿脉、林场、巨龙、遗迹物资）使用条件更新与幂等事务，键见各功能文档（如 `chestWorldKey`、`mineWorldKey`、`forestWorldKey`、`relicWorldKey`）。
   - 玩家营建通过 `writeLootTransfer` 的 `kind: 'building'` 分支与角色背包扣返、幂等凭据在同一语句提交，更新/删除建筑校验 `expectedRevision`，结果在数据库确认后广播。
+  - 使用图纸通过 `writeLootTransfer` 的 `kind: 'blueprint'` 分支在同一语句扣除背包物品并写入 `account_building_unlocks`，账号解锁随下场角色进场从库读取。
 
 ## 5. 存档与本地状态
 

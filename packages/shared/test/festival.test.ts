@@ -165,6 +165,8 @@ describe('元旦活动「岁启新元」', () => {
       for (const id of ids) expect(advanced.has(id)).toBe(true);
     }
     expect(new Set(NEWYEAR_SHOP.map((item) => item.id)).size).toBe(NEWYEAR_SHOP.length);
+    const blueprint = NEWYEAR_SHOP.find((item) => item.id === 'blueprintEmber');
+    expect(blueprint).toMatchObject({ unique: true, cost: 60, reward: { items: [{ id: 'blueprint_ember', count: 1 }] } });
   });
 
   it('每日瑞签按活动天给出贺词和小礼，不发积分；一键领取只汇总已达成任务', () => {

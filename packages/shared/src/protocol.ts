@@ -60,6 +60,7 @@ import type { RuneErrorReason, RunePouch, RuneTarget } from './runes';
 import type { SetFxKind, SetId } from './sets';
 import { FESTIVAL_OPS } from './festival';
 import { readBuildingClear, readBuildingInterior, readBuildingPlace, readBuildingRemove, readBuildingSync } from './buildingProtocol';
+import type { BuildingBlueprintId } from './buildingCatalog';
 import type { BuildingChunkMessage, BuildingClearedMessage, BuildingRemovedMessage, BuildingResultMessage, BuildingUpdatedMessage, BuildingPlaceRequest, BuildingRemoveRequest, BuildingInteriorRequest, BuildingClearRequest, BuildingSyncRequest } from './buildingProtocol';
 import type { FestivalErrorReason, FestivalOp, FrameId, MountId, TitleId } from './festival';
 import {
@@ -471,7 +472,8 @@ export interface ThreatOwn {
 export type EquipErrorReason = 'busy' | 'dead' | 'unavailable';
 
 /** 使用物品被拒绝的原因。noTreasure 保留给寻宝卷轴，其余用于回城卷。 */
-export type UseErrorReason = 'noTreasure' | 'dead' | 'safeZone' | 'inCombat' | 'duel' | 'relic' | 'busy' | 'cooldown';
+export type UseErrorReason = 'noTreasure' | 'dead' | 'safeZone' | 'inCombat' | 'duel' | 'relic' | 'busy' | 'cooldown' |
+  'blueprintKnown' | 'blueprintInvalid';
 
 export interface SkillLevelStateMessage {
   t: 'skillLevelState';
@@ -542,7 +544,8 @@ export type ServerMsg =
   | BuildingUpdatedMessage
   | BuildingRemovedMessage
   | BuildingClearedMessage
-  | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION; monsterSpawns?: MonsterSpawn[]; characterId?: number }
+  | { t: 'buildingUnlocks'; unlocked: BuildingBlueprintId[] }
+  | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION; monsterSpawns?: MonsterSpawn[]; characterId?: number; buildingUnlocks?: BuildingBlueprintId[] }
   /** 世界地图打开期间的怪物标记快照；只含该玩家可见的常驻怪物和稀有/梗怪冷却。 */
   | { t: 'mapMonsters'; now: number; marks: MapMonsterMark[] }
   | ChatMessage | ChatError

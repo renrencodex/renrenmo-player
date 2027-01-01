@@ -52,7 +52,7 @@ const ADVANCED_ITEM_ICONS: readonly ItemId[] = [
 
 const BUILDING_MATERIAL_ICONS: Partial<Record<ItemId, ItemId>> = {
   mat_plank: 'wooden_bucket', mat_plaster: 'pouch', mat_stone: 'whetstone', mat_brick: 'iron_pot',
-  mat_tile: 'old_book', mat_iron: 'chain', mat_glass: 'bottle',
+  mat_tile: 'old_book', mat_iron: 'chain', mat_glass: 'bottle', blueprint_ember: 'scroll',
 };
 
 export function itemIcon(item: ItemId): HTMLElement {

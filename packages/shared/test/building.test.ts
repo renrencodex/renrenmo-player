@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BUILDING_CODEC_VERSION, BUILDING_MAX_PIECES, BUILDING_SCHEMA_VERSION, BUILDING_TONES,
+  BUILDING_BLUEPRINT_ITEM_IDS, BUILDING_CODEC_VERSION, BUILDING_MAX_PIECES, BUILDING_SCHEMA_VERSION, BUILDING_TONES,
   availableBuildingParts, blueprintBounds, blueprintCost, blueprintOccupancy, blueprintProblem,
   buildingCollapseThreshold, buildingCollapsed, decodeBuildingBlueprint, doorApproachCells,
   encodeBuildingBlueprint, interiorProblem, pieceIndexAtCell, pieceMaterialCost, pieceRefund, decodeClientMsg,
-  piecesRefund, placementProblem, placementRect, readBuildingUnlocks, unlockBuildingBlueprint,
+  ITEMS, piecesRefund, placementProblem, placementRect, readBuildingUnlocks, unlockBuildingBlueprint,
 } from '../src';
 import type {
   BuildingBlueprint, BuildingInterior, BuildingMaterialId, BuildingPartId, BuildingPiece, BuildingPlacement,
@@ -225,6 +225,9 @@ describe('营建协议校验', () => {
     expect(decodeClientMsg(JSON.stringify({ t: 'buildingClear', requestId: 3, x: -1, z: 20 }))).toBeNull();
     expect(decodeClientMsg(JSON.stringify({ t: 'buildingSync', cx: 1, cz: 2 }))).toEqual({ t: 'buildingSync', cx: 1, cz: 2 });
     expect(decodeClientMsg(JSON.stringify({ t: 'buildingSync', cx: -1, cz: 2 }))).toBeNull();
+    expect(BUILDING_BLUEPRINT_ITEM_IDS.blueprint_ember).toBe('ember');
+    expect(ITEMS.blueprint_ember).toMatchObject({ name: '余烬大屋图纸', stackSize: 1, usable: true, useEffect: 'buildingBlueprint' });
+    expect(ITEMS.blueprint_ember.buyPrice).toBeUndefined();
 
     const placeInterior = {
       t: 'buildingInterior', requestId: 4, buildingId: '11111111-2222-3333-4444-555555555555',

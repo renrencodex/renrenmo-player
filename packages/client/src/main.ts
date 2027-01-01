@@ -346,7 +346,7 @@ async function enterWorld(automatic = false): Promise<void> {
         }
         game = new assets.Game(app, net, hud, sound, characters, assets.items, assets.landscape, assets.nature,
           msg.selfId, msg.seed, settings.quality, stage.renderer, prepared.map, prepared.atlases, prepared.terrainData, profile, models,
-          msg.monsterSpawns ?? []);
+          msg.monsterSpawns ?? [], msg.characterId, msg.buildingUnlocks);
         game.setFrameRate(settings.frameRate);
         game.setAutoAttack(settings.autoAttack);
         game.setAutoPickup(settings.autoPickup);

@@ -29,7 +29,7 @@ import {
   villagePositions,
   WS_PATH,
 } from '@mmo/shared';
-import type { CharacterProfile } from '@mmo/shared';
+import type { CharacterProfile, BuildingBlueprintId } from '@mmo/shared';
 import { AccountEntries, canReplaceConnection, EntryGate, type EntryIntent } from './accountEntries';
 import { AntiCheat, type StoredAccount } from './antiCheat';
 import { Auth } from './auth';
@@ -46,6 +46,7 @@ import { socketEndpoint, type Intent, type Peer, type Receiver } from './socketE
 import { createPool, migrate } from './db';
 import { dragonWorldKey } from './dragonChallenge';
 import { DragonConflictError, loadDragonCycle, loadDragonRewards } from './dragonStore';
+import { loadAccountBuildingUnlocks } from './accountBuildingStore';
 import { errorText } from './errors';
 import { createHttpHandler } from './http';
 import { loadChestStates, loadLootStacks } from './pvpLoot';
@@ -489,14 +490,17 @@ async function main(): Promise<void> {
       if (!canEnter(client, session)) return;
       if (saved.parcel && !creation) await claimParcel(pool, characterId, saved);
       if (!canEnter(client, session)) return;
+      const buildingUnlocks = await loadAccountBuildingUnlocks(pool, accountId);
+      if (!canEnter(client, session)) return;
       saved.mines = mines.map(relative);
       client.creation = null;
       client.reshape = undefined;
-      attach(client, session, saved, saved.profile);
+      attach(client, session, saved, saved.profile, buildingUnlocks);
     });
   }
 
-  function attach(client: Client, session: Session, saved: SavedCharacter, profile: CharacterProfile): void {
+  function attach(client: Client, session: Session, saved: SavedCharacter, profile: CharacterProfile,
+    buildingUnlocks: BuildingBlueprintId[] = ['base']): void {
     if (world.playerCount >= config.maxPlayers) {
       client.ws.close(CLOSE_SERVER_FULL, 'server full');
       return;
@@ -504,7 +508,7 @@ async function main(): Promise<void> {
     const { spawn, hp } = spawnFromSave(saved, (x, z) => isWalkable(map, x, z));
     // 背包和手里的武器不受死亡和位置的影响，存档里有就原样带进去。
     const playerId = world.join(session.name, client.conn, performance.now(), spawn, hp, saved.items, saved.weapon,
-      { characterId: session.characterId, ...profile, assets: saved.assets, slots: saved.slots, equipment: saved.equipment,
+      { characterId: session.characterId, accountId: session.accountId, buildingUnlocks, ...profile, assets: saved.assets, slots: saved.slots, equipment: saved.equipment,
         respawning: saved.hp === 0, talents: saved.talents, skillRanks: saved.skillRanks, skillRevision: saved.skillRevision,
         focus: saved.hp === 0 ? undefined : saved.focus,
         mana: saved.hp !== null && saved.hp <= 0 ? undefined : saved.mana, equipmentAffixes: saved.equipmentAffixes,

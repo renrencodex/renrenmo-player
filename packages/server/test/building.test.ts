@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  BUILDING_SCHEMA_VERSION, Pathfinder, decodeBuildingBlueprint, defaultAppearance, emptyMap,
+  BUILDING_SCHEMA_VERSION, Pathfinder, decodeBuildingBlueprint, defaultAppearance, emptyMap, putInBag,
 } from '@mmo/shared';
 import type { BuildingBlueprint, Obstacle, ServerMsg } from '@mmo/shared';
 import type { PathResult } from '../src/compute';
 import { ComputePool } from '../src/compute';
 import { loadWorldBuildings } from '../src/buildingStore';
+import { loadAccountBuildingUnlocks } from '../src/accountBuildingStore';
 import { writeLootTransfer } from '../src/pvpLoot';
 import type { LootTransfer } from '../src/pvpLoot';
 import { World } from '../src/world';
@@ -23,9 +24,11 @@ const ALL_MATERIALS = {
 };
 
 function join(world: World, conn: Conn, point: { x: number; z: number }, items: Record<string, number>,
-  characterId = 501, name = '营建者'): number {
+  characterId = 501, name = '营建者',
+  extra: { accountId?: number; buildingUnlocks?: readonly ('base' | 'ember')[] } = {}): number {
   return world.join(name, conn, 0, point, undefined, items, null, {
-    characterId, faction: 'stonewatch', appearance: defaultAppearance('male'),
+    characterId, accountId: extra.accountId, buildingUnlocks: extra.buildingUnlocks,
+    faction: 'stonewatch', appearance: defaultAppearance('male'),
   });
 }
 
@@ -163,6 +166,56 @@ describe('主世界营建服务端', () => {
     expect(resultFor(conn, 2)?.reason).toBe('invalid');
   });
 
+  it('使用余烬图纸消耗物品并永久解锁账号，未解锁时拒绝余烬部件', () => {
+    const map = emptyMap(64, 12);
+    const changes: LootTransfer[] = [];
+    const persistence: WorldPersistence = {
+      save() {},
+      transfer(_characterId, _state, change, confirm) { changes.push(change); confirm('bp-1', 1); },
+    };
+    const world = new World(map, () => .5, persistence);
+    const conn = new Conn();
+    const id = join(world, conn, { x: 14.5, z: 10.5 }, { ...ALL_MATERIALS, blueprint_ember: 1 },
+      921, '图纸测试', { accountId: 77 });
+    expect(world.buildingPlace(id, { t: 'buildingPlace', requestId: 1, x: 10, y: 0, z: 10,
+      part: 'door', material: 'wood', tone: 0, rotation: 0 }, 1)).toBe(true);
+    const buildingId = resultFor(conn, 1)!.buildingId as string;
+    expect(world.buildingPlace(id, { t: 'buildingPlace', requestId: 2, buildingId, x: 12, y: 0, z: 10,
+      part: 'ember_banner', material: 'wood', tone: 6, rotation: 0 }, 2)).toBe(false);
+    expect(resultFor(conn, 2)).toMatchObject({ reason: 'invalid', text: '图样尚未解锁' });
+
+    expect(world.useItem(id, 'blueprint_ember', 2)).toBe(true);
+    expect(changes.at(-1)).toMatchObject({ kind: 'blueprint', change: { accountId: 77, blueprintId: 'ember' } });
+    expect(world.getPlayer(id)!.items.blueprint_ember).toBeUndefined();
+    expect(conn.messages.some(message => message.t === 'buildingUnlocks' && message.unlocked.includes('ember'))).toBe(true);
+    expect(world.buildingPlace(id, { t: 'buildingPlace', requestId: 3, buildingId, x: 12, y: 0, z: 10,
+      part: 'ember_banner', material: 'wood', tone: 6, rotation: 0 }, 3)).toBe(true);
+    expect(world.buildings.building(buildingId)!.blueprint.pieces.some(piece => piece.part === 'ember_banner')).toBe(true);
+
+    // 再次使用同一图纸不会消耗，并提示已解锁。
+    const internal = (world as unknown as { players: Map<number, { bag: import('@mmo/shared').Bag; buildingUnlocks: string[]; conn: Conn }> }).players.get(id)!;
+    expect(putInBag(internal.bag, 'blueprint_ember', 1)).toBe(1);
+    expect(world.useItem(id, 'blueprint_ember', 3)).toBe(false);
+    expect(conn.messages.some(message => message.t === 'useError' && message.reason === 'blueprintKnown')).toBe(true);
+    expect(world.getPlayer(id)!.items.blueprint_ember).toBe(1);
+
+    const unlockedConn = new Conn();
+    join(world, unlockedConn, { x: 30.5, z: 30.5 }, {}, 922, '已解锁角色', { accountId: 78, buildingUnlocks: ['base', 'ember'] });
+    expect(unlockedConn.messages.find(message => message.t === 'welcome')).toMatchObject({ buildingUnlocks: ['base', 'ember'] });
+  });
+
+  it('读取账号图纸解锁记录时过滤未知值并始终包含基础套', async () => {
+    const rows = await loadAccountBuildingUnlocks({
+      async query(text, params) {
+        expect(text).toContain('account_building_unlocks');
+        expect(params).toEqual([88]);
+        return { rows: [{ blueprint_id: 'ember' }, { blueprint_id: 'unknown' }, { blueprint_id: 1 }] };
+      },
+    }, 88);
+    expect(rows).toEqual(['base', 'ember']);
+    expect(await loadAccountBuildingUnlocks({ async query() { throw new Error('不应查询'); } }, 0)).toEqual(['base']);
+  });
+
   it('清除普通树石会产出材料、广播并解除地面阻挡', () => {
     const map = emptyMap(64, 7);
     const tree: Obstacle = { kind: 'tree', x: 20, z: 20, w: 1, d: 1, h: 4 };
@@ -262,6 +315,20 @@ describe('主世界营建服务端', () => {
       else expect(sql).toContain(change.op === 'create' ? 'INSERT INTO world_buildings'
         : change.op === 'update' ? 'UPDATE world_buildings' : 'DELETE FROM world_buildings');
     }
+    let blueprintSql = '', blueprintParams: unknown[] = [];
+    const result = await writeLootTransfer({
+      async query(text, values) {
+        blueprintSql = text; blueprintParams = values;
+        return { rows: [{ settled_at: 3333 }] };
+      },
+    }, randomUUID(), 5, { x: 0, z: 0, hp: 100, items: {}, weapon: null, xp: 0 }, {
+      kind: 'blueprint', change: { accountId: 88, blueprintId: 'ember' },
+    });
+    expect(result.settledAt).toBe(3333);
+    expect(blueprintSql).toContain('INSERT INTO account_building_unlocks');
+    expect(Math.max(...[...blueprintSql.matchAll(/\$(\d+)/g)].map(match => Number(match[1])))).toBe(42);
+    expect(blueprintParams).toHaveLength(42);
+    expect(blueprintParams.slice(-2)).toEqual([88, 'ember']);
   });
 
   it('寻路 worker 收到动态建筑覆盖后有墙则无路，清除后恢复', async () => {

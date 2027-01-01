@@ -4,15 +4,14 @@
 
 主世界野外允许玩家用商店购买的建材逐块搭建自己的建筑：1 米网格、最多 12×12 米占地与 8 米高，逐块扣料、拆除返还一半材料，普通树石可清理后让出地块。建筑外墙参与动态寻路与战斗视线，门后另有独立的 3D 屋内布置界面。
 
-当前已接入的是**阶段 1 主世界营建核心**：建材购买、野外建造与拆除、清树石、动态阻挡覆盖层（含寻路 worker）、数据库持久化与区块同步、门后 3D 家具布置。以下内容仍是后续阶段规划，当前版本尚未提供：
+当前已接入的是**阶段 1 主世界营建核心与阶段 2A 图纸／参观**：建材购买、野外建造与拆除、清树石、动态阻挡覆盖层（含寻路 worker）、数据库持久化与区块同步、门后 3D 家具布置，以及账号级活动限定图纸解锁与公开室内参观。以下内容仍是后续阶段规划，当前版本尚未提供：
 
-- 活动限定「余烬大屋」图纸的账号解锁与物品化交易；服务端目前只允许基础套件部件（`blueprint === 'base'`）。
-- 建筑产权登记、整栋买卖、系统出租与访客权限；目前仅屋主本人（同一角色）可以操作自己的建筑，室内界面也只有屋主能打开。
-- 公开参观视图、周维护费、闲置变无主废墟、每 64 米区块的动态可建面积扣除（当前限额按整块 64×64 米计算）。
+- 建筑产权登记、整栋买卖、系统出租、租客权限与周维护费；目前仅屋主本人（同一角色）可以操作自己的建筑，其他玩家可以只读参观室内。
+- 闲置变无主废墟、每 64 米区块的动态可建面积扣除（当前限额按整块 64×64 米计算）。
 - 建筑耐久、攻城消耗品、倒塌、修复与倒塌后的邮件返还；共享规则已预留 70% 倒塌阈值，但尚未接入运行玩法。
-- 个人家园副本、功能槽、家园仓库、制作台与回城点。
+- 个人家园副本、功能槽、家园仓库、制作台、陈列、休息与回城点。
 
-本功能没有修改任何字体或字库文件；新增界面文案只使用现有字库覆盖字符。
+未替换字体家族、字形或字重范围；缺字按现有思源可变字体子集补齐（见“测试”一节）。
 
 ## 现行规则
 
@@ -42,6 +41,14 @@
 - 每次放置先按服务端当前背包校验并扣除材料，拆除单块返还 `floor(用量 × 50%)`（目录用量均为偶数，正好返还一半），要求行囊有足够空间；使用建造面板时实时显示所选体块所需材料与行囊余量，不足标红。
 - 室内家具摆放与移除目前不收费，也不退还材料。
 
+### 图纸与账号解锁
+
+- 基础套件永久免费，所有账号可用基础方块、墙板、立杆、层板、地板、平屋顶、斜屋顶、双扇门、采光板、栅栏、排气管、挂灯和招牌。
+- 活动限定图纸「余烬大屋图纸」（物品 `blueprint_ember`，稀有品质，每格 1 张，不进入商店补给，也不可系统回收）在「岁启新元」积分商店用 60 积分兑换，每个角色活动期间限购 1 次，也可通过玩家市场和邮件交易。它只提供外观部件（余烬顶板、彩绘板、余烬挂件），不增加战斗数值。
+- 在行囊使用图纸时，服务器先要求角色存活且不处于写库、决斗或物资交接忙碌状态，且账号尚未解锁该图纸；随后扣除 1 张图纸并在同一数据库事务中写入 `account_building_unlocks`。确认后立即向本人推送新的 `buildingUnlocks` 列表，建造面板部件列表随之出现余烬三件套。若账号已解锁，再次使用会提示“这张图纸已永久解锁”且不消耗物品。
+- 解锁记录属于**账号**：同一账号后续进入世界的角色都会从数据库读取并包含已解锁图纸；`world.join` 的玩家资料可携带账号编号和初始图纸列表供测试使用，未提供时只含基础套件。服务端所有放置、拆除和室内校验都按玩家当前账号的解锁列表执行，禁止未解锁部件。
+- 当前所有建材、图纸和内部家具都不计入角色战斗属性。
+
 ### 可建范围与清理树石
 
 - 可建范围排除：地图边界外、归桥城主城区域、道路／桥面／水面／村庄石板地形、固定房屋／城墙／摊位／围挡等不可清除障碍，以及关键交互点保护圈。
@@ -56,7 +63,7 @@
 - 只有建筑所有者的角色编号可以加入或移除体块、布置室内；同一账号的其他角色也视为非屋主，返回 `notOwner`。
 - 移除最后一块后整栋建筑删除；仍有体块时更新蓝图并递增 `revision`。
 - 门后室内布置要求建筑至少有一扇门，且屋主靠近建筑 8 米内。室内按 0/1 两层保存家具，单件家具不能越出 12×12 网格、不能与同层其他家具重叠；可自由摆放或移除，按件发送请求，结果以服务器广播为准。室内不参与主世界碰撞与寻路。
-- 客户端右上侧「营建」按钮打开面板，可选择放置、移除、清理三种模式，当前建筑或新建、部件、材料、色调、朝向、层号；选择自己的建筑后点「屋内布置」打开独立 3D 室内界面（摆放／移除、层号、家具、色调、朝向）。面板打开时点击画布只执行营建操作，不触发角色移动或转镜头。
+- 客户端右上侧「营建」按钮打开面板，可选择放置、移除、清理三种模式，当前建筑或新建、部件、材料、色调、朝向、层号；目标列表列出当前已同步的建筑并按自己的排前，标注「（我的）」或「（他人）」。选择自己的建筑后点「屋内布置」打开独立 3D 室内界面（摆放／移除、层号、家具、色调、朝向）；选择他人建筑时按钮变为「参观屋内」，打开只读的公开参观界面，可切换 0/1 层与拖动旋转/缩放镜头，但隐藏摆放/移除、家具、色调和朝向控件，点击地面也不会发送修改请求；是否可编辑同时由服务端所有权校验兜底。面板打开时点击画布只执行营建操作，不触发角色移动或转镜头。
 
 ### 移动与视线阻挡
 
@@ -69,14 +76,14 @@
 
 ## 代码入口
 
-- 共享规则与目录：`packages/shared/src/buildingCatalog.ts`、`building.ts`、`buildingWorld.ts`、`buildingItems.ts`、`buildingProtocol.ts`、`items.ts`、`shop.ts`、`pathfinding.ts`。
-- 服务端：`packages/server/src/world.ts`（`buildingSync`、`buildingPlace`、`buildingRemove`、`buildingInterior`、`buildingClear`、`restoreBuildings` 及动态覆盖同步）、`packages/server/src/buildingStore.ts`（启动读档）、`packages/server/src/pvpLoot.ts`（`kind: 'building'` 事务）、`packages/server/src/index.ts` 与 `scripts/preview.ts`（消息分发）、`packages/server/src/compute.ts` / `workerTask.ts`（寻路 worker 覆盖层）。
-- 客户端：`packages/client/src/buildingView.ts`（区块接收、覆盖层与建筑网格）、`buildingMesh.ts`、`buildingInteriorMesh.ts`、`buildingPanel.ts`（营建面板）、`buildingInteriorPanel.ts`（屋内布置）、`buildingSamples.ts` / `buildingPreview.ts`（离线原型）、`game.ts` 与 `localPlayer.ts`（接入消息、预测与场景清理）。
-- 数据库迁移：`packages/server/migrations/043_player_buildings.sql`。
+- 共享规则与目录：`packages/shared/src/buildingCatalog.ts`、`building.ts`、`buildingWorld.ts`、`buildingItems.ts`、`buildingProtocol.ts`、`items.ts`、`shop.ts`、`festival.ts`（岁启新元积分商店图纸）、`pathfinding.ts`。
+- 服务端：`packages/server/src/world.ts`（`buildingSync`、`buildingPlace`、`buildingRemove`、`buildingInterior`、`buildingClear`、`useBuildingBlueprint`、`restoreBuildings` 及动态覆盖同步）、`packages/server/src/buildingStore.ts`（启动读档）、`packages/server/src/accountBuildingStore.ts`（读取账号图纸解锁）、`packages/server/src/pvpLoot.ts`（`kind: 'building'` 与 `kind: 'blueprint'` 事务）、`packages/server/src/index.ts` 与 `scripts/preview.ts`（消息分发、入场读取账号解锁）、`packages/server/src/compute.ts` / `workerTask.ts`（寻路 worker 覆盖层）。
+- 客户端：`packages/client/src/buildingView.ts`（区块接收、覆盖层与建筑网格）、`buildingMesh.ts`、`buildingInteriorMesh.ts`、`buildingPanel.ts`（营建面板与图纸部件刷新）、`buildingInteriorPanel.ts`（屋内布置／公开参观）、`buildingSamples.ts` / `buildingPreview.ts`（离线原型）、`main.ts` / `game.ts` / `localPlayer.ts`（传入角色编号与图纸解锁、接入消息、预测与场景清理）、`bag.ts` / `itemTooltip.ts`。
+- 数据库迁移：`packages/server/migrations/043_player_buildings.sql`、`044_account_building_unlocks.sql`。
 
 ## 协议与数据
 
-协议版本为 **61**（v61 新增营建消息，服务器与客户端需同时更新；不改地图布局 21、快照版本 3 与宝箱布局 8）：
+协议版本为 **62**（v61 新增营建消息，v62 新增账号图纸解锁消息；服务器与客户端需同时更新；不改地图布局 21、快照版本 3 与宝箱布局 8）：
 
 - 客户端：
   - `buildingPlace`：`requestId`、可选 `buildingId`（加入已有建筑；省略表示新建）、世界格 `x/y/z`（`x/z` 为体块最小角所在格，`y` 为层号 0..7）、`part`、`material`、`tone`、`rotation`。字段严格校验；新建时 `x/z` 作为建筑原点。
@@ -89,18 +96,21 @@
   - `buildingChunk`：`cx/cz`、`version`、3×3 范围内 `buildings` 列表与全部 `cleared` 格下标。建筑线格式包含 `id`、`ownerCharacterId`、`originX/originZ`、`revision`、`blueprint`（紧凑二进制编码后 base64，6 字节头 + 每块 4 字节，600 块共 2406 字节）以及可选 `interior`（JSON，按 0/1 层保存家具）。
   - `buildingUpdated`：建筑完整线格式，所有在线玩家收到；室内或外观变化都递增 `revision`。
   - `buildingRemoved`：`id`；`buildingCleared`：`cells`（`{x,z}` 数组）。
-- 持久化：`world_buildings` 按 `map_seed` 保存 `id`（UUID）、`character_id`、`origin_x/origin_z`、`blueprint` JSONB（包含体块与室内布置）、`revision` 与时间戳；`world_cleared_nature` 以 `(map_seed, x, z)` 为主键保存已清除树石与清理者。建筑的创建/更新/删除与清理记录和角色背包扣返、结果回执在同一 `writeLootTransfer` 语句中提交（幂等凭据 `pvp_loot_transfers`，更新/删除校验 `expectedRevision`）；失败时不广播成功结果。
+  - `welcome`：在原有字段上新增可选 `buildingUnlocks`，仅在账号除基础套件外还有解锁图纸时下发。
+  - `buildingUnlocks`：`{ unlocked: BuildingBlueprintId[] }`，图纸使用事务确认后发给本人，用于刷新部件列表。
+  - `useError`：新增 `blueprintKnown`（图纸已解锁，未消耗）和 `blueprintInvalid`（当前账号无效），并沿用 `dead`／`busy` 等通用原因。
+- 持久化：`world_buildings` 按 `map_seed` 保存 `id`（UUID）、`character_id`、`origin_x/origin_z`、`blueprint` JSONB（包含体块与室内布置）、`revision` 与时间戳；`world_cleared_nature` 以 `(map_seed, x, z)` 为主键保存已清除树石与清理者；`account_building_unlocks` 以 `(account_id, blueprint_id)` 为主键保存账号永久解锁图纸。建筑的创建/更新/删除与清理记录和角色背包扣返、结果回执在同一 `writeLootTransfer` 语句（`kind: 'building'`）中提交（幂等凭据 `pvp_loot_transfers`，更新/删除校验 `expectedRevision`）；使用图纸的物品扣除与账号解锁记录在同一语句（`kind: 'blueprint'`，占位符 `$1`–`$42`）中提交；失败时不广播成功结果。
 - 启动时 `loadWorldBuildings` 读取当前种子全部建筑与清除记录，跳过损坏蓝图；动态覆盖通过 `ComputePool.updateBuildingOverlay` 同步到寻路 worker。客户端进入世界时按 64 米区块流式同步。
 
 ## 测试
 
 - 共享规则与协议：`packages/shared/test/building.test.ts`（目录、蓝图与室内校验、阻挡与门通道、组合限额、成本返还、编码、营建与室内协议严格解码）、`packages/shared/test/buildingWorld.test.ts`（禁建区、可清树石、覆盖层与寻路/视线分离）。
-- 服务端：`packages/server/test/building.test.ts`（放置/加块/拆除/清空与扣返料、拒绝原因、实体与门通道阻挡、清树石、室内摆放/移除与广播、持久化恢复与区块同步、事务占位符/参数数量、寻路 worker 覆盖）。
+- 服务端：`packages/server/test/building.test.ts`（放置/加块/拆除/清空与扣返料、拒绝原因、实体与门通道阻挡、清树石、室内摆放/移除与广播、使用余烬图纸消耗与账号解锁、已解锁拒绝重复使用、账号解锁读取清洗、持久化恢复与区块同步、建筑与图纸事务占位符/参数数量、寻路 worker 覆盖）。
 - 客户端：`packages/client/test/buildingMesh.test.ts`、`buildingInteriorMesh.test.ts`（建筑与室内网格生成）。
-- 画面与触控：已通过无头 Chromium（SwiftShader）在本地预览检查桌面 1280×800、手机 390×844 与 844×390 的营建面板、放置/移除操作、屋内摆放/移除与清树石地貌重建，无控制台错误；手机竖屏营建面板改为底部抽屉，横屏面板固定在右上且不超出视口。临时脚本与截图放仓库根目录 `test/`（已忽略）。
-- 同步压测：本地预览 30 个机器人 20 秒（传送到怪物区后自由战斗与拾取），快照未知实体 0、断链快照 0、`skippedTicks` 0，命中 130、击杀 19、拾取 26 堆。
+- 画面与触控：已通过无头 Chromium（SwiftShader）在本地预览检查桌面 1280×800、手机 390×844 与 844×390 的营建面板、放置/移除操作、屋内摆放/移除与清树石地貌重建；另验证行囊使用余烬图纸后物品消失、部件列表出现余烬三件套，以及另一角色选择他人建筑进入只读「屋内参观」且只保留层号切换与镜头操作；无控制台错误。手机竖屏营建面板改为底部抽屉，横屏面板固定在右上且不超出视口。临时脚本与截图放仓库根目录 `test/`（已忽略）。
+- 同步压测：本地预览 30 个机器人 20 秒（传送到怪物区后自由战斗与拾取），快照未知实体 0、断链快照 0、`skippedTicks` 0，命中 119、击杀 19、拾取 24 堆。
 - 素材：七种建材复用现有物品模型与图标（映射见 `equipmentModels.ts`、`ui.ts`），未新增或修改模型、动作、贴图、音频等外部素材，不需要跨仓同步。
-- 字体：未替换字体家族、字形或字重范围。已将源码扫描缺字「殊洗淬溅特砂」补入现有思源黑体／宋体 SC 可变字体 game 子集（按 manifest 登记的 Adobe 源字体重建并校验 SHA-256，wght 250–900 与裁剪规则不变，首屏与剧情子集字节未变），同步更新 manifest 与 `unicode-range`；`pnpm fonts:check` 通过。本机缺少 `/root/workspace/renrenmmo-3dview` 图鉴仓库，`pnpm fonts:verify` 与图鉴字体缓存／预览待同步验证。
+- 字体：未替换字体家族、字形或字重范围。已将源码扫描缺字（如「殊洗淬溅特砂」「栋纸透」「玉珀琥」等）补入现有思源黑体／宋体 SC 可变字体 game 子集（按 manifest 登记的 Adobe 源字体重建并校验 SHA-256，wght 250–900 与裁剪规则不变，首屏与剧情子集字节未变），同步更新 manifest 与 `unicode-range`；`pnpm fonts:check` 通过（首屏 230.1 KiB、全部字体 975.8 KiB）。本机缺少 `/root/workspace/renrenmmo-3dview` 图鉴仓库，`pnpm fonts:verify` 与图鉴字体缓存／预览待同步验证。
 
 ## 关联文档
 

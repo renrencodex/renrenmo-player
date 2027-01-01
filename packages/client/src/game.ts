@@ -28,7 +28,7 @@ import { InteractionView } from './interactionView';
 import * as THREE from 'three';
 import { LabelRenderer } from './labelRenderer';
 import {
-  ANCIENT_DRAGON, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
+  ANCIENT_DRAGON, BUILDING_BLUEPRINTS, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
   CLIENT_SHOP_RANGE, CLIENT_WAREHOUSE_RANGE, dragonLegendaryPercent,
   generateMap,
   INTERP_DELAY_MS,
@@ -59,7 +59,7 @@ import {
   villagePositions,
 } from '@mmo/shared';
 import type {
-  ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, MonsterAffixId, SkillId, SkillErrorReason, SkillBusyReason,
+  ActiveEffect, AffixMap, Appearance, Bag, BossStatus, BuildingBlueprintId, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, MonsterAffixId, SkillId, SkillErrorReason, SkillBusyReason,
   DropInfo,
   EntityInfo,
   EntityState,
@@ -389,6 +389,7 @@ export class Game {
   private lastFrameAt = performance.now();
   private mapWasOpen = false;
   private characterId?: number;
+  private unlockedBlueprints: BuildingBlueprintId[] = ['base'];
   private lastBuildingSync?: { cx: number; cz: number };
   private readonly buildingWorld: BuildingWorld;
   private readonly buildingView: BuildingView;
@@ -415,7 +416,11 @@ export class Game {
     private readonly profile?: RenderProfile,
     private readonly sceneModels?: SceneModels,
     private readonly monsterSpawns: readonly MonsterSpawn[] = [],
+    initialCharacterId?: number,
+    initialBuildingUnlocks?: readonly BuildingBlueprintId[],
   ) {
+    this.characterId = initialCharacterId;
+    if (initialBuildingUnlocks) this.unlockedBlueprints = [...initialBuildingUnlocks];
     this.touchInput = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     // 用服务器下发的种子生成和服务端完全相同的地图。
     const map = preparedMap ?? generateMap(seed);
@@ -582,12 +587,13 @@ export class Game {
     );
     this.input.setTouchFallbackJoystick(this.joystick);
     this.buildingInterior = new BuildingInteriorPanel({
-      view: this.buildingView, send: message => this.net.send(message),
+      view: this.buildingView, send: message => this.net.send(message), getCharacterId: () => this.characterId,
     });
     this.buildingPanel = new BuildingPanel({
       map, view: this.buildingView, camera: this.rig.camera, canvas: this.renderer.domElement,
       send: message => this.net.send(message), getCharacterId: () => this.characterId,
-      getItems: () => this.inventory, openInterior: buildingId => this.buildingInterior.open(buildingId),
+      getItems: () => this.inventory, getUnlocked: () => this.unlockedBlueprints,
+      openInterior: buildingId => this.buildingInterior.open(buildingId),
     });
     this.buildingView.onChange = () => {
       this.buildingPanel.refreshTargets();
@@ -1090,13 +1096,16 @@ export class Game {
         break;
       case 'useError':
         this.interactions.notify(
-          msg.reason === 'noTreasure' ? '附近没有可开启的宝箱，卷轴没有消耗。'
-          : msg.reason === 'dead' ? '倒地时不能使用回城卷。'
+          msg.reason === 'blueprintKnown' ? '这张图纸已永久解锁，无需重复使用。'
+          : msg.reason === 'blueprintInvalid' ? '当前账号无法解锁这张图纸。'
+          : msg.reason === 'noTreasure' ? '附近没有可开启的宝箱，卷轴没有消耗。'
+          : msg.reason === 'dead' ? (ITEMS[msg.item]?.useEffect === 'buildingBlueprint' ? '倒地时不能使用图纸。' : '倒地时不能使用回城卷。')
           : msg.reason === 'safeZone' ? '安全区内不能使用回城卷，请到城外再使用。'
           : msg.reason === 'inCombat' ? '战斗中或刚脱离战斗，暂时无法使用回城卷；需脱战 6 秒且 15 秒内未参与 PvP。'
           : msg.reason === 'duel' ? '切磋中无法使用回城卷。'
           : msg.reason === 'relic' ? '携带或正在交接物资时无法使用回城卷。'
           : msg.reason === 'cooldown' ? '回城卷冷却中，请稍后再试。'
+          : ITEMS[msg.item]?.useEffect === 'buildingBlueprint' ? '当前动作中无法使用图纸，请先站定并结束读条、交互或引导。'
           : '当前动作中无法使用回城卷，请先站定并结束读条、交互或引导。', msg.item);
         break;
       case 'returnFx': {
@@ -1381,9 +1390,18 @@ export class Game {
       case 'buildingResult':
         if (!this.buildingInterior.handleResult(msg)) this.buildingPanel.result(msg);
         break;
+      case 'buildingUnlocks': {
+        const added = msg.unlocked.find(id => !this.unlockedBlueprints.includes(id));
+        this.unlockedBlueprints = msg.unlocked;
+        this.buildingPanel.setUnlocked();
+        if (added) this.interactions.notify(`已永久解锁图纸：${BUILDING_BLUEPRINTS[added].name}`, 'blueprint_ember');
+        break;
+      }
       case 'welcome':
         this.characterId = msg.characterId;
+        this.unlockedBlueprints = msg.buildingUnlocks ?? ['base'];
         this.lastBuildingSync = undefined;
+        this.buildingPanel.setUnlocked();
         this.buildingPanel.refreshTargets();
         break;
       case 'pong':

@@ -456,6 +456,7 @@ export const NEWYEAR_SHOP: readonly NewYearShopItem[] = [
   { id: 'greaterManaPotion', name: '强效法力药水', desc: '强效法力药水 × 3', cost: 25, unique: false, icon: '法', reward: { items: [{ id: 'greater_mana_potion', count: 3 }] } },
   { id: 'concentratedPotion', name: '浓缩治疗药', desc: '浓缩治疗药 × 2', cost: 30, unique: false, icon: '浓', reward: { items: [{ id: 'concentrated_potion', count: 2 }] } },
   { id: 'treasureScroll', name: '寻宝卷轴', desc: '寻宝卷轴 × 2', cost: 20, unique: false, icon: '图', reward: { items: [{ id: 'treasure_scroll', count: 2 }] } },
+  { id: 'blueprintEmber', name: '余烬大屋图纸', desc: '使用后永久解锁账号的余烬大屋部件，可交易', cost: 60, unique: true, icon: '图', reward: { items: [{ id: 'blueprint_ember', count: 1 }] } },
 ] as const;
 
 export interface NewYearWorldTier {

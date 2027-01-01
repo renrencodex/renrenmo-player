@@ -4,7 +4,7 @@ import {
   buildingPartSize, pieceMaterialCost,
 } from '@mmo/shared';
 import type {
-  BuildingMaterialId, BuildingPartId, BuildingRotation, ClientMsg, ServerMsg,
+  BuildingBlueprintId, BuildingMaterialId, BuildingPartId, BuildingRotation, ClientMsg, ServerMsg,
 } from '@mmo/shared';
 import type { BuildingView } from './buildingView';
 
@@ -18,6 +18,7 @@ export interface BuildingPanelOptions {
   send: (message: ClientMsg) => boolean;
   getCharacterId: () => number | undefined;
   getItems: () => Readonly<Record<string, number>> | null;
+  getUnlocked: () => readonly BuildingBlueprintId[];
   openInterior: (buildingId: string) => void;
 }
 
@@ -41,6 +42,7 @@ export class BuildingPanel {
   private readonly statusEl = document.createElement('div');
   private readonly costEl = document.createElement('div');
   private readonly targetSelect = document.createElement('select');
+  private readonly partSelect = document.createElement('select');
   private readonly materialSelect = document.createElement('select');
   private readonly toneSelect = document.createElement('select');
   private readonly rotationSelect = document.createElement('select');
@@ -88,7 +90,8 @@ export class BuildingPanel {
     this.root.append(this.toggleButton, this.panel);
     document.body.append(this.root);
     this.targetSelect = this.panel.querySelector<HTMLSelectElement>('[data-building-target]')!;
-    const partSelect = this.panel.querySelector<HTMLSelectElement>('[data-building-part]')!;
+    this.partSelect = this.panel.querySelector<HTMLSelectElement>('[data-building-part]')!;
+    this.targetSelect.onchange = () => this.updateInteriorButton();
     this.materialSelect = this.panel.querySelector<HTMLSelectElement>('[data-building-material]')!;
     const toneSelect = this.toneSelect = this.panel.querySelector<HTMLSelectElement>('[data-building-tone]')!;
     const rotationSelect = this.rotationSelect = this.panel.querySelector<HTMLSelectElement>('[data-building-rotation]')!;
@@ -111,9 +114,8 @@ export class BuildingPanel {
       };
     });
 
-    fillSelect(partSelect, availableBuildingParts(['base']).map(id => ({ value: id, label: BUILDING_PART_DEFS[id].name })), this.part);
-    partSelect.onchange = () => { this.part = partSelect.value as BuildingPartId; this.refreshMaterials(); };
-    this.refreshMaterials();
+    this.partSelect.onchange = () => { this.part = this.partSelect.value as BuildingPartId; this.refreshMaterials(); };
+    this.refreshParts();
     fillSelect(toneSelect, BUILDING_TONES.map(tone => ({ value: String(tone.id), label: tone.name })), '0');
     fillSelect(rotationSelect, [
       { value: '0', label: '朝南（+Z）' }, { value: '1', label: '朝东（+X）' },
@@ -128,6 +130,27 @@ export class BuildingPanel {
   }
 
   private get view(): BuildingView { return this.options.view; }
+
+  /** 图纸解锁变化后刷新可选部件；保留当前仍可用的部件。 */
+  setUnlocked(): void {
+    this.refreshParts();
+  }
+
+  private refreshParts(): void {
+    const parts = availableBuildingParts(this.options.getUnlocked());
+    if (!parts.includes(this.part)) this.part = parts[0]!;
+    fillSelect(this.partSelect, parts.map(id => ({ value: id, label: BUILDING_PART_DEFS[id].name })), this.part);
+    this.part = this.partSelect.value as BuildingPartId;
+    this.refreshMaterials();
+  }
+
+  private updateInteriorButton(): void {
+    const building = this.targetSelect.value ? this.view.overlay.building(this.targetSelect.value) : undefined;
+    const own = !!building && building.ownerCharacterId === this.options.getCharacterId();
+    const button = this.panel.querySelector<HTMLButtonElement>('.building-interior-open')!;
+    button.textContent = building && !own ? '参观屋内' : '屋内布置';
+    button.classList.toggle('visit', !!building && !own);
+  }
 
   private refreshMaterials(): void {
     const part = BUILDING_PART_DEFS[this.part];
@@ -165,15 +188,20 @@ export class BuildingPanel {
   refreshTargets(preferred?: string): void {
     const owner = this.options.getCharacterId();
     const buildings = this.view.overlay.list()
-      .filter(building => owner === undefined || building.ownerCharacterId === owner)
-      .sort((a, b) => a.originX - b.originX || a.originZ - b.originZ || a.id.localeCompare(b.id));
+      .sort((a, b) => {
+        const ownA = owner !== undefined && a.ownerCharacterId === owner ? 0 : 1;
+        const ownB = owner !== undefined && b.ownerCharacterId === owner ? 0 : 1;
+        return ownA - ownB || a.originX - b.originX || a.originZ - b.originZ || a.id.localeCompare(b.id);
+      });
     const current = preferred ?? this.targetSelect.value;
     fillSelect(this.targetSelect, [
       { value: '', label: '新建营建' },
       ...buildings.map(building => ({
-        value: building.id, label: `X${building.originX} Z${building.originZ} #${building.id.slice(0, 4)}`,
+        value: building.id,
+        label: `X${building.originX} Z${building.originZ} #${building.id.slice(0, 4)}${owner === undefined ? '' : building.ownerCharacterId === owner ? '（我的）' : '（他人）'}`,
       })),
     ], current);
+    this.updateInteriorButton();
   }
 
   private setStatus(text: string): void {

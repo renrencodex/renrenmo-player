@@ -298,9 +298,10 @@ wss.on('connection', (ws, req) => {
         const joinedId = world.join('预览玩家' + joins, client.conn, now, { x: home.x + 1.5, z: home.z + 1.5 }, undefined,
           { gold: 3000, iron_ore: 20, military_steel: 5, battle_sigil: 6, potion: 6, blade_5: 1, whetstone: 12, chain: 8,
             teleport_sigil: 3, mat_plank: 200, mat_plaster: 200, mat_stone: 200, mat_brick: 200,
-            mat_tile: 200, mat_iron: 200, mat_glass: 200,
+            mat_tile: 200, mat_iron: 200, mat_glass: 200, blueprint_ember: 1,
             ...(options.classId === 'mage' ? { mage_staff_1: 1 } : options.classId === 'archer' ? { pistol_1: 1, apprentice_pistol: 1 } : {}) }, null, {
-            characterId: 900000 + joins, faction: options.faction, appearance: defaultAppearance('male'),
+            characterId: 900000 + joins, accountId: 910000 + joins, buildingUnlocks: ['base'],
+            faction: options.faction, appearance: defaultAppearance('male'),
             classId: role, equipment: { ...ARMOR_SERIES[CLASS_SERIES[role][0]].items, mainHand, offHand }, xp: totalXpForLevel(options.level), quests,
           });
         client.playerId = joinedId;

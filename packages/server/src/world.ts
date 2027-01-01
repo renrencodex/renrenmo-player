@@ -33,14 +33,15 @@ import { ARMOR_BREAK_MS, ARMOR_BREAK_MULTIPLIER, ARMOR_BREAK_MONSTER_MULTIPLIER,
   VOLLEY_RANGE, VOLLEY_HALF_ANGLE, VOLLEY_TARGETS, PIERCING_RANGE, PIERCING_HALF_WIDTH, PIERCING_TARGETS } from '@mmo/shared';
 import type { CombatMotion, SkillBusyReason, SkillErrorReason, UseErrorReason } from '@mmo/shared';
 import {
-  BUILDING_BLUEPRINT_IDS, BUILDING_BODY_HEIGHT, BUILDING_MATERIAL_IDS, BUILDING_MATERIAL_ITEMS, BUILDING_PART_DEFS, BUILDING_SCHEMA_VERSION,
-  BUILDING_MAX_DEPTH, BUILDING_MAX_INTERIOR_FURNITURE, BUILDING_MAX_WIDTH,
+  BUILDING_BLUEPRINT_ITEM_IDS, BUILDING_BODY_HEIGHT, BUILDING_MATERIAL_IDS, BUILDING_MATERIAL_ITEMS,
+  BUILDING_PART_DEFS, BUILDING_SCHEMA_VERSION, BUILDING_MAX_DEPTH, BUILDING_MAX_INTERIOR_FURNITURE, BUILDING_MAX_WIDTH,
   BuildingWorld, blueprintOccupancy, blueprintProblem, buildingFurnitureSize, buildingZoneProblem, buildingPartSize,
-  buildingWorldProblem, doorApproachCells, encodeBuildingBlueprint, pieceIndexAtCell, pieceMaterialCost, pieceRefund, placementRect,
+  buildingWorldProblem, doorApproachCells, encodeBuildingBlueprint, pieceIndexAtCell, pieceMaterialCost, pieceRefund,
+  placementRect, readBuildingUnlocks, unlockBuildingBlueprint,
 } from '@mmo/shared';
 import type {
-  BuildingBlueprint, BuildingClearRequest, BuildingInteriorRequest, BuildingPiece, BuildingPlaceRequest, BuildingRemoveRequest, BuildingSyncRequest,
-  BuildingWire, BuildingErrorReason, PlacedBuilding,
+  BuildingBlueprint, BuildingBlueprintId, BuildingClearRequest, BuildingInteriorRequest, BuildingPiece,
+  BuildingPlaceRequest, BuildingRemoveRequest, BuildingSyncRequest, BuildingWire, BuildingErrorReason, PlacedBuilding,
 } from '@mmo/shared';
 import { GrowthStats } from './growthStats';
 import { WorldInteractions } from './worldInteractions';
@@ -311,6 +312,8 @@ export interface PlayerState {
 }
 
 interface PlayerProfile extends CharacterProfile {
+  accountId?: number;
+  buildingUnlocks?: readonly BuildingBlueprintId[];
   weaponGem?: GemId;
   pickaxe?: Pickaxe;
   mines?: ChestState[];
@@ -923,6 +926,8 @@ export class World {
       name: sanitizeName(name, `玩家${id}`),
       conn,
       characterId,
+      accountId: profile?.accountId ?? 0,
+      buildingUnlocks: readBuildingUnlocks(profile?.buildingUnlocks),
       faction: profile?.faction,
       appearance: profile?.appearance,
       nextAppearanceAt: now,
@@ -1262,6 +1267,7 @@ export class World {
     p.conn.send({ t: 'welcome', selfId: p.id, seed: this.map.seed, mapVersion: MAP_LAYOUT_VERSION,
       protocolVersion: GAME_PROTOCOL_VERSION, serverTime: now, dayPhaseMs: valleyPhase(this.wallClock()),
       monsterSpawns: this.spawnHints, characterId: p.characterId,
+      ...(p.buildingUnlocks.length > 1 ? { buildingUnlocks: p.buildingUnlocks } : {}),
       ...(p.conn.chatVersion ? { chatVersion: p.conn.chatVersion } : {}) });
     if (!this.checkWornSets(p, now)) this.sendInventory(p);
     this.sendFirearmState(p);
@@ -1419,7 +1425,8 @@ export class World {
     const existing = request.buildingId ? this.buildings.building(request.buildingId) : undefined;
     if (request.buildingId && !existing) return this.buildingReject(p, request.requestId, 'missing');
     if (existing && existing.ownerCharacterId !== p.characterId) return this.buildingReject(p, request.requestId, 'notOwner');
-    if (BUILDING_PART_DEFS[request.part].blueprint !== 'base') {
+    const partBlueprint = BUILDING_PART_DEFS[request.part].blueprint;
+    if (!p.buildingUnlocks.includes(partBlueprint)) {
       return this.buildingReject(p, request.requestId, 'invalid', '图样尚未解锁');
     }
     let originX: number, originZ: number, localX: number, localZ: number;
@@ -1445,14 +1452,14 @@ export class World {
       ? { ...existing.blueprint, pieces: [...existing.blueprint.pieces, piece] }
       : { version: BUILDING_SCHEMA_VERSION, pieces: [piece] };
     const structure = blueprintProblem(next, {
-      unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false, allowEmpty: false,
+      unlocked: p.buildingUnlocks, requireDoor: false, allowEmpty: false,
     });
     if (structure) return this.buildingReject(p, request.requestId,
       structure.code === 'bounds' ? 'bounds' : 'invalid', structure.message);
     const candidate = { originX, originZ, blueprint: next };
     const others = this.buildings.list().filter(item => item.id !== existing?.id);
     const placement = buildingWorldProblem(this.map, others, candidate, {
-      unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false, cleared: this.buildings.clearedCells(),
+      unlocked: p.buildingUnlocks, requireDoor: false, cleared: this.buildings.clearedCells(),
     });
     if (placement) {
       const reason: BuildingErrorReason = placement.code === 'mapBounds' || placement.code === 'bounds' ||
@@ -1536,7 +1543,7 @@ export class World {
       return true;
     }
     const next: BuildingBlueprint = { ...existing.blueprint, pieces };
-    const problem = blueprintProblem(next, { unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false, allowEmpty: false });
+    const problem = blueprintProblem(next, { unlocked: p.buildingUnlocks, requireDoor: false, allowEmpty: false });
     if (problem) return this.buildingReject(p, request.requestId, 'invalid', problem.message);
     const record: PlacedBuilding = { ...existing, revision, blueprint: next };
     this.buildings.replaceBuilding(record);
@@ -1614,7 +1621,7 @@ export class World {
       ...existing.blueprint,
       ...(interior.floors.length ? { interior } : { interior: undefined }),
     };
-    const problem = blueprintProblem(next, { unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false });
+    const problem = blueprintProblem(next, { unlocked: p.buildingUnlocks, requireDoor: false });
     if (problem) return this.buildingReject(p, request.requestId, 'invalid', problem.message);
     if (!interior.floors.length) delete next.interior;
     const revision = existing.revision + 1;
@@ -2822,7 +2829,7 @@ export class World {
     const bonus = p.stats.bonus;
     const spec = bonusSkillModifiers(p.publishedBonus, p.publishedEquipment, p.classId, skill);
     const result = effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown,
-      (bonus?.cooldownReduction ?? 0) + (p.stats.cooldownReduction ?? 0) + spec.cooldown);
+      ((bonus?.cooldownReduction ?? 0) + (p.stats.cooldownReduction ?? 0) + spec.cooldown));
     const blueTier = p.publishedGem?.startsWith('gem_blue') ? ITEMS[p.publishedGem].tier : 0;
     const reduce = (cost: number | undefined) => cost === undefined ? undefined : Math.max(0, Math.round(cost * (1 - blueTier * .01)));
     return { ...result, power: result.power * (1 + spec.damage + spec.effect),
@@ -4388,6 +4395,7 @@ export class World {
     const p = this.players.get(id);
     const def = ITEMS[item];
     if (!p || !def.usable) return false;
+    if (def.useEffect === 'buildingBlueprint') return this.useBuildingBlueprint(p, item, now, index);
     if (def.useEffect === 'returnScroll') {
       // 回城卷绑定归桥城初火台传送阵：只在野外使用，避免在安全区原地消耗或用来逃离战斗、切磋和物资交接。
       const blocked: UseErrorReason | null = p.dead ? 'dead'
@@ -4454,6 +4462,41 @@ export class World {
       const potion = item === 'potion' || item === 'greater_potion' || item === 'concentrated_potion';
       this.messages.broadcastNear(id, { t: 'heal', id, amount: healAmount, ...(potion ? { source: 'potion' as const } : {}) });
     }
+    return true;
+  }
+
+  /** 消耗图纸并永久解锁账号；图纸扣除与解锁记录在同一事务中提交。 */
+  private useBuildingBlueprint(p: Player, item: ItemId, now: number, index?: number): boolean {
+    const blueprintId = BUILDING_BLUEPRINT_ITEM_IDS[item];
+    if (!blueprintId) {
+      p.conn.send({ t: 'useError', item, reason: 'blueprintInvalid' });
+      return false;
+    }
+    if (p.dead) { p.conn.send({ t: 'useError', item, reason: 'dead' }); return false; }
+    if (p.lootWrites || this.duels.opponentId(p.id) || this.relics.hasOrAcquiring(p)) {
+      p.conn.send({ t: 'useError', item, reason: 'busy' });
+      return false;
+    }
+    if (p.buildingUnlocks.includes(blueprintId)) {
+      p.conn.send({ t: 'useError', item, reason: 'blueprintKnown' });
+      return false;
+    }
+    if (p.accountId <= 0) {
+      p.conn.send({ t: 'useError', item, reason: 'blueprintInvalid' });
+      return false;
+    }
+    if (!takeFromBag(p.bag, item, 1, index)) return false;
+    if (p.returnCast) this.cancelReturnCast(p, '使用物品打断了回城卷引导。');
+    this.cancelCast(p.id, now);
+    this.interactions.cancel(p);
+    this.relics.cancel(p);
+    this.cancelReload(p);
+    p.firearmBlockedUntil = Math.max(p.firearmBlockedUntil, now + ITEM_USE_LOCKOUT_MS);
+    const next = unlockBuildingBlueprint(p.buildingUnlocks, blueprintId);
+    this.transferLoot(p, { kind: 'blueprint', change: { accountId: p.accountId, blueprintId } }, now, () => {
+      p.buildingUnlocks = next;
+      p.conn.send({ t: 'buildingUnlocks', unlocked: next });
+    });
     return true;
   }
 
@@ -6774,8 +6817,10 @@ export class World {
       }
       if (attacker.kind === 'player') {
         const execute = attacker.stats.executeDamage ?? 0;
-        if (execute > 0 && target.hp > 0 && target.hp <= target.maxHp * .35)
-          amount = Math.max(1, Math.round(amount * (1 + execute)));
+        if (execute > 0 && target.hp > 0 && target.hp <= target.maxHp * .35) {
+          const factor = 1;
+          amount = Math.max(1, Math.round(amount * (1 + execute * factor)));
+        }
       }
     }
     // 绝绝子：濒死硬气的 1.5 秒内完全不吃伤害。
