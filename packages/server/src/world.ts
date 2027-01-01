@@ -166,6 +166,7 @@ import {
   villagePosition,
   villagePositions,
 } from '@mmo/shared';
+import { bonusSummary } from '@mmo/shared';
 import { addRune, readRunePouch, rollBonusList, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import {
   ACHIEVEMENTS, DAILY_CHEST_REWARDS, DAILY_GOALS, DAILY_STREAK_MILESTONES, IMPRINT_MILESTONES,
@@ -888,11 +889,15 @@ export class World {
       ? { ...profile.attributes }
       : { ...sumAttributes(autoAttributesForLevel(classId, level), talentEffects(classId, talents).attributes), revision: talents.revision };
     const equipment = readEquipment(profile?.equipment, weapon);
+    const equipmentAffixes = readAffixMap(profile?.equipmentAffixes, equipment);
+    const equipmentBonus = readBonusMap(profile?.equipmentBonus, equipment);
+    const equipmentEnhance = readEnhanceMap(profile?.equipmentEnhance, equipment);
     const gem = weaponGem(equipment.mainHand, profile?.weaponGem);
     const pickaxe = profile?.pickaxe ?? 'bronze';
-    const equipmentPoints = equipmentAttributes(classId, attributes, equipment, gem);
+    const equipmentPoints = equipmentAttributes(classId, attributes, equipment, gem, equipmentBonus);
     const activePoints = sumAttributes(attributes, equipmentPoints);
-    const maxHp = playerMaxHp(level, classId, activePoints);
+    const bonusLife = bonusSummary(equipmentBonus, equipment, classId).lifePct;
+    const maxHp = Math.round(playerMaxHp(level, classId, activePoints) * (1 + bonusLife));
     const quests = readQuestState(profile?.quests, level);
     const characterId = profile?.characterId ?? id;
     const previous = this.skillHistory.get(characterId);
@@ -900,9 +905,6 @@ export class World {
     if (previous) this.skillHistory.delete(characterId);
     const repairedBoard = refreshContractBoard(quests, characterId);
     refreshWeeklyBoard(quests.weekly, characterId, level);
-    const equipmentAffixes = readAffixMap(profile?.equipmentAffixes, equipment);
-    const equipmentBonus = readBonusMap(profile?.equipmentBonus, equipment);
-    const equipmentEnhance = readEnhanceMap(profile?.equipmentEnhance, equipment);
     const player: Player = {
       kind: 'player',
       id,
@@ -1000,7 +1002,7 @@ export class World {
         lastStandUntil: 0, lastStandReadyAt: 0, dragonBloodUntil: 0, dragonBloodReadyAt: 0,
         moonReviveReadyAt: 0, sundrakeUntil: 0, sundrakeReadyAt: 0,
       },
-      stats: combatStats(equipment, equipmentAffixes, equipmentEnhance, classId, level, armorBonus),
+      stats: combatStats(equipment, equipmentAffixes, equipmentEnhance, classId, level, armorBonus, equipmentBonus),
       // 药水也一样，刚上线先走一轮冷却，不能靠重新登录连着喝。
       nextPotionAt: now + POTION_COOLDOWN_MS,
     };
@@ -1134,8 +1136,9 @@ export class World {
     let hp = this.duels.savedHp(p), mana = p.mana;
     // 周期存档可能排在换装事务之后。两者都按即将落库的装备截断，不能反过来影响当前战斗。
     if (p.lootWrites && (p.socket.gem !== p.publishedGem || EQUIP_SLOTS.some(slot => p.equipment[slot] !== p.publishedEquipment[slot]))) {
-      const points = sumAttributes(p.attributes, equipmentAttributes(p.classId, p.attributes, p.equipment, p.socket.gem));
-      hp = Math.min(hp, playerMaxHp(p.level, p.classId, points));
+      const points = sumAttributes(p.attributes, equipmentAttributes(p.classId, p.attributes, p.equipment, p.socket.gem, p.equipmentBonus));
+      const life = 1 + bonusSummary(p.equipmentBonus, p.equipment, p.classId).lifePct;
+      hp = Math.min(hp, Math.round(playerMaxHp(p.level, p.classId, points) * life));
       mana = Math.min(mana, maxMana(p.classId, p.level, points));
     }
     const arenaOrigin = this.arena.originOf(p.id);
@@ -1230,7 +1233,7 @@ export class World {
       delete p.publishedBonus[slot];
     }
     if (!removed) return false;
-    p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, talentEffects(p.classId, p.talents).armorPct);
+    p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus);
     this.refreshAttributes(p);
     this.syncSetRuntime(p, now);
     if (this.aoi.cellOf(p.id) !== undefined)
@@ -3653,14 +3656,15 @@ export class World {
 
   /** 永久敏捷改变时装备可用的余量也会改变。只截断超限值，不因加点或换装回复生命、法力。 */
   private refreshAttributes(p: Player): void {
-    p.equipmentPoints = equipmentAttributes(p.classId, p.attributes, p.publishedEquipment, p.publishedGem);
+    p.equipmentPoints = equipmentAttributes(p.classId, p.attributes, p.publishedEquipment, p.publishedGem, p.publishedBonus);
     p.activePoints = sumAttributes(p.attributes, p.equipmentPoints);
     const oldMax = p.maxHp;
-    p.maxHp = playerMaxHp(p.level, p.classId, p.activePoints);
+    const life = 1 + bonusSummary(p.publishedBonus, p.publishedEquipment, p.classId).lifePct;
+    p.maxHp = Math.round(playerMaxHp(p.level, p.classId, p.activePoints) * life);
     p.hp = Math.min(p.hp, p.maxHp);
     p.mana = Math.min(p.mana, maxMana(p.classId, p.level, p.activePoints));
     if (oldMax !== p.maxHp) this.messages.broadcastNear(p.id, { t: 'maxHpChanged', id: p.id,
-      maxHp: playerMaxHp(p.publishedLevel, p.classId, p.activePoints) });
+      maxHp: Math.round(playerMaxHp(p.publishedLevel, p.classId, p.activePoints) * life) });
   }
 
   private sendAttributes(p: Player, requestId?: number): void {
@@ -3690,7 +3694,7 @@ export class World {
     p.attributes = { ...sumAttributes(autoAttributesForLevel(p.classId, p.level), effects.attributes), revision: next.revision };
     p.learnedSkills = new Set(learnedSkills(p.classId, p.level));
     this.refreshAttributes(p);
-    p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, effects.armorPct);
+    p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, effects.armorPct, p.publishedBonus);
   }
 
   private talentBusy(p: Player, now: number, reject: (text: string) => void): boolean {
@@ -7051,9 +7055,10 @@ export class World {
     p.level = levelForXp(p.xp);
     if (p.level !== oldLevel) {
       const oldMax = p.maxHp;
-      p.maxHp = playerMaxHp(p.level, p.classId, p.activePoints);
+      const life = 1 + bonusSummary(p.publishedBonus, p.publishedEquipment, p.classId).lifePct;
+      p.maxHp = Math.round(playerMaxHp(p.level, p.classId, p.activePoints) * life);
       p.learnedSkills = new Set(learnedSkills(p.classId, p.level));
-      p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct);
+      p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus);
       if (!p.dead) p.hp = Math.min(p.maxHp, p.hp + p.maxHp - oldMax);
       const activeSlots = new Set(p.quests.active.map((entry) => entry.slot));
       const refreshed: number[] = [];
@@ -7315,9 +7320,11 @@ export class World {
       if (p.lootWrites > 0) return;
       p.lootPendingSince = undefined;
       const gearChanged = EQUIP_SLOTS.some(slot => p.equipment[slot] !== p.publishedEquipment[slot]);
+      const bonusChanged = EQUIP_SLOTS.some(slot => !sameBonusList(p.equipmentBonus[slot], p.publishedBonus[slot]));
       const hadTwoHandedMelee = carriesTwoHandedMelee(p);
       if (gearChanged) p.publishedEquipment = { ...p.equipment };
-      if (gearChanged || p.publishedGem !== p.socket.gem) {
+      if (gearChanged || bonusChanged) p.publishedBonus = { ...p.equipmentBonus };
+      if (gearChanged || bonusChanged || p.publishedGem !== p.socket.gem) {
         p.publishedGem = p.socket.gem;
         this.refreshAttributes(p);
         this.sendAttributes(p);
@@ -7338,7 +7345,7 @@ export class World {
         p.publishedAffixes = { ...p.equipmentAffixes };
         p.publishedBonus = { ...p.equipmentBonus };
         p.publishedEnhance = { ...p.equipmentEnhance };
-        p.stats = combatStats(p.equipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct);
+        p.stats = combatStats(p.equipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.equipmentBonus);
         this.syncSetRuntime(p, this.clock);
         this.messages.broadcastNear(p.id, { t: 'equipment', id: p.id, equipment: { ...p.equipment },
           ...(Object.keys(p.equipmentEnhance).length ? { equipmentEnhance: { ...p.equipmentEnhance } } : {}) });

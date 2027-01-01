@@ -6,6 +6,8 @@ import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOL
   STAFF_STILL_MS } from './constants';
 import { RUNE_KIND_NAMES, AFFIX_KINDS, AFFIX_CAPS, BASE_CRIT_DAMAGE, BASE_CRIT_RATE, affixValue, readAffixList } from './affixes';
 import type { Affix, AffixKind } from './affixes';
+import { bonusSummary } from './bonusAffixes';
+import type { BonusMap } from './bonusAffixes';
 import { ARMOR_SERIES, CLASS_SERIES, SET_PIECE_SLOTS, WARRIOR_SERIES_IDS, setStatBonuses, setEffects, hasSetEffect, EQUIPMENT_SETS, MILITARY_SET_IDS } from './sets';
 import { MILITARY_RANKS } from './militaryRanks';
 import type { SetId, ArmorSeriesId, MilitarySetId, SetPieceSlot } from './sets';
@@ -891,14 +893,15 @@ export function attackDamage(weapon: ItemId | null, enhance = 0, classId: Charac
   const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
   return Math.round((PLAYER_ATTACK_DAMAGE + weaponDamage) * CLASS_INFO[classId].attack);
 }
-export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0) {
+export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}) {
   const weapon = gear.mainHand ?? null;
   const role = classId ?? 'adventurer';
+  const bonusStats = bonusSummary(bonus, gear, classId);
   const nativeOf = (id: ItemId) => !classId || isNativeClassItem(classId, id);
   let armor = 0;
   let campHealBonus = 0;
-  let critRate = BASE_CRIT_RATE;
-  let critDamage = BASE_CRIT_DAMAGE;
+  let critRate = BASE_CRIT_RATE + bonusStats.critRate;
+  let critDamage = BASE_CRIT_DAMAGE + bonusStats.critDamage;
   let lifesteal = 0;
   let thorns = 0;
   // 跨职业装备只提供基础护甲和基础攻击：套装、词条、强化和法杖特效仅在穿戴本职业装备时生效。
@@ -937,15 +940,16 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   if (hasSetEffect(effects, 'shadow', 4)) critDamage += .1;
   if (role === 'archer' && level >= 20) critRate += .05;
   if (role === 'mage' && level >= 25) mage.spellCritRate += .05;
-  armor = Math.round(armor * setStats.armorMultiplier * CLASS_INFO[role].armor * (1 + armorBonus));
+  armor = Math.round(armor * setStats.armorMultiplier * CLASS_INFO[role].armor * (1 + armorBonus + bonusStats.armorPct));
   campHealBonus += setStats.regen;
   critRate += setStats.critRate;
   lifesteal += setStats.lifesteal;
   thorns *= setStats.thornsMultiplier;
-  mage.spellPower = Math.min(SET_SPELL_POWER_CAP, mage.spellPower);
+  mage.spellPower = Math.min(SET_SPELL_POWER_CAP, mage.spellPower) + bonusStats.spellDamagePct;
   const nativeWeapon = weapon && nativeOf(weapon) ? weapon : null;
   return {
-    damage: attackDamage(weapon, weapon ? (nativeWeapon ? enhance.mainHand ?? 0 : 0) : 0, role),
+    damage: Math.round(attackDamage(weapon, weapon ? (nativeWeapon ? enhance.mainHand ?? 0 : 0) : 0, role)
+      * (1 + bonusStats.weaponDamagePct)),
     interval: ((weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS) * (hasSetEffect(effects, 'dragonfang', 5) && isRangerWeapon(nativeGear) ? .9 : 1),
     armor,
     campHealBonus,
@@ -954,6 +958,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
     lifesteal: Math.min(AFFIX_CAPS.lifesteal, lifesteal),
     thorns: Math.min(AFFIX_CAPS.thorns, thorns),
     mage,
+    bonus: bonusStats,
   };
 }
 export function armoredDamage(raw: number, armor: number): number {

@@ -5,11 +5,11 @@
  * 不占符文孔、不能拆下，洗练时按整件重随并可选锁定。这里只放不依赖服务端的定义、
  * 随机生成、读写清洗和费用公式；掉落接入、存档字段与铁匠面板在后续阶段接入。
  */
-import { ATTRIBUTE_KEYS } from './attributes';
 import type { AttributeKey } from './attributes';
 import type { CharacterClass } from './classes';
-import { EQUIP_SLOTS, ITEMS, equipmentWithItem } from './items';
+import { EQUIP_SLOTS, ITEMS, equipmentWithItem, isNativeClassItem } from './items';
 import type { Equipment, EquipSlot, ItemId } from './items';
+import type { AttributePoints } from './attributes';
 import { CLASS_SKILLS } from './progression';
 import type { SkillId } from './progression';
 import { EQUIPMENT_SETS } from './sets';
@@ -119,6 +119,8 @@ export const BONUS_MECHANIC_RULES = {
   campPulse: { intervalMs: 5_000 },
 } as const;
 
+/** 与 attributes.ts 的顺序保持一致；这里不运行时导入以避免 items ↔ bonusAffixes 循环。 */
+const ATTRIBUTE_KEYS: readonly AttributeKey[] = ['strength', 'dexterity', 'intelligence'];
 const ATTRIBUTE_SET = new Set<string>(ATTRIBUTE_KEYS);
 const SKILL_SET = new Set<string>(Object.values(CLASS_SKILLS).flat());
 
@@ -392,4 +394,56 @@ export function bonusValue(affix: Pick<BonusAffix, 'family' | 'tier'>): number {
 export function sameBonusAffix(left: BonusAffix, right: BonusAffix): boolean {
   return left.family === right.family && left.tier === right.tier
     && left.skill === right.skill && left.attribute === right.attribute;
+}
+
+export interface BonusSummary {
+  lifePct: number; armorPct: number; weaponDamagePct: number; spellDamagePct: number;
+  critRate: number; critDamage: number; cooldownReduction: number; resourceRegen: number;
+  moveSpeed: number; pickupRadius: number; restEfficiency: number; gatherEfficiency: number;
+  goldMaterialGain: number; experienceGain: number; rareDropGain: number;
+  hitShield: number; hitSplash: number; skillResourceRefund: number; lowHealthReduction: number;
+  controlResistance: number; campPulse: number; skillDamage: number; skillCooldown: number; skillEffect: number;
+  attributes: AttributePoints;
+}
+
+/** 汇总已穿戴装备的随机特殊属性；跨职业装备不生效，数值按词条层硬上限夹取。 */
+export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: CharacterClass): BonusSummary {
+  const summary: BonusSummary = {
+    lifePct: 0, armorPct: 0, weaponDamagePct: 0, spellDamagePct: 0,
+    critRate: 0, critDamage: 0, cooldownReduction: 0, resourceRegen: 0,
+    moveSpeed: 0, pickupRadius: 0, restEfficiency: 0, gatherEfficiency: 0,
+    goldMaterialGain: 0, experienceGain: 0, rareDropGain: 0,
+    hitShield: 0, hitSplash: 0, skillResourceRefund: 0, lowHealthReduction: 0,
+    controlResistance: 0, campPulse: 0, skillDamage: 0, skillCooldown: 0, skillEffect: 0,
+    attributes: { strength: 0, dexterity: 0, intelligence: 0 },
+  };
+  for (const slot of EQUIP_SLOTS) {
+    const item = gear[slot];
+    if (!item) continue;
+    if (classId && !isNativeClassItem(classId, item)) continue;
+    for (const affix of bonus[slot] ?? []) {
+      const value = bonusValue(affix);
+      switch (affix.family) {
+        case 'attribute':
+          if (affix.attribute) summary.attributes[affix.attribute] += value;
+          break;
+        case 'skillDamage': case 'skillCooldown': case 'skillEffect':
+          summary[affix.family] += value;
+          break;
+        default:
+          (summary as unknown as Record<string, number>)[affix.family] += value;
+      }
+    }
+  }
+  for (const key of Object.keys(BONUS_NUMERIC_CAPS) as (keyof typeof BONUS_NUMERIC_CAPS)[]) {
+    if (key === 'attribute' || key === 'critRate' || key === 'critDamage') continue;
+    (summary as unknown as Record<string, number>)[key] = Math.min(BONUS_NUMERIC_CAPS[key], (summary as unknown as Record<string, number>)[key]!);
+  }
+  for (const key of Object.keys(BONUS_MECHANIC_CAPS) as (keyof typeof BONUS_MECHANIC_CAPS)[]) {
+    summary[key] = Math.min(BONUS_MECHANIC_CAPS[key], summary[key]);
+  }
+  for (const key of Object.keys(summary.attributes) as (keyof AttributePoints)[]) {
+    summary.attributes[key] = Math.min(BONUS_NUMERIC_CAPS.attribute, summary.attributes[key]);
+  }
+  return summary;
 }

@@ -6,7 +6,7 @@ import type { VillageAssets } from '@mmo/shared';
 import { writeRelicChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import { randomUUID } from 'node:crypto';
-import { weaponGem, sumAttributes, equipmentAttributes, bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readBonusMap, readEnhanceMap, readEquipment, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
+import { bonusSummary, weaponGem, sumAttributes, equipmentAttributes, bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readBonusMap, readEnhanceMap, readEquipment, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
 import type { AffixMap, Appearance, BonusMap, CharacterProfile, BagSlots, EnhanceMap, Equipment, ExpeditionProgress, Inventory, ItemId, Point, QuestState, RunePouch } from '@mmo/shared';
 import { ChestConflictError, isPlainInventory, storedTalents, writeLootTransfer } from './pvpLoot';
 import type { LootTransfer } from './pvpLoot';
@@ -373,7 +373,8 @@ export class CharacterStore {
       const equipmentEnhance = readEnhanceMap(row.equipment_enhance, equipment);
       const gem = weaponGem(equipment.mainHand, row.weapon_gem);
       const permanent = sumAttributes(autoAttributesForLevel(classId, level), talentEffects(classId, talents).attributes);
-      const active = sumAttributes(permanent, equipmentAttributes(classId, permanent, equipment, gem));
+      const active = sumAttributes(permanent, equipmentAttributes(classId, permanent, equipment, gem, equipmentBonus));
+      const life = 1 + bonusSummary(equipmentBonus, equipment, classId).lifePct;
       const hp = moving?.hp ?? row.hp;
       const warehouseSize = Number.isSafeInteger(row.warehouse_size)
         ? Math.max(WAREHOUSE_BASE_SIZE, Math.min(WAREHOUSE_MAX_SIZE, Number(row.warehouse_size)))
@@ -388,7 +389,7 @@ export class CharacterStore {
         ...(Object.keys(skillRanks).length ? { skillRanks } : {}),
         ...(skillRevision ? { skillRevision } : {}),
         mana: readMana(moving?.mana ?? row.mana, classId, level, active),
-        hp: typeof hp === 'number' ? Math.min(hp, playerMaxHp(level, classId, active)) : null,
+        hp: typeof hp === 'number' ? Math.min(hp, Math.round(playerMaxHp(level, classId, active) * life)) : null,
         // 库里存的是 JSON，这里只留下认识的物品和合法的数量。
         items: bagTotals(bag),
         ...(row.warehouse_slots !== undefined && { assets: { bank: readBag({ gold: row.warehouse_gold }, row.warehouse_slots, warehouseSize),

@@ -1,6 +1,8 @@
 import { AFFIX_KINDS } from './affixes';
 import { equipmentDexterity } from './attributes';
 import type { AttributePoints } from './attributes';
+import { bonusSummary } from './bonusAffixes';
+import type { BonusMap } from './bonusAffixes';
 import { cloneSlots, putInBag, takeFromBag } from './bag';
 import type { Bag } from './bag';
 import type { CharacterClass } from './classes';
@@ -51,20 +53,25 @@ export function gemAttributes(role: CharacterClass, points: AttributePoints, gem
 }
 
 /** 只汇总实际占用的格位；永久点优先，装备与主手宝石共享剩余敏捷额度。 */
-export function equipmentAttributes(role: CharacterClass, points: AttributePoints, gear: Equipment, gem?: GemId): AttributePoints {
+export function equipmentAttributes(role: CharacterClass, points: AttributePoints, gear: Equipment, gem?: GemId,
+  bonus: BonusMap = {}): AttributePoints {
   const nativeGem = gear.mainHand && isNativeClassItem(role, gear.mainHand) ? weaponGem(gear.mainHand, gem) : undefined;
-  const bonus = gemAttributes(role, points, nativeGem);
+  const bonusAttr = bonusSummary(bonus, gear, role).attributes;
+  const out = gemAttributes(role, points, nativeGem);
+  out.strength += bonusAttr.strength;
+  out.dexterity += bonusAttr.dexterity;
+  out.intelligence += bonusAttr.intelligence;
   for (const slot of EQUIP_SLOTS) {
     const id = gear[slot];
     if (!id || !isNativeClassItem(role, id)) continue;
     const attrs = ITEMS[id].attributes;
     if (!attrs) continue;
-    bonus.strength += attrs.strength;
-    bonus.dexterity += attrs.dexterity;
-    bonus.intelligence += attrs.intelligence;
+    out.strength += attrs.strength;
+    out.dexterity += attrs.dexterity;
+    out.intelligence += attrs.intelligence;
   }
-  bonus.dexterity = equipmentDexterity(role, points, bonus.dexterity);
-  return bonus;
+  out.dexterity = equipmentDexterity(role, points, out.dexterity);
+  return out;
 }
 
 export type SmithAction =
