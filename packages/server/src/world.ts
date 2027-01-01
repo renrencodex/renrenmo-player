@@ -63,7 +63,7 @@ import {
   MANUAL_ATTACK_TIMEOUT_MS,
   armoredDamage, bagRoom, bagTotals, cloneSlots, combatStats, contractBoardPosition,
   lifestealHeal, thornsDamage, THORNS_ARMOR_BREAK_MS,
-  equipFromBag, equipmentDrop, FIELD_LOOT,
+  equipFromBag, equipmentDrop, FIELD_LOOT, combineGems, decomposeGem,
   putInBag, readAffixMap, readBag, readBonusMap, readEquipment, sameAffixes, sameBonusList, sortBag, swapBagSlots, takeFromBag, TREASURE_LOOT, unequipToBag,
   portalById, portals, teleportCost, TELEPORT_COOLDOWN_MS, TELEPORT_ITEM, TELEPORT_SIGIL_COST, CAPITAL_PORTAL_ID,
   buyProblem,
@@ -1993,6 +1993,19 @@ export class World {
     this.commitInventory(p);
     return true;
   }
+  /** 宝石合成/分解：同色三合一升档，或分解返还部分原石。 */
+  gemAction(id: number, objectId: string, action: 'combine' | 'decompose', gem: import('@mmo/shared').GemId): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead || p.disconnectedUntil !== null || p.lootWrites) return false;
+    const problem = this.interactions.forgeProblem(p, objectId, this.clock);
+    if (problem) return false;
+    const next = action === 'combine' ? combineGems(p.bag, gem) : decomposeGem(p.bag, gem);
+    if (typeof next === 'string') return false;
+    p.bag = next;
+    this.commitInventory(p);
+    return true;
+  }
   /** 三枚同种同档符文合成一枚高一档，按档位收取金币。 */
   runeMerge(id: number, objectId: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2): boolean {
     const p = this.players.get(id);
@@ -2797,7 +2810,11 @@ export class World {
     const spec = bonusSkillModifiers(p.publishedBonus, p.publishedEquipment, p.classId, skill);
     const result = effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown,
       (bonus?.cooldownReduction ?? 0) + (p.stats.cooldownReduction ?? 0) + spec.cooldown);
-    return { ...result, power: result.power * (1 + spec.damage + spec.effect) };
+    const blueTier = p.publishedGem?.startsWith('gem_blue') ? ITEMS[p.publishedGem].tier : 0;
+    const reduce = (cost: number | undefined) => cost === undefined ? undefined : Math.max(0, Math.round(cost * (1 - blueTier * .01)));
+    return { ...result, power: result.power * (1 + spec.damage + spec.effect),
+      manaCost: reduce(result.manaCost), focusCost: reduce(result.focusCost),
+      rageCost: reduce(result.rageCost), holyCost: reduce(result.holyCost) };
   }
 
   private sendSkillLevels(p: Player, requestId?: number): void {

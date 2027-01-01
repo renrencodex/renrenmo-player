@@ -381,6 +381,7 @@ export type ClientMsg =
   | { t: 'runeUnsocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeCraft'; id: string; recipe: string; kind: AffixKind; tier: 1 | 2 | 3 }
   | { t: 'runeMerge'; id: string; kind: AffixKind; tier: 1 | 2 }
+  | { t: 'gemAction'; id: string; action: 'combine' | 'decompose'; gem: GemId }
   /** 装备随机特殊属性：洗练（可锁定若干条）、注入旧装备、分解非军装。 */
   | { t: 'bonusReforge'; index: number; item: ItemId; locked: number[] }
   | { t: 'bonusInject'; index: number; item: ItemId }
@@ -1096,6 +1097,10 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'dismantleItem':
       return Object.keys(m).length === 3 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined
         ? { t: 'dismantleItem', index: m.index, item: m.item } : null;
+    case 'gemAction':
+      return Object.keys(m).length === 4 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) &&
+        (m.action === 'combine' || m.action === 'decompose') && isGem(m.gem)
+        ? { t: 'gemAction', id: m.id, action: m.action, gem: m.gem } : null;
     case 'runeCraft': {
       const keys = Object.keys(m);
       return keys.length === 5 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) &&

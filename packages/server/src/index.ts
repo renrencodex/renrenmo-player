@@ -730,6 +730,9 @@ async function main(): Promise<void> {
         case 'runeMerge':
           if (client.player) world.runeMerge(client.player.playerId, msg.id, msg.kind, msg.tier);
           break;
+        case 'gemAction':
+          if (client.player) world.gemAction(client.player.playerId, msg.id, msg.action, msg.gem);
+          break;
         case 'bonusReforge':
           if (client.player) world.bonusReforge(client.player.playerId, msg.index, msg.item, msg.locked);
           break;

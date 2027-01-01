@@ -3,7 +3,7 @@ import { equipmentDexterity } from './attributes';
 import type { AttributePoints } from './attributes';
 import { bonusSummary } from './bonusAffixes';
 import type { BonusMap } from './bonusAffixes';
-import { cloneSlots, putInBag, takeFromBag } from './bag';
+import { bagTotals, cloneSlots, putInBag, takeFromBag } from './bag';
 import type { Bag } from './bag';
 import type { CharacterClass } from './classes';
 import { BAG_SIZE, EQUIP_SLOTS, ITEMS, isGem, isItemId, weaponGem, isNativeClassItem } from './items';
@@ -145,4 +145,26 @@ export function rollWildRune(elite: boolean, random: () => number): RuneDrop | u
   if (random() >= (elite ? .015 : .006)) return;
   const kind = AFFIX_KINDS[Math.floor(random() * AFFIX_KINDS.length)]!;
   return `rune_${kind}_${elite && random() < .30 ? 2 : 1}`;
+}
+
+/** 3 颗同色同档宝石合成 1 颗高一档。 */
+export function combineGems(bag: Bag, gem: GemId): Bag | string {
+  const def = ITEMS[gem];
+  if (!isGem(gem) || def.tier >= 3) return '该宝石无法继续合成。';
+  if ((bagTotals(bag)[gem] ?? 0) < 3) return '需要 3 颗同色同档宝石。';
+  const next = gem.replace(/_[123]$/, `_${def.tier + 1}`) as GemId;
+  const result = { ...bag, slots: cloneSlots(bag.slots) };
+  if (!takeFromBag(result, gem, 3)) return '需要 3 颗同色同档宝石。';
+  if (putInBag(result, next, 1) !== 1) return '行囊空间不足。';
+  return result;
+}
+/** 分解成品宝石：返还 50% 原石（向下取整，至少 1）。 */
+export function decomposeGem(bag: Bag, gem: GemId): Bag | string {
+  const def = ITEMS[gem];
+  if (!isGem(gem)) return '宝石无效。';
+  const count = def.tier === 1 ? 1 : def.tier === 2 ? 1 : 4;
+  const result = { ...bag, slots: cloneSlots(bag.slots) };
+  if (!takeFromBag(result, gem, 1)) return '没有这颗宝石。';
+  if (putInBag(result, 'raw_gem', count) !== count) return '行囊空间不足。';
+  return result;
 }
