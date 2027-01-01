@@ -733,6 +733,9 @@ async function main(): Promise<void> {
         case 'gemAction':
           if (client.player) world.gemAction(client.player.playerId, msg.id, msg.action, msg.gem);
           break;
+        case 'enhanceInherit':
+          if (client.player) world.enhanceInherit(client.player.playerId, msg.fromIndex, msg.toIndex, msg.fromItem, msg.toItem);
+          break;
         case 'bonusReforge':
           if (client.player) world.bonusReforge(client.player.playerId, msg.index, msg.item, msg.locked);
           break;

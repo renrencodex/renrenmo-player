@@ -139,3 +139,27 @@ export function prepareEnhance(
   slots[index] = next;
   return { bag: { ...bag, gold: bag.gold - gold, slots }, from, to, success, downgraded, gold };
 }
+
+export const ENHANCE_INHERIT_MIN_LEVEL = 1;
+/** 强化继承：同部位、新装备 +0；转移旧等级的一半向下取整，受新装备品质上限截断；旧装备清零。 */
+export function prepareEnhanceInherit(bag: Bag, fromIndex: number, toIndex: number,
+  fromItem: ItemId, toItem: ItemId): { bag: Bag; moved: number; cost: number } | string {
+  if (!Number.isSafeInteger(fromIndex) || !Number.isSafeInteger(toIndex) || fromIndex === toIndex ||
+    fromIndex < 0 || toIndex < 0 || fromIndex >= BAG_SIZE || toIndex >= BAG_SIZE) return 'invalid';
+  const from = bag.slots[fromIndex], to = bag.slots[toIndex];
+  if (!from || !to || from.item !== fromItem || to.item !== toItem || from.count !== 1 || to.count !== 1) return 'item';
+  const fromDef = ITEMS[fromItem], toDef = ITEMS[toItem];
+  if (!fromDef.slot || !toDef.slot || fromDef.slot !== toDef.slot) return 'item';
+  const oldLevel = sanitizeEnhance(from.enhance);
+  if (oldLevel < 1) return 'item';
+  if (sanitizeEnhance(to.enhance) > 0) return 'item';
+  const moved = Math.min(Math.floor(oldLevel / 2), enhanceCap(toItem));
+  if (moved < 1) return 'item';
+  const tier = fromDef.set && fromDef.set !== 'scavenger' ? 6 : Math.max(1, fromDef.tier);
+  const cost = 100 * tier * moved;
+  if (bag.gold < cost) return 'gold';
+  const next = { ...bag, slots: cloneSlots(bag.slots), gold: bag.gold - cost };
+  const oldStack = next.slots[fromIndex]!; delete oldStack.enhance;
+  next.slots[toIndex] = { ...next.slots[toIndex]!, enhance: moved };
+  return { bag: next, moved, cost };
+}

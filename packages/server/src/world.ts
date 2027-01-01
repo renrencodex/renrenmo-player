@@ -9,7 +9,7 @@ import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana
 import { equipmentAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
 import type { CampRequest, GemId, Pickaxe, ChestState, SmithRequest, MemeMonsterSpawn, MonsterQuadrantId, RareMonsterSpawn, MonsterSkillDef, MonsterSummonSpec, MonsterZoneSpec, MonsterZoneInfo, MonsterAffixId, DamageTag } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell, TeleportError } from '@mmo/shared';
-import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
+import { prepareEnhance, prepareEnhanceInherit, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
   SPARK_MAX_STACKS, SPARK_LIFETIME_MS, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
 import { LOOT_RESERVE_MS, lootOwnerParty, pickBlendOwner, pickRandomOwner } from '@mmo/shared';
 import type { LootMode, ScoredLootCandidate } from '@mmo/shared';
@@ -1899,6 +1899,19 @@ export class World {
       t: 'enhanceResult', requestId, ...(result.ingots && { ingots: result.ingots }), index, item, from: result.from, to: result.to,
       success: result.success, downgraded: result.downgraded, gold: result.gold,
     }));
+    return true;
+  }
+
+  /** 强化继承：同部位新装备 +0，转移旧等级一半（向下取整），旧装备强化清零。 */
+  enhanceInherit(id: number, fromIndex: number, toIndex: number, fromItem: ItemId, toItem: ItemId): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead || p.disconnectedUntil !== null || p.lootWrites) return false;
+    const result = prepareEnhanceInherit(p.bag, fromIndex, toIndex, fromItem, toItem);
+    if (typeof result === 'string') return false;
+    p.bag = result.bag;
+    this.growth.gold(p, 'enhance', -result.cost);
+    this.commitInventory(p);
     return true;
   }
 

@@ -382,6 +382,7 @@ export type ClientMsg =
   | { t: 'runeCraft'; id: string; recipe: string; kind: AffixKind; tier: 1 | 2 | 3 }
   | { t: 'runeMerge'; id: string; kind: AffixKind; tier: 1 | 2 }
   | { t: 'gemAction'; id: string; action: 'combine' | 'decompose'; gem: GemId }
+  | { t: 'enhanceInherit'; fromIndex: number; toIndex: number; fromItem: ItemId; toItem: ItemId }
   /** 装备随机特殊属性：洗练（可锁定若干条）、注入旧装备、分解非军装。 */
   | { t: 'bonusReforge'; index: number; item: ItemId; locked: number[] }
   | { t: 'bonusInject'; index: number; item: ItemId }
@@ -1097,6 +1098,11 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'dismantleItem':
       return Object.keys(m).length === 3 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined
         ? { t: 'dismantleItem', index: m.index, item: m.item } : null;
+    case 'enhanceInherit':
+      return Object.keys(m).length === 5 && isBagIndex(m.fromIndex) && isBagIndex(m.toIndex) &&
+        m.fromIndex !== m.toIndex && isItemId(m.fromItem) && isItemId(m.toItem) &&
+        ITEMS[m.fromItem].slot !== undefined && ITEMS[m.toItem].slot !== undefined
+        ? { t: 'enhanceInherit', fromIndex: m.fromIndex, toIndex: m.toIndex, fromItem: m.fromItem, toItem: m.toItem } : null;
     case 'gemAction':
       return Object.keys(m).length === 4 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) &&
         (m.action === 'combine' || m.action === 'decompose') && isGem(m.gem)
