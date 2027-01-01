@@ -44,18 +44,15 @@ describe('军衔套装和职业散件', () => {
     expect(EQUIP_SLOTS).toContain('offHand');
   });
 
-  it('军装护肩、腰带保留归属，但不激活、提档或补齐五件套', () => {
+  it('军装护肩、腰带计入七件套并激活/提档套件数', () => {
     const { shoulders, belt } = EQUIPMENT_SETS.mil_adventurer_7.items;
     expect(setForItem(shoulders)).toBe('mil_adventurer_7');
     expect(setForItem(belt)).toBe('mil_adventurer_7');
     for (const pieces of [0, 1, 2, 3, 4, 5]) {
       const core = gear('mil_adventurer_2', pieces);
       const mixed = { ...core, shoulders, belt };
-      expect(setProgress(mixed, 'mil_adventurer_2')).toEqual({ pieces, total: 5, progress: pieces + '/5' });
-      expect(setCounts(mixed)).toEqual(setCounts(core));
-      expect(activeSetBonuses(mixed)).toEqual(activeSetBonuses(core));
-      expect(setStatBonuses(mixed)).toEqual(setStatBonuses(core));
-      expect(setTooltipLines(mixed)).toEqual(setTooltipLines(core));
+      expect(setProgress(mixed, 'mil_adventurer_2')).toMatchObject({ pieces: pieces + 2, total: 7 });
+      expect(setCounts(mixed).mil_adventurer_7).toBe(2);
     }
   });
 
@@ -81,15 +78,14 @@ describe('军衔套装和职业散件', () => {
     expect(qualifyingPieces(mixed, 'mil_adventurer_3')).toBe(4);
     expect(activeSetBonuses(mixed)).toEqual([
       { set: 'mil_adventurer_4', pieces: 2 }, { set: 'mil_adventurer_3', pieces: 4 },
-      { set: 'mil_adventurer_1', pieces: 5 },
     ]);
     expect(setStatBonuses(mixed)).toMatchObject({ lifesteal: .03, thornsMultiplier: 1 });
-    expect(setTooltipLines(mixed).filter(line => line.kind === 'effect' && line.active)).toHaveLength(3);
+    expect(setTooltipLines(mixed).filter(line => line.kind === 'effect' && line.active)).toHaveLength(2);
     expect(activeSetBonuses({ ...mixed, feet: 'dragonspawn_feet' })).toHaveLength(2);
     expect(activeSetBonuses({ head: mixed.head, hands: 'mil_mage_7_hands' })).toHaveLength(0);
   });
 
-  it('2/4/5 件效果逐级给出，提示行包含未激活说明', () => {
+  it('2/4/6 件效果逐级给出，提示行包含未激活说明', () => {
     const four = gear('mil_adventurer_3', 4);
     expect(activeSetBonuses(four).map(effect => effect.pieces)).toEqual([2, 4]);
     const lines = setTooltipLines(four);

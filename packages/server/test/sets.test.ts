@@ -155,10 +155,10 @@ describe('服务器端套装效果', () => {
     expect(s.player.setRuntime.oathShield).toBeLessThan(shield);
   });
 
-  it('尉官破军 5 件在 PvE 致命伤时免死并恢复到 15%', () => {
+  it('尉官破军 6 件在 PvE 致命伤时免死并恢复到 15%', () => {
     const s = setup({
       head: 'mil_adventurer_3_head', chest: 'mil_adventurer_3_chest', hands: 'mil_adventurer_3_hands',
-      legs: 'mil_adventurer_3_legs', feet: 'mil_adventurer_3_feet',
+      legs: 'mil_adventurer_3_legs', feet: 'mil_adventurer_3_feet', shoulders: 'mil_adventurer_3_shoulders',
     });
     const monster = s.spawn(52);
     s.player.hp = 1;
@@ -169,10 +169,10 @@ describe('服务器端套装效果', () => {
     expect(s.messages).toContainEqual(expect.objectContaining({ t: 'setFx', effect: 'lastStand' }));
   });
 
-  it('校官征服 5 件在低血量进入龙血，吸血提高', () => {
+  it('校官征服 6 件在低血量进入龙血，吸血提高', () => {
     const s = setup({
       head: 'mil_adventurer_4_head', chest: 'mil_adventurer_4_chest', hands: 'mil_adventurer_4_hands',
-      legs: 'mil_adventurer_4_legs', feet: 'mil_adventurer_4_feet',
+      legs: 'mil_adventurer_4_legs', feet: 'mil_adventurer_4_feet', shoulders: 'mil_adventurer_4_shoulders',
     });
     s.player.hp = Math.floor(s.player.maxHp * .3);
     s.world.tick(50);
@@ -222,10 +222,10 @@ describe('服务器端套装效果', () => {
     expect(monster.brokenArmorUntil).toBe(1_000 + ARMOR_BREAK_MS + 2_000);
   });
 
-  it('列兵突击 5 件把破甲扩散给四米内的另一个怪物', () => {
+  it('列兵突击 6 件把破甲扩散给四米内的另一个怪物', () => {
     const s = setup({
       head: 'mil_adventurer_1_head', chest: 'mil_adventurer_1_chest', hands: 'mil_adventurer_1_hands',
-      legs: 'mil_adventurer_1_legs', feet: 'mil_adventurer_1_feet',
+      legs: 'mil_adventurer_1_legs', feet: 'mil_adventurer_1_feet', shoulders: 'mil_adventurer_1_shoulders',
     }, () => 0);
     const target = s.spawn(51);
     const other = s.spawn(53);

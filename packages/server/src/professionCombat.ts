@@ -107,7 +107,7 @@ export function rangerMultiplier(p: Player, target: Character, now: number, sets
   const controlled = (target.stunnedUntil ?? 0) > now || (target.frostUntil ?? 0) > now;
   const haste = (p.profession.hasteUntil ?? 0) > now;
   return moving
-    * (marked ? hasSetEffect(sets, 'falcon', 5) ? 1.2 : 1.15 : 1)
+    * (marked ? hasSetEffect(sets, 'falcon', 6) ? 1.2 : 1.15 : 1)
     * (controlled ? RANGER_CONTROLLED_MULTIPLIER : 1)
     * (haste ? RANGER_HASTE_DAMAGE_MULTIPLIER : 1);
 }
@@ -119,14 +119,14 @@ export function techniqueDamage(p: Player, target: Character, skill: Technique, 
   if (p.classId === 'archer') multiplier *= rangerMultiplier(p, target, now, sets);
   if (synergyMultiplier !== 1) multiplier *= synergyMultiplier;
   if (sparkBonus) multiplier *= 1 + sparkBonus * (target.kind === 'player' ? SPARK_PVP_MULTIPLIER : 1);
-  if (skill === 'shieldBash' && hasSetEffect(sets, 'dragonvow', 5)) multiplier *= 1.25;
+  if (skill === 'shieldBash' && hasSetEffect(sets, 'dragonvow', 6)) multiplier *= 1.25;
   if (skill === 'shieldBash' && p.classId === 'adventurer' && p.battleShoutUntil > now) multiplier *= WARRIOR_SHIELD_BASH_SHOUT_MULTIPLIER;
   if ((skill === 'shieldBash' || skill === 'whirlwind') && p.classId === 'adventurer' && (target.bleed?.until ?? 0) > now) {
     multiplier *= REND_BLEED_SYNERGY_MULTIPLIER;
   }
-  if (skill === 'holyShock' && hasSetEffect(sets, 'templar', 5)) multiplier *= 1.2;
+  if (skill === 'holyShock' && hasSetEffect(sets, 'templar', 6)) multiplier *= 1.2;
   if (skill === 'holyShock' && (target.stunnedUntil ?? 0) > now) multiplier *= KNIGHT_HOLY_SHOCK_STUN_MULTIPLIER;
-  if (skill === 'flurry' && hasSetEffect(sets, 'shadow', 5)) multiplier *= 1.15;
+  if (skill === 'flurry' && hasSetEffect(sets, 'shadow', 6)) multiplier *= 1.15;
   if (target.kind === 'player' && def.targets > 1) multiplier *= .75;
   return Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * multiplier));
 }

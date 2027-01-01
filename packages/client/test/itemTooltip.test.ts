@@ -243,7 +243,7 @@ describe('物品属性提示数据', () => {
     expect(buildItemTooltip({ item: 'cloth_feet_2' }).set).toBeUndefined();
   });
 
-  it('法师套装提示按 2／4／5 件点亮并显示军衔门槛', () => {
+  it('法师套装提示按 2／4／6 件点亮并显示军衔门槛', () => {
     const model = buildItemTooltip({ item: 'mil_mage_1_head' }, {
       head: 'mil_mage_1_head',
       chest: 'mil_mage_1_chest',
@@ -257,11 +257,11 @@ describe('物品属性提示数据', () => {
     const mixed = buildItemTooltip({ item: 'mil_mage_1_head' }, {
       chest: 'mil_mage_7_chest', hands: 'mil_mage_5_hands', legs: 'mil_mage_4_legs', feet: 'mil_mage_2_feet',
     });
-    expect(mixed.set?.progress).toBe('5/5（含高阶 4 件）');
-    expect(mixed.set?.bonuses.filter(b => b.active).map(b => b.pieces)).toEqual([5]);
-    expect(model.set?.progress).toBe('2/5');
-    expect(model.set).toMatchObject({ name: '列兵秘法', pieces: 2, total: 5 });
-    expect(model.set!.bonuses.map(bonus => [bonus.pieces, bonus.active])).toEqual([[2, true], [4, false], [5, false]]);
+    expect(mixed.set?.progress).toBe('5/7（含高阶 4 件）');
+    expect(mixed.set?.bonuses.filter(b => b.active).map(b => b.pieces)).toEqual([]);
+    expect(model.set?.progress).toBe('2/7');
+    expect(model.set).toMatchObject({ name: '列兵秘法', pieces: 2, total: 7 });
+    expect(model.set!.bonuses.map(bonus => [bonus.pieces, bonus.active])).toEqual([[2, true], [4, false], [6, false]]);
     expect(model.set!.bonuses[0]!.description).toContain('奥术爆破伤害 +10%');
   });
 

@@ -7,6 +7,9 @@ import type { ArmorSlot, EquipSlot, Equipment, ItemId } from './items';
 /** 只有这五个部位激活套装效果和光效。军装和职业散件另有同款护肩、腰带。 */
 export const SET_PIECE_SLOTS = ['head', 'chest', 'hands', 'legs', 'feet'] as const satisfies readonly EquipSlot[];
 export type SetPieceSlot = (typeof SET_PIECE_SLOTS)[number];
+/** 军装七件全部计入套装件数（含护肩和腰带）；拾荒者仍只有五件。 */
+export const MILITARY_SET_SLOTS = ['head', 'shoulders', 'chest', 'hands', 'belt', 'legs', 'feet'] as const satisfies readonly EquipSlot[];
+export type MilitarySetSlot = (typeof MILITARY_SET_SLOTS)[number];
 
 export const WARRIOR_SERIES_IDS = ['pioneer', 'garrison', 'windstalker', 'breaker', 'oathkeeper', 'dragonspawn'] as const;
 /** 法师与战士的六档散件同阶同掉率，但走独立的职业掉落池。 */
@@ -41,7 +44,7 @@ export const CLASS_SETS = classSets();
 export const MILITARY_SET_IDS = CHARACTER_CLASSES.flatMap(role => CLASS_SETS[role]);
 export const SET_IDS: readonly SetId[] = [...MILITARY_SET_IDS, 'scavenger'];
 
-export type SetPieceCount = 2 | 3 | 4 | 5;
+export type SetPieceCount = 2 | 3 | 4 | 5 | 6;
 export const SCAVENGER_ITEMS = [
   'scavenger_head', 'scavenger_chest', 'scavenger_hands', 'scavenger_legs', 'scavenger_feet',
 ] as const satisfies readonly ItemId[];
@@ -181,62 +184,62 @@ const effectsByKey: Partial<Record<ArmorSeriesId, readonly SetEffectDef[]>> = {
   breaker: [
     { pieces: 2, name: '乘隙', text: '对破甲目标造成的伤害 +8%。' },
     { pieces: 4, name: '裂甲', text: '破甲打击的破甲持续时间 +2 秒。' },
-    { pieces: 5, name: SET_FX_LABELS.breakerSpread, text: '对破甲目标造成伤害时，25% 概率让 4 米内另一个敌人破甲 3 秒，6 秒冷却；切磋中不扩散。' },
+    { pieces: 6, name: SET_FX_LABELS.breakerSpread, text: '对破甲目标造成伤害时，25% 概率让 4 米内另一个敌人破甲 3 秒，6 秒冷却；切磋中不扩散。' },
   ],
   oathkeeper: [
     { pieces: 2, name: '守桥誓约', text: '受到首领和精锐的伤害 -8%。' },
     { pieces: 4, name: SET_FX_LABELS.oathShield, text: '每 12 秒获得可吸收 6% 最大生命的护盾，持续 10 秒，不叠加。' },
-    { pieces: 5, name: SET_FX_LABELS.lastStand, text: '受到致命伤害时免疫本次伤害，生命恢复到 15%，并获得 2 秒 30% 减伤；90 秒冷却。只对 PvE 生效，切磋和 PvP 不触发。' },
+    { pieces: 6, name: SET_FX_LABELS.lastStand, text: '受到致命伤害时免疫本次伤害，生命恢复到 15%，并获得 2 秒 30% 减伤；90 秒冷却。只对 PvE 生效，切磋和 PvP 不触发。' },
   ],
   dragonspawn: [
     { pieces: 2, name: '龙血', text: '吸血 +3%。' },
     { pieces: 4, name: '逆鳞', text: '反甲伤害 +50%，反甲造成的破甲 +1 秒。' },
-    { pieces: 5, name: SET_FX_LABELS.dragonBlood, text: '生命低于 35% 时进入 6 秒龙血：吸血 +8%、反甲 +100%、攻击间隔 -10%；60 秒冷却。PvP 效果减半，切磋不触发。' },
+    { pieces: 6, name: SET_FX_LABELS.dragonBlood, text: '生命低于 35% 时进入 6 秒龙血：吸血 +8%、反甲 +100%、攻击间隔 -10%；60 秒冷却。PvP 效果减半，切磋不触发。' },
   ],
   riftweaver: [
     { pieces: 2, name: '裂界', text: '奥术爆破伤害 +10%。' },
     { pieces: 4, name: '扩界', text: '奥术爆破半径 +0.5 米，目标上限 +1。' },
-    { pieces: 5, name: SET_FX_LABELS.riftEcho, text: '奥术爆破命中至少 2 个敌人时，按各目标实际扣血的 25% 追加一次伤害，PvP 为 20%。护盾全额吸收时该目标不受回响伤害。回响不暴击，不触发吸血、反甲和词条。' },
+    { pieces: 6, name: SET_FX_LABELS.riftEcho, text: '奥术爆破命中至少 2 个敌人时，按各目标实际扣血的 25% 追加一次伤害，PvP 为 20%。护盾全额吸收时该目标不受回响伤害。回响不暴击，不触发吸血、反甲和词条。' },
   ],
   moonveil: [
     { pieces: 2, name: '月幕', text: '护甲 +12%。' },
     { pieces: 4, name: '月之护盾', text: '奥术护盾的吸收量 +8% 最大生命，持续时间 +1 秒。' },
-    { pieces: 5, name: SET_FX_LABELS.moonRevive, text: '受到致命伤害时，若法力 ≥30，消耗 30 法力，免疫本次伤害并恢复到 20% 最大生命；90 秒冷却。只对 PvE 生效，切磋和 PvP 不触发。' },
+    { pieces: 6, name: SET_FX_LABELS.moonRevive, text: '受到致命伤害时，若法力 ≥30，消耗 30 法力，免疫本次伤害并恢复到 20% 最大生命；90 秒冷却。只对 PvE 生效，切磋和 PvP 不触发。' },
   ],
   sundrake: [
     { pieces: 2, name: '曜龙鳞光', text: '法术伤害 +6%。' },
     { pieces: 4, name: '低焰', text: '生命低于 50% 时，法术伤害 +8%。' },
-    { pieces: 5, name: SET_FX_LABELS.sundrake, text: '受到伤害后仍存活且生命低于 35% 时，进入 6 秒曜龙：法术伤害 +20%、法力消耗 -50%、法术暴击率 +10%；60 秒冷却。PvP 效果减半，切磋不触发。' },
+    { pieces: 6, name: SET_FX_LABELS.sundrake, text: '受到伤害后仍存活且生命低于 35% 时，进入 6 秒曜龙：法术伤害 +20%、法力消耗 -50%、法术暴击率 +10%；60 秒冷却。PvP 效果减半，切磋不触发。' },
   ],
   templar: [
     { pieces: 2, name: '初显', text: '护甲 +12%。' },
     { pieces: 4, name: '共鸣', text: '伤害仇恨 +15%。' },
-    { pieces: 5, name: '觉醒', text: '圣光冲击伤害 +20%。' },
+    { pieces: 6, name: '觉醒', text: '圣光冲击伤害 +20%。' },
   ],
   dawn: [
     { pieces: 2, name: '初显', text: '护甲 +15%。' },
     { pieces: 4, name: '共鸣', text: '休息时生命回复 +4/秒。' },
-    { pieces: 5, name: '觉醒', text: '守护誓言和神圣壁垒吸收量 +20%。' },
+    { pieces: 6, name: '觉醒', text: '守护誓言和神圣壁垒吸收量 +20%。' },
   ],
   dragonvow: [
     { pieces: 2, name: '初显', text: '首领减伤 8%。' },
     { pieces: 4, name: '共鸣', text: '护甲 +16%。' },
-    { pieces: 5, name: '觉醒', text: '盾击伤害 +25%。' },
+    { pieces: 6, name: '觉醒', text: '盾击伤害 +25%。' },
   ],
   shadow: [
     { pieces: 2, name: '初显', text: '暴击率 +5%。' },
     { pieces: 4, name: '共鸣', text: '暴击伤害 +10%。' },
-    { pieces: 5, name: '觉醒', text: '疾风连射伤害 +15%。' },
+    { pieces: 6, name: '觉醒', text: '疾风连射伤害 +15%。' },
   ],
   falcon: [
     { pieces: 2, name: '初显', text: '护甲 +10%。' },
     { pieces: 4, name: '共鸣', text: '标记时长 +2 秒。' },
-    { pieces: 5, name: '觉醒', text: '猎人印记增伤额外提高 5 个百分点。' },
+    { pieces: 6, name: '觉醒', text: '猎人印记增伤额外提高 5 个百分点。' },
   ],
   dragonfang: [
     { pieces: 2, name: '初显', text: '吸血 +3%。' },
     { pieces: 4, name: '共鸣', text: '普攻额外恢复 2 专注。' },
-    { pieces: 5, name: '觉醒', text: '弓、手枪和魔铳的普通攻击间隔缩短 10%。' },
+    { pieces: 6, name: '觉醒', text: '弓、手枪和魔铳的普通攻击间隔缩短 10%。' },
   ],
 };
 
@@ -292,20 +295,20 @@ export function setForItem(item: ItemId | undefined): SetId | undefined {
 /** 只统计五个防具位，混搭时每套分别计数。 */
 export function setCounts(gear: Equipment): Record<SetId, number> {
   const counts = emptySetCounts();
-  for (const slot of SET_PIECE_SLOTS) {
+  for (const slot of MILITARY_SET_SLOTS) {
     const id = setForItem(gear[slot]);
     if (id) counts[id]++;
   }
   return counts;
 }
 
-export type MilitaryThreshold = 2 | 4 | 5;
+export type MilitaryThreshold = 2 | 4 | 6;
 export type SetEffects = Partial<Record<MilitaryThreshold, EquipmentSetDef>>;
 
 /** 每个阈值单独选同职业第 N 高的军装。不能把五件效果倒推成同档二件、四件。 */
 export function setEffects(gear: Equipment): SetEffects {
   const byClass = new Map<CharacterClass, EquipmentSetDef[]>();
-  for (const slot of SET_PIECE_SLOTS) {
+  for (const slot of MILITARY_SET_SLOTS) {
     const id = setForItem(gear[slot]);
     if (!id || id === 'scavenger') continue;
     const def = EQUIPMENT_SETS[id], role = def.classOnly!;
@@ -316,7 +319,7 @@ export function setEffects(gear: Equipment): SetEffects {
   const result: SetEffects = {};
   for (const group of byClass.values()) {
     group.sort((a, b) => b.tier - a.tier);
-    for (const n of [2, 4, 5] as const) {
+    for (const n of [2, 4, 6] as const) {
       const candidate = group[n - 1];
       if (candidate && candidate.tier > (result[n]?.tier ?? 0)) result[n] = candidate;
     }
@@ -330,7 +333,7 @@ export function hasSetEffect(active: SetEffects, key: ArmorSeriesId, pieces: Mil
 
 export function activeSetBonuses(gear: Equipment): { set: SetId; pieces: SetPieceCount }[] {
   const sources = setEffects(gear), active: { set: SetId; pieces: SetPieceCount }[] = [];
-  for (const pieces of [2, 4, 5] as const) {
+  for (const pieces of [2, 4, 6] as const) {
     const source = sources[pieces];
     if (source) active.push({ set: source.id, pieces });
   }
@@ -342,7 +345,7 @@ export function activeSetBonuses(gear: Equipment): { set: SetId; pieces: SetPiec
 /** 高阶可计入低阶的件数，但只点亮实际结算的那一档。 */
 export function qualifyingPieces(gear: Equipment, id: SetId): number {
   const def = EQUIPMENT_SETS[id];
-  return SET_PIECE_SLOTS.filter(slot => {
+  return (id === 'scavenger' ? SET_PIECE_SLOTS : MILITARY_SET_SLOTS).filter(slot => {
     const other = setForItem(gear[slot]);
     return other && EQUIPMENT_SETS[other].classOnly === def.classOnly && EQUIPMENT_SETS[other].tier >= def.tier;
   }).length;
@@ -351,13 +354,13 @@ export function qualifyingPieces(gear: Equipment, id: SetId): number {
 export const setOf = setForItem;
 export function setPieces(gear: Equipment, id: SetId): number {
   let count = 0;
-  for (const slot of SET_PIECE_SLOTS) if (setForItem(gear[slot]) === id) count++;
+  for (const slot of (id === 'scavenger' ? SET_PIECE_SLOTS : MILITARY_SET_SLOTS)) if (setForItem(gear[slot]) === id) count++;
   return count;
 }
 /** 高阶计入进度时注明折算件数，以免将低档 5/5 误读为穿齐五件同名装备。 */
 export function setProgress(gear: Equipment, id: SetId) {
   const pieces = qualifyingPieces(gear, id), higher = pieces - setPieces(gear, id);
-  const total = SET_PIECE_SLOTS.length;
+  const total = id === 'scavenger' ? SET_PIECE_SLOTS.length : MILITARY_SET_SLOTS.length;
   const progress = pieces + '/' + total + (higher ? '（含高阶 ' + higher + ' 件）' : '');
   return { pieces, total, progress } as const;
 }
@@ -430,22 +433,22 @@ export interface SetTooltipLine {
   readonly set: SetId;
   readonly name: string;
   readonly pieces: number;
-  readonly total: 5;
+  readonly total: number;
   readonly text: string;
   readonly active: boolean;
   readonly kind: 'header' | 'effect';
 }
 
-/** 提示框按套装分组；同一套的 2/4/5 件效果逐条给出，未达到的也能看到。 */
+/** 提示框按套装分组；军装按 2/4/6 件、拾荒者按 3/5 件逐条给出。 */
 export function setTooltipLines(gear: Equipment): SetTooltipLine[] {
   const counts = setCounts(gear), active = activeSetBonuses(gear), lines: SetTooltipLine[] = [];
   for (const id of SET_IDS) {
     if (!counts[id]) continue;
     const { pieces, total, progress } = setProgress(gear, id);
     const def = EQUIPMENT_SETS[id];
-    lines.push({ set: id, name: def.name, pieces, total, text: `${def.name} ${progress}`, active: pieces >= 5, kind: 'header' });
+    lines.push({ set: id, name: def.name, pieces, total, text: `${def.name} ${progress}`, active: pieces >= (def.effects.at(-1)?.pieces ?? total), kind: 'header' });
     for (const effect of def.effects) {
-      lines.push({ set: id, name: effect.name, pieces: effect.pieces, total: 5, text: effect.text,
+      lines.push({ set: id, name: effect.name, pieces: effect.pieces, total, text: effect.text,
         active: active.some(b => b.set === id && b.pieces === effect.pieces), kind: 'effect' });
     }
   }

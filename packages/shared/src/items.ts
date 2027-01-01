@@ -110,6 +110,7 @@ export type ItemId =
   | 'cloth_chest_4' | 'leather_chest_4' | 'plate_chest_4'
   | 'rations' | 'concentrated_potion' | 'treasure_scroll' | 'fire_resist_potion'
   | 'return_scroll_capital'
+  | 'mat_plank' | 'mat_plaster' | 'mat_stone' | 'mat_brick' | 'mat_tile' | 'mat_iron' | 'mat_glass'
   | 'refined_iron' | 'guard_bone' | 'rift_crystal' | 'dragon_ember' | 'teleport_sigil';
 
 /** 银狼卫的七件装备独立掉落，不占用军装套装。 */
@@ -261,6 +262,14 @@ function defineItems(): Record<ItemId, ItemDef> {
       { runeDrop: { kind, tier }, quality: tier === 1 ? 'fine' : 'rare', discardable: false });
   }
   add('gold', '金币', { maxCount: 999_999_999 });
+  const buildingMaterial = { stackSize: 99 } as const;
+  add('mat_plank', '木板', { ...buildingMaterial, buyPrice: 3 });
+  add('mat_plaster', '灰泥', { ...buildingMaterial, buyPrice: 3 });
+  add('mat_stone', '石料', { ...buildingMaterial, buyPrice: 4 });
+  add('mat_brick', '红石', { ...buildingMaterial, buyPrice: 5 });
+  add('mat_tile', '顶片', { ...buildingMaterial, buyPrice: 6 });
+  add('mat_iron', '铁件', { ...buildingMaterial, buyPrice: 10 });
+  add('mat_glass', '玻璃', { ...buildingMaterial, buyPrice: 8 });
   add('potion', '治疗药水', { heal: POTION_HEAL, buyPrice: 15, sellPrice: 5 });
   add('battle_sigil', '战技徽记', {
     stackSize: 99,
@@ -556,7 +565,7 @@ function defineItems(): Record<ItemId, ItemDef> {
       add(suit.items[slot], suit.name + (extra ? trim[slot] : sets[material].parts[i]), {
         set, slot, material, armor, regen: source.regen, maxAffixes: 1, tier: suit.tier, quality: suit.quality,
         classOnly: suit.classOnly, sellPrice: 1, discardable: false,
-        description: extra ? suit.description + ' · 不计套装件数' : suit.description,
+        description: suit.description,
       });
     });
   }
@@ -954,7 +963,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   return {
     damage: Math.round(attackDamage(weapon, weapon ? (nativeWeapon ? enhance.mainHand ?? 0 : 0) : 0, role)
       * (1 + bonusStats.weaponDamagePct)),
-    interval: ((weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS) * (hasSetEffect(effects, 'dragonfang', 5) && isRangerWeapon(nativeGear) ? .9 : 1),
+    interval: ((weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS) * (hasSetEffect(effects, 'dragonfang', 6) && isRangerWeapon(nativeGear) ? .9 : 1),
     armor,
     campHealBonus,
     critRate: Math.min(AFFIX_CAPS.critRate, critRate),

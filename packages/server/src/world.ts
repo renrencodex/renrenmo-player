@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { attributeAccuracy, attributeStats, autoAttributesForLevel, monsterHitPercent, sumAttributes, learnedSkills, talentEffects, talentAvailable, talentSpent, talentPointsForLevel, nodeRank, dominantTalentSpec, learnTalentProblem, autoLearnTalentState, EMPTY_TALENT_STATE, readSkillRanks, skillPointsSpent, skillPointsAvailable, normalizeSkillRanks, skillPlanProblem, skillPlanLowered, skillResetCost, effectiveSkill, skillMastery, skillRankOf, ultimateForClass, isUltimateId, ARCANE_CHARGE_MAX, ULTIMATE_LEVEL, ULTIMATE_CHARGE_MAX, REVIVE_RANGE, REVIVE_CAST_MS, REVIVE_HEAL_FRACTION, REVIVE_INVULNERABLE_MS, REVIVE_WINDOW_MS, RAGE_MAX, HOLY_MAX, RAGE_GAIN_ATTACK, RAGE_GAIN_SKILL, RAGE_GAIN_HIT_TAKEN, HOLY_GAIN_ATTACK, HOLY_GAIN_SKILL, HOLY_GAIN_HIT_TAKEN, HOLY_GAIN_BLOCK, ULTIMATE_GAIN_HIT, ULTIMATE_GAIN_SKILL, ULTIMATE_GAIN_DAMAGE_TAKEN, ULTIMATE_GAIN_KILL } from '@mmo/shared';
 import type { TalentState, TalentStateMessage, AttributeAllocation, SkillRanks, SkillLevelStateMessage, ActionSkillId } from '@mmo/shared';
 import { MilitaryService } from './militaryService';
@@ -32,6 +32,15 @@ import { ARMOR_BREAK_MS, ARMOR_BREAK_MULTIPLIER, ARMOR_BREAK_MONSTER_MULTIPLIER,
   RANGER_HASTE_INTERVAL_MULTIPLIER,
   VOLLEY_RANGE, VOLLEY_HALF_ANGLE, VOLLEY_TARGETS, PIERCING_RANGE, PIERCING_HALF_WIDTH, PIERCING_TARGETS } from '@mmo/shared';
 import type { CombatMotion, SkillBusyReason, SkillErrorReason, UseErrorReason } from '@mmo/shared';
+import {
+  BUILDING_BLUEPRINT_IDS, BUILDING_MATERIAL_IDS, BUILDING_MATERIAL_ITEMS, BUILDING_PART_DEFS, BUILDING_SCHEMA_VERSION,
+  BuildingWorld, blueprintProblem, buildingZoneProblem, buildingPartSize, buildingWorldProblem,
+  encodeBuildingBlueprint, pieceIndexAtCell, pieceMaterialCost, pieceRefund,
+} from '@mmo/shared';
+import type {
+  BuildingBlueprint, BuildingClearRequest, BuildingPlaceRequest, BuildingRemoveRequest, BuildingSyncRequest,
+  BuildingWire, BuildingErrorReason, PlacedBuilding,
+} from '@mmo/shared';
 import { GrowthStats } from './growthStats';
 import { WorldInteractions } from './worldInteractions';
 import { DragonChallenge, dragonWorldKey } from './dragonChallenge';
@@ -224,7 +233,7 @@ import { MonsterAi } from './monsterAi';
 import type { AiHost } from './monsterAi';
 import type { CharacterState } from './characters';
 import { lootKey } from './pvpLoot';
-import type { LootStack, LootTransfer, SavedLootStack } from './pvpLoot';
+import type { BuildingChange, LootStack, LootTransfer, SavedLootStack } from './pvpLoot';
 import { planPvpLoss } from './pvpLoss';
 import type { WorldCompute, PathJob, PathResult } from './compute';
 import { Durations, WorldProfile } from './metrics';
@@ -361,6 +370,7 @@ const DT = 1 / TICK_RATE;
 const DROP_CELL_SIZE = Math.max(2, PICKUP_RADIUS);
 /** 掉落物离尸体至少这么远，免得和尸体叠在一起看不清。 */
 const DROP_SCATTER_MIN = 0.5;
+const BUILDING_ACTION_RANGE = 8;
 /** 世界地图打开期间重新采集怪物标记的间隔；只推给正在看地图的玩家。 */
 const MAP_MONSTER_REFRESH_MS = 2000;
 const DISCONNECTED: Connection = { send() {} };
@@ -423,6 +433,7 @@ export class World {
   private relicGuard?: Monster;
   readonly chat: WorldChat;
   readonly map: GameMap;
+  readonly buildings: BuildingWorld;
   readonly growth = new GrowthStats();
   readonly stats: WorldStats = {
     pathfinds: 0,
@@ -563,8 +574,9 @@ export class World {
     this.questSites = patrolSites(map);
     this.patrolPoints = Object.entries(this.questSites) as [PatrolSiteId, Point][];
     this.storySites = map.sites?.story ?? placeStorySites(map);
-    this.pathfinder = new Pathfinder(map);
-    this.monsterPathfinder = new Pathfinder(withSafeZonesBlocked(map, this.villages));
+    this.buildings = new BuildingWorld(map);
+    this.pathfinder = new Pathfinder(map, this.buildings);
+    this.monsterPathfinder = new Pathfinder(withSafeZonesBlocked(map, this.villages), this.buildings);
     this.aoi = new AoiGrid(map.size, AOI_CELL_SIZE);
     this.monsterHomes = new AoiGrid(map.size, AOI_CELL_SIZE);
     this.parties = new Parties({
@@ -1293,6 +1305,246 @@ export class World {
     this.players.delete(id);
     this.chat.remove(player);
     this.entities.delete(id);
+  }
+
+  /** 启动时恢复主世界建筑与清除记录，并把动态覆盖同步给寻路线程。 */
+  restoreBuildings(data: { buildings: readonly PlacedBuilding[]; cleared: readonly { x: number; z: number }[] }): void {
+    this.buildings.restoreCleared(data.cleared);
+    for (const building of data.buildings) {
+      if (!this.buildings.building(building.id)) this.buildings.addBuilding(building);
+    }
+    this.compute?.updateBuildingOverlay?.(this.buildings.overlaySnapshot());
+    this.buildings.takeOverlayChanges();
+  }
+
+  private syncBuildingOverlay(): void {
+    this.compute?.updateBuildingOverlay?.(this.buildings.takeOverlayChanges());
+  }
+
+  private buildingWire(building: PlacedBuilding): BuildingWire {
+    return {
+      id: building.id,
+      ownerCharacterId: building.ownerCharacterId,
+      originX: building.originX,
+      originZ: building.originZ,
+      revision: building.revision,
+      blueprint: Buffer.from(encodeBuildingBlueprint(building.blueprint)).toString('base64'),
+    };
+  }
+
+  private buildingReject(p: Player, requestId: number, reason: BuildingErrorReason, text?: string): false {
+    p.conn.send({ t: 'buildingResult', requestId, ok: false, reason, ...(text ? { text } : {}) });
+    return false;
+  }
+
+  private nearBuilding(p: Player, x: number, z: number, w: number, d: number, range = BUILDING_ACTION_RANGE): boolean {
+    const nx = Math.min(x + w, Math.max(x, p.x));
+    const nz = Math.min(z + d, Math.max(z, p.z));
+    return Math.hypot(nx - p.x, nz - p.z) <= range;
+  }
+
+  private buildingBusy(p: Player, now: number): BuildingErrorReason | null {
+    if (p.dead) return 'dead';
+    if (p.disconnectedUntil !== null || p.lootWrites) return 'busy';
+    if (p.moving || p.path || p.pendingTarget || p.pathJobSeq !== null || p.motion || p.queued) return 'busy';
+    if (p.mageCast || p.profession.sequence || p.firearm.reloadUntil !== null || p.returnCast || p.work) return 'busy';
+    if (this.duels.opponentId(p.id) || this.relics.hasOrAcquiring(p)) return 'busy';
+    if ((p.lastCombatAt !== p.enteredWorldAt && now - p.lastCombatAt < REGEN_DELAY_MS) ||
+      now - p.lastPvpAt < PVP_DISCONNECT_MS) return 'combat';
+    return null;
+  }
+
+  buildingSync(id: number, request: BuildingSyncRequest): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    const seen = new Set<string>();
+    const buildings: BuildingWire[] = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      for (const building of this.buildings.buildingsInChunk(request.cx + dx, request.cz + dz)) {
+        if (seen.has(building.id)) continue;
+        seen.add(building.id);
+        buildings.push(this.buildingWire(building));
+      }
+    }
+    const cleared = [...this.buildings.clearedCells()].sort((a, b) => a - b);
+    p.conn.send({ t: 'buildingChunk', cx: request.cx, cz: request.cz, version: this.buildings.version,
+      buildings, cleared });
+  }
+
+  buildingPlace(id: number, request: BuildingPlaceRequest, now: number): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    const busy = this.buildingBusy(p, now);
+    if (busy) return this.buildingReject(p, request.requestId, busy);
+    const existing = request.buildingId ? this.buildings.building(request.buildingId) : undefined;
+    if (request.buildingId && !existing) return this.buildingReject(p, request.requestId, 'missing');
+    if (existing && existing.ownerCharacterId !== p.characterId) return this.buildingReject(p, request.requestId, 'notOwner');
+    if (BUILDING_PART_DEFS[request.part].blueprint !== 'base') {
+      return this.buildingReject(p, request.requestId, 'invalid', '图样尚未解锁');
+    }
+    let originX: number, originZ: number, localX: number, localZ: number;
+    if (existing) {
+      originX = existing.originX; originZ = existing.originZ;
+      localX = request.x - originX; localZ = request.z - originZ;
+      const size = 12;
+      if (localX < 0 || localZ < 0 || localX >= size || localZ >= size) {
+        return this.buildingReject(p, request.requestId, 'bounds', '这里超出营建范围');
+      }
+    } else {
+      originX = request.x; originZ = request.z; localX = 0; localZ = 0;
+    }
+    const piece = {
+      part: request.part, material: request.material, tone: request.tone,
+      x: localX, y: request.y, z: localZ, rotation: request.rotation,
+    };
+    const [pieceWidth, , pieceDepth] = buildingPartSize(piece.part, piece.rotation);
+    if (!this.nearBuilding(p, originX + localX, originZ + localZ, pieceWidth, pieceDepth)) {
+      return this.buildingReject(p, request.requestId, 'range', '离营建位置太远');
+    }
+    const next: BuildingBlueprint = existing
+      ? { ...existing.blueprint, pieces: [...existing.blueprint.pieces, piece] }
+      : { version: BUILDING_SCHEMA_VERSION, pieces: [piece] };
+    const structure = blueprintProblem(next, {
+      unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false, allowEmpty: false,
+    });
+    if (structure) return this.buildingReject(p, request.requestId,
+      structure.code === 'bounds' ? 'bounds' : 'invalid', structure.message);
+    const candidate = { originX, originZ, blueprint: next };
+    const others = this.buildings.list().filter(item => item.id !== existing?.id);
+    const placement = buildingWorldProblem(this.map, others, candidate, {
+      unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false, cleared: this.buildings.clearedCells(),
+    });
+    if (placement) {
+      const reason: BuildingErrorReason = placement.code === 'mapBounds' || placement.code === 'bounds' ||
+        placement.code === 'zoneBounds' ? 'bounds' : placement.code === 'bufferOverlap' ? 'conflict' : 'invalid';
+      return this.buildingReject(p, request.requestId, reason, placement.message);
+    }
+    const cost = pieceMaterialCost(piece);
+    const bag = { ...p.bag, slots: cloneSlots(p.bag.slots) };
+    for (const material of BUILDING_MATERIAL_IDS) {
+      const quantity = cost[material];
+      if (!quantity) continue;
+      const item = BUILDING_MATERIAL_ITEMS[material];
+      if ((bagTotals(bag)[item] ?? 0) < quantity) {
+        return this.buildingReject(p, request.requestId, 'material', '营建材料不足');
+      }
+      if (!takeFromBag(bag, item, quantity)) {
+        return this.buildingReject(p, request.requestId, 'material', '营建材料不足');
+      }
+    }
+    const buildingId = existing?.id ?? randomUUID();
+    const revision = existing ? existing.revision + 1 : 1;
+    const record: PlacedBuilding = {
+      id: buildingId, ownerCharacterId: p.characterId, originX, originZ, revision, blueprint: next,
+    };
+    p.bag = bag;
+    if (existing) this.buildings.replaceBuilding(record);
+    else this.buildings.addBuilding(record);
+    this.syncBuildingOverlay();
+    const change: BuildingChange = existing
+      ? { op: 'update', id: buildingId, mapSeed: this.map.seed, expectedRevision: existing.revision, revision, originX, originZ, blueprint: next }
+      : { op: 'create', id: buildingId, mapSeed: this.map.seed, originX, originZ, revision, blueprint: next };
+    this.transferLoot(p, { kind: 'building', change }, now, () => {
+      this.messages.broadcastAll({ t: 'buildingUpdated', building: this.buildingWire(record) });
+      p.conn.send({ t: 'buildingResult', requestId: request.requestId, ok: true, buildingId });
+    });
+    return true;
+  }
+
+  buildingRemove(id: number, request: BuildingRemoveRequest, now: number): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    const busy = this.buildingBusy(p, now);
+    if (busy) return this.buildingReject(p, request.requestId, busy);
+    const existing = this.buildings.building(request.buildingId);
+    if (!existing) return this.buildingReject(p, request.requestId, 'missing');
+    if (existing.ownerCharacterId !== p.characterId) return this.buildingReject(p, request.requestId, 'notOwner');
+    const localX = request.x - existing.originX, localZ = request.z - existing.originZ;
+    const index = pieceIndexAtCell(existing.blueprint, localX, request.y, localZ);
+    if (index < 0) return this.buildingReject(p, request.requestId, 'invalid', '这里没有可移除的体块');
+    const piece = existing.blueprint.pieces[index]!;
+    const [pieceWidth, , pieceDepth] = buildingPartSize(piece.part, piece.rotation);
+    if (!this.nearBuilding(p, existing.originX + piece.x, existing.originZ + piece.z, pieceWidth, pieceDepth)) {
+      return this.buildingReject(p, request.requestId, 'range', '离营建位置太远');
+    }
+    const refund = pieceRefund(piece);
+    const bag = { ...p.bag, slots: cloneSlots(p.bag.slots) };
+    for (const material of BUILDING_MATERIAL_IDS) {
+      const quantity = refund[material];
+      if (!quantity) continue;
+      const item = BUILDING_MATERIAL_ITEMS[material];
+      if (putInBag(bag, item, quantity) !== quantity) {
+        return this.buildingReject(p, request.requestId, 'bagFull', '行囊空间不足');
+      }
+    }
+    p.bag = bag;
+    const revision = existing.revision + 1;
+    const pieces = existing.blueprint.pieces.filter((_, index_) => index_ !== index);
+    if (!pieces.length) {
+      this.buildings.removeBuilding(existing.id);
+      this.syncBuildingOverlay();
+      const change: BuildingChange = {
+        op: 'remove', id: existing.id, mapSeed: this.map.seed, expectedRevision: existing.revision,
+      };
+      this.transferLoot(p, { kind: 'building', change }, now, () => {
+        this.messages.broadcastAll({ t: 'buildingRemoved', id: existing.id });
+        p.conn.send({ t: 'buildingResult', requestId: request.requestId, ok: true, buildingId: existing.id });
+      });
+      return true;
+    }
+    const next: BuildingBlueprint = { ...existing.blueprint, pieces };
+    const problem = blueprintProblem(next, { unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false, allowEmpty: false });
+    if (problem) return this.buildingReject(p, request.requestId, 'invalid', problem.message);
+    const record: PlacedBuilding = { ...existing, revision, blueprint: next };
+    this.buildings.replaceBuilding(record);
+    this.syncBuildingOverlay();
+    const change: BuildingChange = {
+      op: 'update', id: existing.id, mapSeed: this.map.seed, expectedRevision: existing.revision,
+      revision, originX: existing.originX, originZ: existing.originZ, blueprint: next,
+    };
+    this.transferLoot(p, { kind: 'building', change }, now, () => {
+      this.messages.broadcastAll({ t: 'buildingUpdated', building: this.buildingWire(record) });
+      p.conn.send({ t: 'buildingResult', requestId: request.requestId, ok: true, buildingId: existing.id });
+    });
+    return true;
+  }
+
+  buildingClear(id: number, request: BuildingClearRequest, now: number): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    const busy = this.buildingBusy(p, now);
+    if (busy) return this.buildingReject(p, request.requestId, busy);
+    if (Math.hypot(p.x - (request.x + .5), p.z - (request.z + .5)) > 5) {
+      return this.buildingReject(p, request.requestId, 'range', '离可清除目标太远');
+    }
+    const obstacle = this.map.obstacles.find(obstacle =>
+      (obstacle.kind === 'tree' || obstacle.kind === 'rock') &&
+      request.x >= obstacle.x && request.x < obstacle.x + obstacle.w &&
+      request.z >= obstacle.z && request.z < obstacle.z + obstacle.d);
+    if (!obstacle) return this.buildingReject(p, request.requestId, 'missing', '这里没有可清除的树木或石块');
+    const zone = buildingZoneProblem(this.map, { x: request.x, z: request.z, w: 1, d: 1 });
+    if (zone?.code === 'zoneProtected') {
+      return this.buildingReject(p, request.requestId, 'rejected', '附近有关键设施，不能清理');
+    }
+    const cellIndex = request.z * this.map.size + request.x;
+    if (this.buildings.clearedCells().has(cellIndex)) {
+      return this.buildingReject(p, request.requestId, 'missing');
+    }
+    const yieldItem = obstacle.kind === 'tree' ? BUILDING_MATERIAL_ITEMS.wood : BUILDING_MATERIAL_ITEMS.stone;
+    const bag = { ...p.bag, slots: cloneSlots(p.bag.slots) };
+    if (putInBag(bag, yieldItem, 1) !== 1) {
+      return this.buildingReject(p, request.requestId, 'bagFull', '行囊空间不足');
+    }
+    const changed = this.buildings.clearNature(obstacle);
+    if (!changed?.length) return this.buildingReject(p, request.requestId, 'missing');
+    p.bag = bag;
+    this.syncBuildingOverlay();
+    const change: BuildingChange = { op: 'clear', mapSeed: this.map.seed, cells: changed };
+    this.transferLoot(p, { kind: 'building', change }, now, () => {
+      this.messages.broadcastAll({ t: 'buildingCleared', cells: changed });
+      p.conn.send({ t: 'buildingResult', requestId: request.requestId, ok: true });
+    });
+    return true;
   }
 
   /**
@@ -2972,7 +3224,7 @@ export class World {
       const mates = this.allies(p).sort((a,b) => a.hp / a.maxHp - b.hp / b.maxHp || a.id - b.id);
       for (const recipient of skill === 'pledge' ? [mates[0] ?? p] : [p, ...mates]) {
         const shields = recipient.profession.shields ??= {};
-        const amount = Math.round(recipient.maxHp * (skill === 'pledge' ? .2 : .25) * (this.setActive(p,'dawn',5) ? 1.2 : 1));
+        const amount = Math.round(recipient.maxHp * (skill === 'pledge' ? .2 : .25) * (this.setActive(p,'dawn',6) ? 1.2 : 1));
         const old = shields[skill];
         if (!old || old.until <= now || old.amount <= amount) shields[skill] = { from: p.id, until: now + def.durationMs, amount };
         this.broadcastEffects(recipient, now);
@@ -3602,12 +3854,12 @@ export class World {
         p.magicElement = element;
       }
       // 全额吸收仍算命中，但该目标没有实际扣血，不能再消耗它的护盾或触发最低 1 点回响。
-      if (skill === 'arcaneBurst' && this.setActive(p, 'riftweaver', 5) && landedHits.length >= SET_RIFT_ECHO_MIN_TARGETS) {
+      if (skill === 'arcaneBurst' && this.setActive(p, 'riftweaver', 6) && landedHits.length >= SET_RIFT_ECHO_MIN_TARGETS) {
         for (const hit of landedHits) {
           if (hit.target.dead || hit.amount === 0) continue;
           const echo = Math.max(1, Math.round(hit.amount * (hit.pvp ? SET_RIFT_ECHO_PVP_DAMAGE_MULTIPLIER : SET_RIFT_ECHO_DAMAGE_MULTIPLIER)));
           const dealt = this.applySetDamage(p, hit.target, echo, now, 'riftEcho');
-          if (dealt > 0) this.setFx(p, 5, 'riftEcho', dealt);
+          if (dealt > 0) this.setFx(p, 6, 'riftEcho', dealt);
         }
       }
     }
@@ -5088,7 +5340,7 @@ export class World {
       if (!this.players.has(p.id) || p.dead) { profile?.playerState.finish(stateAt); continue; }
       const sets = this.effectsFor(p);
       if (sets[4]) this.updateSetShield(p, now);
-      if (sets[5]) this.updateDragonBlood(p, now);
+      if (sets[6]) this.updateDragonBlood(p, now);
       if (p.setRuntime.oathShieldUntil > 0 && p.setRuntime.oathShieldUntil <= now) {
         p.setRuntime.oathShield = 0;
         p.setRuntime.oathShieldUntil = 0;
@@ -5634,20 +5886,20 @@ export class World {
     return effects;
   }
 
-  private setActive(p: Player, key: ArmorSeriesId, pieces: 2 | 4 | 5): boolean {
+  private setActive(p: Player, key: ArmorSeriesId, pieces: 2 | 4 | 6): boolean {
     return hasSetEffect(this.effectsFor(p), key, pieces);
   }
 
   /** 曜龙觉醒时的法力折扣；PvP 只减 25%，切磋不享受。 */
   private mageManaCost(p: Player, skill: MageSpell, now: number, pvpTarget = false, duel = false): number {
     const base = this.skillEff(p, skill).manaCost ?? 0;
-    if (!this.setActive(p, 'sundrake', 5) || p.setRuntime.sundrakeUntil <= now) return base;
+    if (!this.setActive(p, 'sundrake', 6) || p.setRuntime.sundrakeUntil <= now) return base;
     const multiplier = duel ? 1 : pvpTarget ? SET_SUNDRAKE_PVP_COST_MULTIPLIER : SET_SUNDRAKE_COST_MULTIPLIER;
     return Math.max(1, Math.round(base * multiplier));
   }
 
   private sundrakeActive(p: Player, now: number): boolean {
-    return this.setActive(p, 'sundrake', 5) && p.setRuntime.sundrakeUntil > now;
+    return this.setActive(p, 'sundrake', 6) && p.setRuntime.sundrakeUntil > now;
   }
 
   private spellCritChance(p: Player, now: number, pvpTarget: boolean, duel: boolean): number {
@@ -5684,13 +5936,13 @@ export class World {
       p.setRuntime.oathShieldUntil = 0;
       p.setRuntime.nextOathShieldAt = Math.max(p.setRuntime.nextOathShieldAt, now + SET_OATH_SHIELD_INTERVAL_MS);
     }
-    if (!this.setActive(p, 'oathkeeper', 5)) p.setRuntime.lastStandUntil = 0;
-    if (!this.setActive(p, 'dragonspawn', 5)) p.setRuntime.dragonBloodUntil = 0;
-    if (!this.setActive(p, 'sundrake', 5)) p.setRuntime.sundrakeUntil = 0;
+    if (!this.setActive(p, 'oathkeeper', 6)) p.setRuntime.lastStandUntil = 0;
+    if (!this.setActive(p, 'dragonspawn', 6)) p.setRuntime.dragonBloodUntil = 0;
+    if (!this.setActive(p, 'sundrake', 6)) p.setRuntime.sundrakeUntil = 0;
     this.sendSetState(p, now);
   }
 
-  private setFx(p: Player, pieces: 4 | 5, effect: SetFxKind, amount?: number, nearby = false): void {
+  private setFx(p: Player, pieces: 4 | 6, effect: SetFxKind, amount?: number, nearby = false): void {
     const source = this.effectsFor(p)[pieces];
     if (!source) return;
     const msg: Extract<ServerMsg, { t: 'setFx' }> = { t: 'setFx', id: p.id, set: source.id, effect,
@@ -5701,7 +5953,7 @@ export class World {
 
   /** 脱下最后一件也要发送空状态，及时移除护盾和觉醒提示。 */
   private sendSetState(p: Player, now: number): void {
-    const runtime = p.setRuntime, five = this.effectsFor(p)[5];
+    const runtime = p.setRuntime, five = this.effectsFor(p)[6];
     const effects: { set: SetId; effect: SetFxKind; until: number }[] = [];
     if (five) {
       if (runtime.lastStandUntil > now) effects.push({ set: five.id, effect: 'lastStand', until: runtime.lastStandUntil });
@@ -5714,30 +5966,30 @@ export class World {
   }
 
   private dragonBloodActive(p: Player, now: number): boolean {
-    return this.setActive(p, 'dragonspawn', 5) && p.setRuntime.dragonBloodUntil > now;
+    return this.setActive(p, 'dragonspawn', 6) && p.setRuntime.dragonBloodUntil > now;
   }
 
   private updateDragonBlood(p: Player, now: number): void {
-    if (!this.setActive(p, 'dragonspawn', 5) || p.dead) return;
+    if (!this.setActive(p, 'dragonspawn', 6) || p.dead) return;
     if (p.setRuntime.dragonBloodUntil > now) return;
     if (p.setRuntime.dragonBloodReadyAt > now || p.hp <= 0 || p.hp / p.maxHp >= SET_DRAGON_BLOOD_THRESHOLD) return;
     // 切磋中的临时伤势不能触发龙血，即使受击者尚未选中对手或已取消选敌。
     if (this.duels.opponentId(p.id)) return;
     p.setRuntime.dragonBloodUntil = now + SET_DRAGON_BLOOD_MS;
     p.setRuntime.dragonBloodReadyAt = now + SET_DRAGON_BLOOD_COOLDOWN_MS;
-    this.setFx(p, 5, 'dragonBlood', undefined, true);
+    this.setFx(p, 6, 'dragonBlood', undefined, true);
     this.sendSetState(p, now);
   }
 
   /** 曜龙 5 件：受伤后仍存活且低于 35% 生命时进入觉醒；切磋不触发。 */
   private updateSundrake(p: Player, now: number): void {
-    if (!this.setActive(p, 'sundrake', 5) || p.dead) return;
+    if (!this.setActive(p, 'sundrake', 6) || p.dead) return;
     if (p.setRuntime.sundrakeUntil > now) return;
     if (p.setRuntime.sundrakeReadyAt > now || p.hp <= 0 || p.hp / p.maxHp >= SET_SUNDRAKE_THRESHOLD) return;
     if (this.duels.pair(p.id, p.targetId, now) || this.duels.opponentId(p.id) !== 0) return;
     p.setRuntime.sundrakeUntil = now + SET_SUNDRAKE_MS;
     p.setRuntime.sundrakeReadyAt = now + SET_SUNDRAKE_COOLDOWN_MS;
-    this.setFx(p, 5, 'sundrake', undefined, true);
+    this.setFx(p, 6, 'sundrake', undefined, true);
     this.sendSetState(p, now);
   }
 
@@ -6361,7 +6613,7 @@ export class World {
       }
     }
     // 两种护盾都先吸收，余下仍致命时才触发不屈誓约或月幕回生。
-    if (target.kind === 'player' && this.setActive(target, 'moonveil', 5) && !duel &&
+    if (target.kind === 'player' && this.setActive(target, 'moonveil', 6) && !duel &&
       this.duels.opponentId(target.id) === 0 && attacker.kind === 'monster' && amount >= target.hp &&
       target.mana >= SET_MOON_REVIVE_MANA && now >= target.setRuntime.moonReviveReadyAt) {
       const before = target.hp;
@@ -6371,11 +6623,11 @@ export class World {
       target.lastCombatAt = now;
       this.sendMana(target);
       this.messages.broadcastNear(target.id, { t: 'heal', id: target.id, amount: target.hp - before });
-      this.setFx(target, 5, 'moonRevive', target.hp - before, true);
+      this.setFx(target, 6, 'moonRevive', target.hp - before, true);
       this.sendSetState(target, now);
       return 0;
     }
-    if (target.kind === 'player' && this.setActive(target, 'oathkeeper', 5) && !duel &&
+    if (target.kind === 'player' && this.setActive(target, 'oathkeeper', 6) && !duel &&
       attacker.kind === 'monster' && amount >= target.hp && now >= target.setRuntime.lastStandReadyAt) {
       const before = target.hp;
       target.hp = Math.max(1, Math.round(target.maxHp * SET_LAST_STAND_HEAL_FRACTION));
@@ -6383,7 +6635,7 @@ export class World {
       target.setRuntime.lastStandReadyAt = now + SET_LAST_STAND_COOLDOWN_MS;
       target.lastCombatAt = now;
       this.messages.broadcastNear(target.id, { t: 'heal', id: target.id, amount: target.hp - before });
-      this.setFx(target, 5, 'lastStand', target.hp - before, true);
+      this.setFx(target, 6, 'lastStand', target.hp - before, true);
       this.sendSetState(target, now);
       return 0;
     }
@@ -6601,7 +6853,7 @@ export class World {
 
   /** 碎甲连锁把破甲扩散给 4 米内另一个敌人；切磋中不扩散。 */
   private spreadBreakerArmor(p: Player, target: Character, now: number): void {
-    if (!this.setActive(p, 'breaker', 5) || this.duels.pair(p.id, target.id, now)) return;
+    if (!this.setActive(p, 'breaker', 6) || this.duels.pair(p.id, target.id, now)) return;
     if ((target.brokenArmorUntil ?? 0) <= now || now < p.setRuntime.breakerSpreadReadyAt) return;
     if (this.setRandom() >= SET_BREAKER_SPREAD_CHANCE) return;
     let other: Monster | undefined;
@@ -6617,7 +6869,7 @@ export class World {
     other.brokenArmorUntil = now + SET_BREAKER_SPREAD_MS;
     p.setRuntime.breakerSpreadReadyAt = now + SET_BREAKER_SPREAD_COOLDOWN_MS;
     this.broadcastEffects(other, now);
-    this.setFx(p, 5, 'breakerSpread', undefined, true);
+    this.setFx(p, 6, 'breakerSpread', undefined, true);
   }
 
 

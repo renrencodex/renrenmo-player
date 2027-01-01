@@ -52,7 +52,7 @@ describe('战团导师和军装存档', () => {
         expect(messages).toContainEqual(expect.objectContaining({ t: 'militaryCraftResult', requestId, ok: true }));
         expect(world.equip(id, item, p.bag.slots.findIndex(s => s?.item === item), requestId)).toBe(true);
         expect(activeSetBonuses(p.publishedEquipment)).toEqual(
-          [2, 4, 5].filter(n => n <= i + 1).map(pieces => ({ set, pieces })));
+          [2, 4, 6].filter(n => n <= i + 1).map(pieces => ({ set, pieces })));
       }
       expect(bagTotals(p.bag)).toEqual({});
       expect(p.publishedMerit).toEqual({ balance: 0, earned: 500 });
@@ -62,7 +62,7 @@ describe('战团导师和军装存档', () => {
       expect(messages.find(m => m.t === 'inv')).toMatchObject({ equipment: gear, gold: 0 });
       expect(messages.find(m => m.t === 'militaryStatus')).toMatchObject({ status: { total, rank: grade.rank } });
       expect(p.stats.armor).toBe(armor);
-      expect(activeSetBonuses(p.publishedEquipment)).toEqual([2, 4, 5].map(pieces => ({ set, pieces })));
+      expect(activeSetBonuses(p.publishedEquipment)).toEqual([2, 4, 6].map(pieces => ({ set, pieces })));
     }
   });
 
@@ -253,13 +253,17 @@ describe('战团导师和军装存档', () => {
   });
 
   it('跨档混穿只触发对应件数的效果，卸掉关键件后立即清盾', () => {
-    const s = setup({ total: 3000, level: 30, gear: { ...EQUIPMENT_SETS.mil_adventurer_3.items,
+    const { belt: _belt, ...sixPieces } = EQUIPMENT_SETS.mil_adventurer_3.items;
+    const s = setup({ total: 3000, level: 30, gear: { ...sixPieces,
       head: 'mil_adventurer_7_head', chest: 'mil_adventurer_6_chest', feet: 'mil_adventurer_2_feet' } });
     expect(s.player.stats.lifesteal).toBeGreaterThanOrEqual(.03);
     s.world.tick(50);
     expect(s.player.setRuntime.oathShield).toBeGreaterThan(0);
     expect(s.messages).toContainEqual(expect.objectContaining({ t: 'setFx', set: 'mil_adventurer_3', effect: 'oathShield' }));
     expect(s.world.unequip(s.id, 'hands')).toBe(true);
+    s.confirm();
+    expect(s.player.setRuntime.oathShield).toBeGreaterThan(0);
+    expect(s.world.unequip(s.id, 'shoulders')).toBe(true);
     s.confirm();
     expect(s.player.setRuntime.oathShield).toBe(0);
     expect(s.messages.filter(m => m.t === 'setState').at(-1)).toEqual({ t:'setState', id:s.id, effects:[] });

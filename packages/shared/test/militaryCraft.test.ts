@@ -147,7 +147,7 @@ describe('制作、升阶、改制与保管', () => {
     for (const bad of [{ item: 'breaker_head' }, { item: 'scavenger_head' }, { requestId: 0 }, { requestId: .5 },
       { rank: 15 }, { steel: 0 }, { merit: 5 }, { source: null }, { source: {} }]) expect(decode({ ...direct, ...bad })).toBeNull();
     for (const bad of [{ item: 'mil_mage_1_head' }, { item: 'mil_adventurer_7_head' }, { item: 'mil_adventurer_1_feet' },
-      { item: 'dragonspawn_head' }, { index: -1 }, { index: BAG_SIZE }, { index: .5 }, { enhance: 11 },
+      { item: 'dragonspawn_head' }, { index: -1 }, { index: BAG_SIZE }, { index: .5 }, { enhance: 13 },
       { rune: 'thorns_4' }, { rune: undefined }, { count: 1 }])
       expect(decode({ ...direct, source: { ...base, ...bad } })).toBeNull();
   });
