@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   RUNE_CANDIDATES, RUNE_RECIPES, addRune, bagTotals, payRuneRoll, readBag, readRune, readRunePouch,
-  readRuneTarget, rollRuneCandidates, runeCount, runeId, runeRollProblem, runeSockets, runesCarriedByForge,
-  socketProblem, socketRune, unsocketProblem, unsocketRune,
+  readRuneTarget, rollRuneCandidates, runeCount, runeId, runeOpenCost, runeOpenProblem, runeRollProblem, runeSockets, runesCarriedByForge,
+  socketProblem, socketRune, unsocketProblem, unsocketRune, decodeClientMsg, equipFromBag, putInBag, unequipToBag,
 } from '../src';
 import type { Affix, RunePouch } from '../src';
 
@@ -69,6 +69,14 @@ describe('镶嵌与拆卸', () => {
     expect(runeSockets('dragonspawn_head')).toBe(2);
     expect(runeSockets('mil_adventurer_7_head')).toBe(1);
     expect(runeSockets('sundrake_head')).toBe(2);
+    // 付费开孔提高有效孔数；非军装到品质上限，军装随军衔 1/2/3。
+    expect(runeSockets('blade_5', 1)).toBe(3);
+    expect(runeSockets('dragon_plate', 2)).toBe(4);
+    expect(runeSockets('mil_adventurer_7_head', 0, 0)).toBe(1);
+    expect(runeSockets('mil_adventurer_7_head', 1, 5)).toBe(2);
+    expect(runeSockets('mil_adventurer_7_head', 2, 12)).toBe(3);
+    expect(socketProblem('blade_5', [crit, { kind: 'thorns', tier: 1 }], { kind: 'lifesteal', tier: 1 },
+      { ...pouch, lifesteal_1: 1 }, runeSockets('blade_5', 1))).toBeNull();
 
     const taken = unsocketRune('blade_5', socketed.affixes, crit, socketed.pouch)!;
     expect(taken.affixes).toEqual([]);
@@ -98,6 +106,36 @@ describe('镶嵌与拆卸', () => {
     // 普通品质的新装备带不走 Ⅱ 档符文。
     expect(runesCarriedByForge('blade_1', [{ kind: 'thorns', tier: 2 }]).returned)
       .toEqual([{ kind: 'thorns', tier: 2 }]);
+  });
+});
+
+describe('符文开孔', () => {
+  it('开孔费用随阶位与目标孔数增长，校验金币、材料与品质/军衔上限', () => {
+    const rich = readBag({ gold: 10000, refined_iron: 4, rift_crystal: 4, dragon_ember: 2 });
+    expect(runeOpenProblem(rich, 'blade_5', 0, 0)).toBeNull();
+    expect(runeOpenCost('blade_5', 2)).toEqual({ gold: 100 * 5 * 3, material: { item: 'rift_crystal', count: 2 } });
+    expect(runeOpenProblem(rich, 'blade_5', 2, 0)).toBe('max');
+    expect(runeOpenProblem(readBag({ gold: 0, refined_iron: 2 }), 'blade_5', 0, 0)).toBe('gold');
+    expect(runeOpenProblem(readBag({ gold: 10000, refined_iron: 1 }), 'blade_5', 0, 0)).toBe('materials');
+    expect(runeOpenProblem(rich, 'dragon_plate', 2, 0)).toBe('max');
+    expect(runeOpenProblem(rich, 'mil_adventurer_7_head', 0, 0)).toBe('max');
+    expect(runeOpenProblem(rich, 'mil_adventurer_7_head', 0, 5)).toBeNull();
+    expect(runeOpenProblem(rich, 'potion', 0, 0)).toBe('invalid');
+  });
+
+  it('开孔字段随装备穿戴/卸下与协议校验保留', () => {
+    const bag = readBag({});
+    putInBag(bag, 'blade_5', 1, undefined, 0, undefined, undefined, 0, 1);
+    expect(bag.slots[0]?.openedSockets).toBe(1);
+    const gear: Record<string, string> = {}, affixes = {}, enhance = {}, bonus = {}, blessing = {}, sockets = {};
+    expect(equipFromBag(bag, gear as never, affixes, 'blade_5', 0, enhance, {}, bonus, blessing, sockets)).toBe(true);
+    expect(sockets).toEqual({ mainHand: 1 });
+    expect(bag.slots[0]).toBeNull();
+    expect(unequipToBag(bag, gear as never, affixes, 'mainHand', undefined, enhance, {}, bonus, blessing, sockets)).toBe(true);
+    expect(bag.slots[0]?.openedSockets).toBe(1);
+    const msg = { t: 'runeOpen', id: 'forge_test', target: { item: 'blade_5', index: 0 } };
+    expect(decodeClientMsg(JSON.stringify(msg))).toEqual(msg);
+    expect(decodeClientMsg(JSON.stringify({ ...msg, extra: 1 }))).toBeNull();
   });
 });
 

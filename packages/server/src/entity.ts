@@ -4,7 +4,7 @@ import type {
   MonsterCastInfo, MonsterKind, MonsterSkillDef, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
   DiscardReceipt, CombatMotion, ThreatTable, WarehouseBagChange,
 } from '@mmo/shared';
-import type { Affix, AffixMap, BlessingMap, BonusAffix, BonusMap, RunePouch } from '@mmo/shared';
+import type { Affix, AffixMap, BlessingMap, BonusAffix, BonusMap, RunePouch, SocketMap } from '@mmo/shared';
 import type { BattleContributions } from './contributions';
 import type { DragonReward } from './dragonChallenge';
 import type { MonsterHabitat } from './monsterSpawns';
@@ -256,6 +256,8 @@ export interface Player extends EntityBase {
   equipmentEnhance: import('@mmo/shared').EnhanceMap;
   /** 装备位的强化祝福值，与 equipment 平行保存。 */
   equipmentBlessing: BlessingMap;
+  /** 装备位铁匠付费开启的额外符文孔数。 */
+  equipmentSockets: SocketMap;
   /** 随机词条受击护盾的下次触发时间。 */
   bonusShieldReadyAt?: number;
   /** 随机词条命中溅射的下次触发时间。 */
@@ -509,6 +511,8 @@ export interface Drop {
   enhance?: number;
   /** 掉落的强化祝福值层数。 */
   blessing?: number;
+  /** 掉落的装备已额外开启的符文孔数。 */
+  openedSockets?: number;
   gem?: import('@mmo/shared').GemId;
   persistent?: { key: string; ownerId: number; publicAt: number; reserved: boolean; ownerOnly: boolean };
   /** 旧进程升级期间的兼容别名；新代码统一写 persistent。 */

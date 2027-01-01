@@ -837,6 +837,15 @@ export class InteractionView {
     this.forgePanel.feedback(ENHANCE_ERRORS[reason], false);
     this.syncForge();
   }
+  /** 铁匠付费开启符文孔：只在铁匠交互中发送，结果随背包确认回来。 */
+  openRuneSocket(target: import('@mmo/shared').RuneTarget): void {
+    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible) {
+      this.notify('请到本村铁匠处开启符文孔。');
+      return;
+    }
+    if (this.pending || this.smithPending || this.runePending || this.state || this.attempt) return;
+    this.send({ t: 'runeOpen', id: this.selected.id, target });
+  }
   private craftRune(recipe: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2 | 3): void {
     if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state || this.runePending) return;
     this.runePending = true;

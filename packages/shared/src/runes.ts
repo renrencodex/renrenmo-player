@@ -5,8 +5,9 @@
  */
 import { AFFIX_KINDS, RUNE_KIND_NAMES, MAX_AFFIXES, affixValue } from './affixes';
 import type { Affix, AffixKind } from './affixes';
-import { BAG_SIZE, ITEMS, affixMaxTier, isEquipSlot, isItemId } from './items';
+import { BAG_SIZE, ITEMS, affixMaxTier, isEquipSlot, isItemId, sanitizeOpenedSockets } from './items';
 import type { EquipSlot, ItemId } from './items';
+import { MILITARY_RANKS } from './militaryRanks';
 import { bagTotals, cloneSlots, takeFromBag } from './bag';
 import type { Bag } from './bag';
 
@@ -76,15 +77,58 @@ export function pouchSize(pouch: RunePouch): number {
   return RUNE_IDS.reduce((sum, id) => sum + (pouch[id] ?? 0), 0);
 }
 
-/** 每件装备的镶嵌槽数：沿用 `maxAffixes`，十二套阶级套装件 1 个，其余（含拾荒者套装）2 个。 */
-export function runeSockets(item: ItemId): number {
+/** 装备初始符文孔：军装 1 个，其余（含拾荒者套装）2 个。 */
+export function runeBaseSockets(item: ItemId): number {
   return ITEMS[item].maxAffixes ?? MAX_AFFIXES;
+}
+/** 可开启到上限：普通/精良 2、稀有 3、传奇 4；军装随军衔 1/2/3。 */
+export function runeSocketCap(item: ItemId, rank?: number): number {
+  const def = ITEMS[item];
+  if (!def?.slot) return 0;
+  if (def.set && def.set !== 'scavenger') {
+    if (rank === undefined) return 3;
+    const entry = MILITARY_RANKS[Math.max(0, Math.min(MILITARY_RANKS.length - 1, Math.trunc(rank)))];
+    const tier = entry?.tier ?? 1;
+    return tier <= 2 ? 1 : tier <= 4 ? 2 : 3;
+  }
+  return def.quality === 'legendary' ? 4 : def.quality === 'rare' ? 3 : 2;
+}
+/** `opened` 是存档里已额外开启的孔数；旧装备无字段时保持初始孔数（非军装 2 孔）。 */
+export function runeSockets(item: ItemId, opened = 0, rank?: number): number {
+  if (!ITEMS[item]?.slot) return 0;
+  const extra = sanitizeOpenedSockets(opened);
+  const base = runeBaseSockets(item);
+  return Math.min(runeSocketCap(item, rank), Math.max(base, base + extra));
+}
+export interface RuneOpenCost { gold: number; material: { item: ItemId; count: number } }
+/** 开启下一孔的费用：金币随装备阶位与目标孔数增长，材料从精铁矿到裂隙结晶、龙心余烬。 */
+export function runeOpenCost(item: ItemId, currentSockets: number): RuneOpenCost | null {
+  const def = ITEMS[item];
+  if (!def?.slot || !Number.isSafeInteger(currentSockets) || currentSockets < 1) return null;
+  const target = currentSockets + 1;
+  const tier = def.set && def.set !== 'scavenger' ? 6 : Math.max(1, def.tier);
+  const material: RuneOpenCost['material'] = target <= 2
+    ? { item: 'refined_iron', count: 2 }
+    : target === 3 ? { item: 'rift_crystal', count: 2 } : { item: 'dragon_ember', count: 1 };
+  return { gold: 100 * tier * target, material };
+}
+export function runeOpenProblem(bag: Bag, item: ItemId, opened: number, rank?: number): RuneErrorReason | null {
+  if (!ITEMS[item]?.slot) return 'invalid';
+  const cap = runeSocketCap(item, rank);
+  const current = runeSockets(item, opened, rank);
+  if (current >= cap) return 'max';
+  if (item && ITEMS[item].set && ITEMS[item].set !== 'scavenger' && rank === undefined) return 'rank';
+  const cost = runeOpenCost(item, current);
+  if (!cost) return 'invalid';
+  if (bag.gold < cost.gold) return 'gold';
+  if ((bagTotals(bag)[cost.material.item] ?? 0) < cost.material.count) return 'materials';
+  return null;
 }
 
 export type RuneErrorReason =
   | 'invalid' | 'dead' | 'busy' | 'distance' | 'faction'
   | 'level' | 'gold' | 'materials' | 'offer'
-  | 'full' | 'duplicate' | 'tier' | 'none';
+  | 'full' | 'duplicate' | 'tier' | 'none' | 'max' | 'rank';
 /** 给玩家看的失败原因。 */
 export const RUNE_ERRORS: Readonly<Record<RuneErrorReason, string>> = {
   invalid: '这个操作不可用',
@@ -100,15 +144,18 @@ export const RUNE_ERRORS: Readonly<Record<RuneErrorReason, string>> = {
   duplicate: '同一件装备不能镶两枚同种符文',
   tier: '这枚符文的档位超过装备品质上限',
   none: '符文袋里没有这枚符文',
+  max: '符文孔已经达到上限',
+  rank: '军衔不足，无法开启更多符文孔',
 };
 
 /**
  * 镶嵌前校验：装备要能镶嵌、槽位没满、同件不重复种类、档位不超过品质上限、袋里有这枚符文。
  * 档位上限沿用品质规则（普通 1 档、精良 2 档、稀有与传奇 3 档），符文再强也压不出原来的数值范围。
  */
-export function socketProblem(item: ItemId, current: readonly Affix[], rune: Affix, pouch: RunePouch): RuneErrorReason | null {
+export function socketProblem(item: ItemId, current: readonly Affix[], rune: Affix, pouch: RunePouch,
+  capacity = runeSockets(item)): RuneErrorReason | null {
   if (!ITEMS[item].slot) return 'invalid';
-  if (current.length >= runeSockets(item)) return 'full';
+  if (current.length >= capacity) return 'full';
   if (current.some((affix) => affix.kind === rune.kind)) return 'duplicate';
   if (rune.tier > affixMaxTier(item)) return 'tier';
   if (runeCount(pouch, rune) < 1) return 'none';
@@ -124,9 +171,10 @@ export function unsocketProblem(item: ItemId, current: readonly Affix[], rune: A
 }
 
 /** 镶嵌：返回新的符文列表与符文袋，原来的两个都不变。 */
-export function socketRune(item: ItemId, current: readonly Affix[], rune: Affix, pouch: RunePouch):
+export function socketRune(item: ItemId, current: readonly Affix[], rune: Affix, pouch: RunePouch,
+  capacity = runeSockets(item)):
   { affixes: Affix[]; pouch: RunePouch } | null {
-  if (socketProblem(item, current, rune, pouch)) return null;
+  if (socketProblem(item, current, rune, pouch, capacity)) return null;
   const id = runeId(rune);
   const next: RunePouch = { ...pouch, [id]: pouch[id]! - 1 };
   if (!next[id]) delete next[id];
@@ -156,9 +204,9 @@ export function addRune(pouch: RunePouch, rune: Affix): RunePouch | null {
  * 打造时原装备上的符文怎么分：能跟着新装备走的留下，其余的（超出槽位或品质档位上限）还给玩家，
  * 不能凭空消失。同一件上的符文本来就不同种，顺序保持不变。
  */
-export function runesCarriedByForge(output: ItemId, carried: readonly Affix[]):
+export function runesCarriedByForge(output: ItemId, carried: readonly Affix[], capacity = runeSockets(output)):
   { kept: Affix[]; returned: Affix[] } {
-  const max = runeSockets(output);
+  const max = capacity;
   const kept: Affix[] = [], returned: Affix[] = [];
   const kinds = new Set<AffixKind>();
   for (const affix of carried) {

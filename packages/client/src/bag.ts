@@ -22,6 +22,8 @@ import {
   runeEffect,
   runeName,
   runeSockets,
+  runeOpenCost,
+  runeOpenProblem,
   setInfoFor,
   setCounts,
   setForItem,
@@ -30,7 +32,7 @@ import {
   socketProblem,
   VILLAGE_NAMES,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Appearance, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
+import type { Affix, AffixMap, Appearance, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
 import { EquipCompareDialog } from './equipCompareDialog';
@@ -90,6 +92,7 @@ export class BagPanel {
   /** 镶嵌与拆卸都免费、随时可换；结果随已确认的背包一起到来。 */
   onSocket?: (target: RuneTarget, rune: Affix) => void;
   onUnsocket?: (target: RuneTarget, rune: Affix) => void;
+  onRuneOpen?: (target: RuneTarget) => void;
   private readonly preview = new CharacterPreview({ inspectHead: true, bagPreview: true });
   private readonly name = uiText('armory-name', '');
   private readonly rankLabel = uiText('own-rank', '');
@@ -128,6 +131,7 @@ export class BagPanel {
   private gem?: import('@mmo/shared').GemId;
   private bonus: import('@mmo/shared').BonusMap = {};
   private blessings: BlessingMap = {};
+  private equipmentSockets: SocketMap = {};
   private enhances: EnhanceMap = {};
   private runes: RunePouch = {};
   private runePending = false;
@@ -417,12 +421,12 @@ export class BagPanel {
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
-    bonus: import('@mmo/shared').BonusMap = {}, blessing: BlessingMap = {}): void {
+    bonus: import('@mmo/shared').BonusMap = {}, blessing: BlessingMap = {}, sockets: SocketMap = {}): void {
     this.closeContextMenu();
     // 同款互换时原格仍是相同编号，不能继续试穿刚换下的那件。
     const selected = this.previewCandidate;
-    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }, this.bonus, this.blessings) &&
-      matchesEquipped(gear, affixes, enhances, selected, { gem }, bonus, blessing)) this.choice = undefined;
+    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets) &&
+      matchesEquipped(gear, affixes, enhances, selected, { gem }, bonus, blessing, sockets)) this.choice = undefined;
     this.bag = bag;
     this.skills?.setGold(bag.gold);
     this.gear = gear;
@@ -431,6 +435,7 @@ export class BagPanel {
     this.enhances = enhances;
     this.bonus = { ...bonus };
     this.blessings = { ...blessing };
+    this.equipmentSockets = { ...sockets };
     this.tooltip.setEquipment(gear, affixes, enhances, gem, bonus);
     // 已确认的背包到了，镶嵌或拆卸的等待结束。
     this.runePending = false;
@@ -1050,7 +1055,7 @@ export class BagPanel {
           else this.onUse?.(id, choice.index);
         },
       );
-      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem }, this.bonus, this.blessings);
+      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem }, this.bonus, this.blessings, this.equipmentSockets);
       action.disabled = !this.alive || (def.slot ? !trying || !canEquip : def.heal || def.useEffect === 'rations' ? !this.canHeal : !this.canUseOther);
       if (def.slot && !canEquipClass(this.classId, id)) { action.disabled = true; action.textContent = '当前职业不可穿戴'; }
       else if (def.slot && !meetsRank(id, this.rank)) { action.disabled = true; action.textContent = '军衔不足'; }
@@ -1111,7 +1116,23 @@ export class BagPanel {
     const current = 'index' in target
       ? this.bag.slots[target.index]?.affixes ?? []
       : this.affixes[target.slot] ?? [];
-    section.append(uiText('rune-sockets-title', `符文槽 ${current.length} / ${runeSockets(id)}`));
+    const opened = 'index' in target
+      ? this.bag.slots[target.index]?.openedSockets ?? 0
+      : this.equipmentSockets[target.slot] ?? 0;
+    const capacity = runeSockets(id, opened, this.rank);
+    section.append(uiText('rune-sockets-title', `符文槽 ${current.length} / ${capacity}`));
+    const openProblem = runeOpenProblem(this.bag, id, opened, this.rank);
+    if (!openProblem) {
+      const cost = runeOpenCost(id, capacity)!;
+      const open = button('armory-action', `开孔（${cost.gold} 金 + ${ITEMS[cost.material.item].name} ×${cost.material.count}）`,
+        () => this.onRuneOpen?.(target));
+      open.disabled = !this.alive || this.runePending || this.busy;
+      section.append(open);
+    } else if (openProblem !== 'max') {
+      section.append(uiText('detail-note', openProblem === 'gold' ? '金币不足，无法开启下一符文孔。'
+        : openProblem === 'materials' ? '开孔材料不足，无法开启下一符文孔。'
+        : openProblem === 'rank' ? '军衔提升后可开启更多符文孔。' : RUNE_ERRORS[openProblem]));
+    }
     for (const affix of current) {
       const take = button('armory-action', '拆下', () => this.requestRune('unsocket', target, affix));
       take.disabled = !this.alive || this.runePending || this.busy;
@@ -1125,7 +1146,7 @@ export class BagPanel {
       return section;
     }
     for (const affix of owned) {
-      const problem = socketProblem(id, current, affix, this.runes);
+      const problem = socketProblem(id, current, affix, this.runes, capacity);
       const put = button('armory-action', problem ? RUNE_ERRORS[problem] : '镶嵌', () => this.requestRune('socket', target, affix));
       put.disabled = !this.alive || this.runePending || this.busy || !!problem;
       const row = block('rune-row');

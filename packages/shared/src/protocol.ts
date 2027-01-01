@@ -23,7 +23,7 @@ import { isGem, weaponGem } from './items';
 import type { CampRequest } from './forestry';
 import { readSmith } from './mining';
 import type { SmithRequest, WorkPose, Pickaxe } from './mining';
-import type { BlessingMap, GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
+import type { BlessingMap, GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId, SocketMap } from './items';
 import type { BonusMap } from './bonusAffixes';
 import type { BonusAffix } from './bonusAffixes';
 import { ENHANCE_ERRORS } from './enhance';
@@ -382,6 +382,7 @@ export type ClientMsg =
   /** 把符文袋里的一枚符文镶进背包格或已穿戴部位；免费，随时可换。 */
   | { t: 'runeSocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeUnsocket'; target: RuneTarget; rune: Affix }
+  | { t: 'runeOpen'; id: string; target: RuneTarget }
   | { t: 'runeCraft'; id: string; recipe: string; kind: AffixKind; tier: 1 | 2 | 3 }
   | { t: 'runeMerge'; id: string; kind: AffixKind; tier: 1 | 2 }
   | { t: 'gemAction'; id: string; action: 'combine' | 'decompose'; gem: GemId }
@@ -624,7 +625,7 @@ export type ServerMsg =
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;
-      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; equipmentBlessing?: BlessingMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
+      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; equipmentBlessing?: BlessingMap; equipmentSockets?: SocketMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
       equipRequestId?: number; discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
@@ -1132,6 +1133,11 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       const target = readRuneTarget(m.target), rune = readRune(m.rune);
       if (!target || !rune || Object.keys(m).length !== 3) return null;
       return m.t === 'runeSocket' ? { t: 'runeSocket', target, rune } : { t: 'runeUnsocket', target, rune };
+    }
+    case 'runeOpen': {
+      const target = readRuneTarget(m.target);
+      return target && Object.keys(m).length === 3 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id)
+        ? { t: 'runeOpen', id: m.id, target } : null;
     }
     case 'sortBag':
       return { t: m.t };

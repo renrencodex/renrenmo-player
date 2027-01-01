@@ -784,6 +784,23 @@ export type EnhanceMap = Partial<Record<EquipSlot, number>>;
 /** 已穿戴装备的强化祝福值（0–5 层，每层 +10% 成功率），与装备平行保存。 */
 export type BlessingMap = Partial<Record<EquipSlot, number>>;
 export const BLESSING_MAX_STACKS = 5;
+/** 已穿戴装备位的额外符文开孔数，与 Equipment 平行保存。 */
+export type SocketMap = Partial<Record<EquipSlot, number>>;
+export const OPENED_RUNE_SOCKETS_MAX = 2;
+export function sanitizeOpenedSockets(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(OPENED_RUNE_SOCKETS_MAX, Math.trunc(value)));
+}
+export function readSocketMap(value: unknown, gear: Equipment): SocketMap {
+  const map: SocketMap = {};
+  if (!value || typeof value !== 'object') return map;
+  for (const slot of EQUIP_SLOTS) {
+    if (!gear[slot]) continue;
+    const extra = sanitizeOpenedSockets((value as Record<string, unknown>)[slot]);
+    if (extra) map[slot] = extra;
+  }
+  return map;
+}
 
 export function sanitizeEnhance(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
