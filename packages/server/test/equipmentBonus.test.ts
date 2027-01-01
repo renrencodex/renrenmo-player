@@ -35,4 +35,29 @@ describe('装备随机特殊属性的世界链路', () => {
     const newInv = conn.messages.find((m): m is Extract<ServerMsg, { t: 'inv' }> => m.t === 'inv');
     expect(newInv?.equipmentBonus).toEqual({ mainHand: bonus });
   });
+
+  it('洗练保留锁定词条，分解非军装退回材料并产出淬灵砂', () => {
+    const conn = new FakeConn();
+    const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => 0);
+    const bonus: BonusAffix[] = [{ family: 'lifePct', tier: 2 }, { family: 'critRate', tier: 1 }];
+    const id = world.join('b', conn, 0, { x: 40.5, z: 40.5 }, undefined, { gold: 1000 }, null, {
+      characterId: 2, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'knight', xp: 10000,
+      slots: [
+        { item: 'knight_blade_2', count: 1, bonus },
+        { item: 'quench_sand', count: 10 },
+      ] as any,
+    });
+    expect(world.bonusReforge(id, 0, 'knight_blade_2', [0])).toBe(true);
+    const afterReforge = world.getPlayer(id)!;
+    expect(afterReforge.slots[0]?.bonus?.[0]).toEqual(bonus[0]);
+    expect(afterReforge.slots[1]?.count).toBeLessThan(10);
+    expect(afterReforge.slots[1]?.count).toBeGreaterThanOrEqual(8);
+    expect(afterReforge.items.gold).toBe(850);
+
+    expect(world.dismantleItem(id, 0, 'knight_blade_2')).toBe(true);
+    const afterDismantle = world.getPlayer(id)!;
+    expect(afterDismantle.slots.some((stack) => stack?.item === 'knight_blade_2')).toBe(false);
+    expect(afterDismantle.slots.some((stack) => stack?.item === 'quench_sand' && stack.count > 0)).toBe(true);
+  });
 });
