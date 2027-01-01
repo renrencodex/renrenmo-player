@@ -166,7 +166,7 @@ import {
   villagePosition,
   villagePositions,
 } from '@mmo/shared';
-import { addRune, readRunePouch, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
+import { addRune, readRunePouch, rollBonusList, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import {
   ACHIEVEMENTS, DAILY_CHEST_REWARDS, DAILY_GOALS, DAILY_STREAK_MILESTONES, IMPRINT_MILESTONES,
   MONTHLY_GOAL_WEEKS, MOUNT_SPEED_FACTOR, NEWYEAR_FORTUNES, NEWYEAR_SHOP, NEWYEAR_SIGN_REWARDS, NEWYEAR_TASKS, NEWYEAR_WORLD_TIERS,
@@ -186,7 +186,7 @@ import { applyTaunt, clearThreat, forgetThreat, isAttackedBy, threatSummary } fr
 import { BattleContributions } from './contributions';
 import type { Contribution } from './contributions';
 import type {
-  Appearance, CharacterProfile, ClientMsg, BagSlots, Equipment, EquipSlot, DiscardRequest, DiscardErrorReason, Affix, AffixMap, BonusMap,
+  Appearance, CharacterProfile, ClientMsg, BagSlots, Equipment, EquipSlot, DiscardRequest, DiscardErrorReason, Affix, AffixMap, BonusAffix, BonusMap,
   EntityInfo,
   ContractOffer,
   ContractProgress,
@@ -528,7 +528,7 @@ export class World {
   static withRandomDrops(map: GameMap, persistence?: WorldPersistence, compute?: WorldCompute, wallClock?: () => number): World {
     return new World(map, Math.random, persistence, compute, undefined, undefined, undefined,
       wallClock ?? (() => performance.timeOrigin + performance.now()), Math.random, undefined, undefined, undefined,
-      Math.random, () => randomInt(10_000) / 10_000, Math.random, Math.random);
+      Math.random, () => randomInt(10_000) / 10_000, Math.random, Math.random, Math.random);
   }
 
   /** lootRandom 决定掉什么、掉在哪，返回 [0, 1) 的随机数。测试里可以换成固定的序列。 */
@@ -550,7 +550,9 @@ export class World {
     /** 命中独立抽取。实服与预览启用随机，单测可指定命中或落空，不干扰掉落与暴击。 */
     private readonly accuracyRandom: () => number = () => 0,
     private readonly runeRandom: () => number = () => 1,
-    private readonly wolfRandom: () => number = () => 1) {
+    private readonly wolfRandom: () => number = () => 1,
+    /** 随机特殊属性独立随机源；未注入时不生成，避免旧单测的固定掉落序列变化。 */
+    private readonly bonusRandom?: () => number) {
     this.map = map;
     this.dragon = new DragonChallenge(dragonWorldKey(map.seed));
     this.lootRandom = lootRandom;
@@ -4176,7 +4178,8 @@ export class World {
    */
   spawnDrop(item: ItemId, count: number, x: number, z: number, now: number,
     affixes?: readonly Affix[], noCredit = false, partyEligibleIds?: readonly number[],
-    reservedFor?: { characterId: number; until: number }, enhance = 0): number {
+    reservedFor?: { characterId: number; until: number }, enhance = 0,
+    bonus?: readonly BonusAffix[]): number {
     // 贴墙的回退点取整后可能越过墙角。即使斜对面的格子可走，也要能从原位直达。
     const rx = round2(x), rz = round2(z);
     const canRound = isWalkable(this.map, rx, rz) && this.pathfinder.lineOfSight(x, z, rx, rz);
@@ -4188,6 +4191,7 @@ export class World {
       item,
       count,
       ...(affixes?.length ? { affixes: [...affixes] } : {}),
+      ...(bonus?.length ? { bonus: [...bonus] } : {}),
       ...(enhance > 0 ? { enhance } : {}),
       pickableAt: now + DROP_PICKUP_DELAY_MS,
       expireAt: now + DROP_LIFETIME_MS,
@@ -4200,7 +4204,7 @@ export class World {
   }
 
   restoreLoot(stack: SavedLootStack): void {
-    const { key, ownerId, item, count, x, z, settledAt, affixes, enhance } = stack;
+    const { key, ownerId, item, count, x, z, settledAt, affixes, bonus, enhance } = stack;
     const publicAt = stack.publicAt ?? settledAt + PVP_LOOT_EXCLUSIVE_MS;
     const expiresAt = stack.expiresAt ?? settledAt + DROP_LIFETIME_MS;
     // 新落地的堆只带相对时长，读库的堆带绝对时间；两条路径都换算成服务器时钟。
@@ -4211,6 +4215,7 @@ export class World {
     this.addDrop({
       kind: 'drop', id: this.nextId++, x, z, item, count,
       ...(affixes?.length ? { affixes: [...affixes] } : {}),
+      ...(bonus?.length ? { bonus: [...bonus] } : {}),
       ...(enhance ? { enhance } : {}), ...(stack.gem && { gem: stack.gem }),
       pickableAt: settledAt + DROP_PICKUP_DELAY_MS,
       expireAt: expiresAt,
@@ -7198,7 +7203,8 @@ export class World {
       ...this.scatterPoint(m, angle - Math.PI * .75, this.steelRandom) });
     for (const { item, count, x, z } of batch) {
       if (killer) this.growth.produced(killer, m.elite ? 'elite' : 'monster', item, count);
-      this.spawnDrop(item, count, x, z, now, undefined, false, eligibleIds, reservedFor);
+      const bonus = this.bonusRandom && ITEMS[item].slot ? rollBonusList(item, this.bonusRandom) : undefined;
+      this.spawnDrop(item, count, x, z, now, undefined, false, eligibleIds, reservedFor, 0, bonus);
     }
     if (m.trialId === undefined && m.monsterKind !== 'ancientDragon') {
       const rune = rollWildRune(!!m.elite, this.runeRandom);
@@ -7444,7 +7450,7 @@ export class World {
         if (drop.item !== 'gold' && (this.creditWeekly(p, 'collect') || p.questUpdatePending)) this.sendQuests(p);
         return;
       }
-      this.consumeDrop(drop, putInBag(p.bag, drop.item, drop.count, drop.affixes, drop.enhance ?? 0, drop.gem));
+      this.consumeDrop(drop, putInBag(p.bag, drop.item, drop.count, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus));
       this.stats.pickedUp++;
       changed = true;
       if (drop.item !== 'gold' && (this.creditWeekly(p, 'collect') || p.questUpdatePending)) weeklyChanged = true;
@@ -7471,7 +7477,7 @@ export class World {
   private pickUpPersistent(p: Player, drop: Drop, count: number, now: number): void {
     const persistent = drop.persistent!;
     persistent.reserved = true;
-    putInBag(p.bag, drop.item, count, drop.affixes, drop.enhance ?? 0, drop.gem);
+    putInBag(p.bag, drop.item, count, drop.affixes, drop.enhance ?? 0, drop.gem, drop.bonus);
     this.transferLoot(p, { kind: 'pickup', key: persistent.key, before: drop.count, count }, now, () => {
       persistent.reserved = false;
       this.stats.pickedUp++;

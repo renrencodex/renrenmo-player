@@ -29,6 +29,7 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
       : viewer && e.partyEligibleIds?.includes(viewer.characterId) ? 'eligible' : undefined;
     return { id: e.id, kind: 'drop', x: e.x, z: e.z, item: e.item, count: e.count,
       ...(e.affixes?.length ? { affixes: [...e.affixes] } : {}),
+      ...(e.bonus?.length ? { bonus: e.bonus.map((entry) => ({ ...entry })) } : {}),
       ...(e.gem && { gem: e.gem }),
       ...(e.enhance ? { enhance: e.enhance } : {}),
       ...(e.persistent && !e.persistent.ownerOnly ? { publicAt: e.persistent.publicAt } : {}),

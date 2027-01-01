@@ -2,8 +2,8 @@ import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { CharacterClass, BagStack, VillageAssets, TalentState, TalentSpecId } from '@mmo/shared';
-import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readBonusMap, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
-import type { Affix, ChestState, ItemId } from '@mmo/shared';
+import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readBonusList, readBonusMap, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
+import type { Affix, BonusAffix, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
 import { DragonConflictError } from './dragonStore';
 
@@ -15,6 +15,8 @@ export interface LootStack {
   z: number;
   /** 装备掉落携带的随机词条。 */
   affixes?: readonly Affix[];
+  /** 装备掉落携带的随机特殊属性。 */
+  bonus?: readonly BonusAffix[];
   /** 装备掉落的铁匠强化等级。 */
   enhance?: number;
   gem?: import('@mmo/shared').GemId;
@@ -98,7 +100,7 @@ export async function writeLootTransfer(
   const stacks = 'stacks' in transfer
     ? transfer.stacks.map((stack, index) => ({
         ...stack, id: lootKey(id, stack.item, index), owner_id: stack.ownerId,
-        affixes: stack.affixes ?? null, enhance: stack.enhance ?? 0,
+        affixes: stack.affixes ?? null, bonus: stack.bonus ?? null, enhance: stack.enhance ?? 0,
         exclusive_ms: stack.exclusiveMs, lifetime_ms: stack.lifetimeMs,
         party: stack.party ?? null,
       }))
@@ -169,12 +171,12 @@ export async function writeLootTransfer(
        WHERE id = $2 AND EXISTS (SELECT 1 FROM applied)
        RETURNING id
      ), created AS (
-       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, enhance, gem, settled_at, public_at, expires_at, party)
-       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.enhance, d.gem, applied.settled_at,
+       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, bonus, enhance, gem, settled_at, public_at, expires_at, party)
+       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.bonus, d.enhance, d.gem, applied.settled_at,
          applied.settled_at + make_interval(secs => COALESCE(d.exclusive_ms, 30000) / 1000.0),
          applied.settled_at + make_interval(secs => COALESCE(d.lifetime_ms, 60000) / 1000.0),
          d.party
-       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, enhance int, gem text, exclusive_ms float8, lifetime_ms float8, party jsonb)
+       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, bonus jsonb, enhance int, gem text, exclusive_ms float8, lifetime_ms float8, party jsonb)
        CROSS JOIN applied CROSS JOIN saved
      ), chest_saved AS (
        UPDATE world_chests SET generation = generation + 1,
@@ -254,7 +256,7 @@ export async function writeLootTransfer(
 
 export async function loadLootStacks(db: Queryable, now: number): Promise<SavedLootStack[]> {
   const result = await db.query(
-    `SELECT id, owner_id, item, count, x, z, affixes, enhance, gem, party,
+    `SELECT id, owner_id, item, count, x, z, affixes, bonus, enhance, gem, party,
        extract(epoch FROM settled_at)::float8 * 1000 AS settled_at,
        extract(epoch FROM public_at)::float8 * 1000 AS public_at,
        extract(epoch FROM expires_at)::float8 * 1000 AS expires_at
@@ -263,16 +265,18 @@ export async function loadLootStacks(db: Queryable, now: number): Promise<SavedL
     [now],
   );
   const stacks: SavedLootStack[] = [];
-  for (const { id, owner_id, item, count, x, z, affixes, enhance, gem, party: stored, settled_at, public_at, expires_at } of result.rows) {
+  for (const { id, owner_id, item, count, x, z, affixes, bonus, enhance, gem, party: stored, settled_at, public_at, expires_at } of result.rows) {
     if (isItemId(item) && typeof id === 'string' && typeof owner_id === 'number' &&
       typeof count === 'number' && typeof x === 'number' && typeof z === 'number' && typeof settled_at === 'number' &&
       typeof public_at === 'number' && typeof expires_at === 'number') {
       const rolled = readAffixes(affixes, item);
+      const bonusList = readBonusList(bonus, item);
       const level = sanitizeEnhance(enhance);
       const party = readLootParty(stored);
       stacks.push({ key: id, ownerId: owner_id, item, count, x, z,
         ...(weaponGem(item, gem) && { gem: weaponGem(item, gem) }),
         ...(rolled.length ? { affixes: rolled } : {}),
+        ...(bonusList.length ? { bonus: bonusList } : {}),
         ...(level ? { enhance: level } : {}),
         settledAt: settled_at, publicAt: public_at, expiresAt: expires_at,
         ...(party ? { partyEligibleIds: [...party.eligibleIds], partyPublicAt: settled_at + party.publicMs,

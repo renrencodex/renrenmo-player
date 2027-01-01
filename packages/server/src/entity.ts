@@ -4,7 +4,7 @@ import type {
   MonsterCastInfo, MonsterKind, MonsterSkillDef, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
   DiscardReceipt, CombatMotion, ThreatTable, WarehouseBagChange,
 } from '@mmo/shared';
-import type { Affix, AffixMap, BonusMap, RunePouch } from '@mmo/shared';
+import type { Affix, AffixMap, BonusAffix, BonusMap, RunePouch } from '@mmo/shared';
 import type { BattleContributions } from './contributions';
 import type { DragonReward } from './dragonChallenge';
 import type { MonsterHabitat } from './monsterSpawns';
@@ -492,6 +492,8 @@ export interface Drop {
   count: number;
   /** 装备掉落携带的随机词条。 */
   affixes?: readonly Affix[];
+  /** 装备掉落携带的随机特殊属性。 */
+  bonus?: BonusAffix[];
   /** 装备掉落的铁匠强化等级。 */
   enhance?: number;
   gem?: import('@mmo/shared').GemId;

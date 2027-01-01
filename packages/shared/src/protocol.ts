@@ -25,6 +25,7 @@ import { readSmith } from './mining';
 import type { SmithRequest, WorkPose, Pickaxe } from './mining';
 import type { GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
 import type { BonusMap } from './bonusAffixes';
+import type { BonusAffix } from './bonusAffixes';
 import { ENHANCE_ERRORS } from './enhance';
 import type { EnhanceProblem } from './enhance';
 import type { Affix } from './affixes';
@@ -195,6 +196,8 @@ export interface DropInfo {
   count: number;
   /** 装备掉落携带的随机词条。 */
   affixes?: readonly Affix[];
+  /** 装备掉落携带的随机特殊属性。 */
+  bonus?: readonly BonusAffix[];
   /** 装备掉落携带的铁匠强化等级。 */
   enhance?: number;
   gem?: GemId;
