@@ -196,6 +196,7 @@ export class FireworkShow {
   private readonly random = mulberry32(0x20261231);
   private readonly rockets: Rocket[] = [];
   private readonly particles: Spark[] = [];
+  private readonly dragCache = new Map<number, number>();
   private readonly matrices: Float32Array;
   private readonly colors: Float32Array;
   private readonly color = new THREE.Color();
@@ -283,6 +284,8 @@ export class FireworkShow {
 
     const count = this.particles.length;
     const dragDt = dt;
+    const dragCache = this.dragCache;
+    dragCache.clear();
     for (let i = count - 1; i >= 0; i--) {
       const p = this.particles[i]!;
       p.age += dt;
@@ -304,7 +307,11 @@ export class FireworkShow {
           }, false);
         }
       }
-      const drag = Math.exp(-p.drag * dragDt);
+      let drag = dragCache.get(p.drag);
+      if (drag === undefined) {
+        drag = Math.exp(-p.drag * dragDt);
+        dragCache.set(p.drag, drag);
+      }
       p.vx *= drag; p.vy *= drag; p.vz *= drag;
       p.vy -= p.gravity * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
@@ -497,11 +504,9 @@ export class KongmingLanterns {
   readonly mesh: THREE.InstancedMesh;
   private readonly lanterns: SkyLantern[] = [];
   private readonly random = mulberry32(0x20271231);
-  private readonly matrix = new THREE.Matrix4();
-  private readonly position = new THREE.Vector3();
   private readonly quaternion = new THREE.Quaternion();
-  private readonly scale = new THREE.Vector3();
   private readonly euler = new THREE.Euler();
+  private readonly matrices: Float32Array;
   private nextSpawn = 2.4;
   private disposed = false;
   private readonly maxActive = 18;
@@ -516,6 +521,7 @@ export class KongmingLanterns {
     this.mesh.receiveShadow = false;
     this.mesh.renderOrder = 1;
     this.mesh.count = 0;
+    this.matrices = this.mesh.instanceMatrix.array as Float32Array;
     for (let i = 0; i < 9; i++) {
       const [spotX, spotZ] = KONGMING_SPOTS[i % KONGMING_SPOTS.length]!;
       this.launch(spotX + (this.random() - .5) * 4, 4.2 + this.random() * 6.2, spotZ + (this.random() - .5) * 4, this.random() * 10);
@@ -578,12 +584,17 @@ export class KongmingLanterns {
       const fadeOut = Math.min(1, (lantern.life - lantern.age) / 2.4);
       const altitudeFade = Math.min(1, (15.6 - lantern.y) / 1.4);
       const scale = lantern.size * Math.max(0, Math.min(fadeIn, fadeOut, altitudeFade));
-      this.position.set(lantern.x, lantern.y + Math.sin(time * .9 + lantern.phase) * .12, lantern.z);
       this.euler.set(Math.sin(time * .5 + lantern.phase) * .08, lantern.phase + time * .16, Math.cos(time * .43 + lantern.phase) * .08, 'YXZ');
-      this.quaternion.setFromEuler(this.euler);
-      this.scale.setScalar(scale);
-      this.matrix.compose(this.position, this.quaternion, this.scale);
-      this.mesh.setMatrixAt(count++, this.matrix);
+      const q = this.quaternion.setFromEuler(this.euler), x = q.x, y = q.y, z = q.z, w = q.w;
+      const x2 = x + x, y2 = y + y, z2 = z + z;
+      const xx = x * x2, xy = x * y2, xz = x * z2;
+      const yy = y * y2, yz = y * z2, zz = z * z2;
+      const wx = w * x2, wy = w * y2, wz = w * z2;
+      const o = count++ * 16, m = this.matrices;
+      m[o] = (1 - (yy + zz)) * scale; m[o + 1] = (xy + wz) * scale; m[o + 2] = (xz - wy) * scale; m[o + 3] = 0;
+      m[o + 4] = (xy - wz) * scale; m[o + 5] = (1 - (xx + zz)) * scale; m[o + 6] = (yz + wx) * scale; m[o + 7] = 0;
+      m[o + 8] = (xz + wy) * scale; m[o + 9] = (yz - wx) * scale; m[o + 10] = (1 - (xx + yy)) * scale; m[o + 11] = 0;
+      m[o + 12] = lantern.x; m[o + 13] = lantern.y + Math.sin(time * .9 + lantern.phase) * .12; m[o + 14] = lantern.z; m[o + 15] = 1;
     }
     this.mesh.count = count;
     const attr = this.mesh.instanceMatrix;

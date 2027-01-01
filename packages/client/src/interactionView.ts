@@ -8,7 +8,7 @@ import { EnhancePanel } from './enhancePanel';
 import type { ForgePhase } from './enhancePanel';
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
-import { freezeTransforms, SceneryGroup } from './scenery';
+import { freezeTransforms, freezeUnanimated, SceneryGroup } from './scenery';
 import { buildPropBatches, disposePropBatch, marketPrograms } from './propBatches';
 import type { Decoration } from './propBatches';
 import { PROP_PACKS, queueRemainingProps, takeSceneModel, type SceneModels } from './entryModels';
@@ -44,6 +44,11 @@ import type { LocalPlayer } from './localPlayer';
 import type { RuneOffer } from './enhancePanel';
 import type { WorldReflections } from './daylight';
 import { itemIcon, uiText } from './ui';
+
+function freezeTransform<T extends THREE.Object3D>(object: T): T {
+  freezeTransforms(object);
+  return object;
+}
 
 function spentPropBudget(start: number): boolean {
   return typeof requestAnimationFrame !== 'undefined' && performance.now() - start >= 2;
@@ -456,12 +461,11 @@ export class InteractionView {
               child.receiveShadow = true;
             }
           });
-          freezeTransforms(model);
           return group;
         };
-        if (pack === 'camp') this.crateFactory = () => create('Crate_Wooden', .85, 1.15, 1.15);
+        if (pack === 'camp') this.crateFactory = () => freezeTransform(create('Crate_Wooden', .85, 1.15, 1.15));
         if (pack === 'market') {
-          this.bagFactory = () => create('Bag_2', .44, .46, .34);
+          this.bagFactory = () => freezeTransform(create('Bag_2', .44, .46, .34));
           this.onRelicBagReady?.();
         }
         if (pack === 'core')
@@ -477,8 +481,9 @@ export class InteractionView {
             t.root.add(model);
             if (t.object.kind === 'chest') {
               if (t.object.model === 'Chest_Wood') programs?.queueWhenIdle('wooden-chest', t.root);
-              t.mixer = new THREE.AnimationMixer(model);
               t.clips = gltf.animations.filter((a) => a.name.startsWith(t.object.model + ':'));
+              freezeUnanimated(model, t.clips);
+              t.mixer = new THREE.AnimationMixer(model);
               this.animate(t, true);
             } else freezeTransforms(model);
           }
@@ -1179,6 +1184,7 @@ export class InteractionView {
     for (const t of targets) {
       const model = scene.clone(true);
       model.position.set(0, 0, 0);
+      freezeUnanimated(model, idle ? [idle] : []);
       t.root.add(model);
       // 阵体动画不能走一次性的阶段播放，这里直接常驻循环。
       if (idle) {

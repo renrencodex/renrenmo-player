@@ -247,6 +247,22 @@ export function freezeTransforms(root: THREE.Object3D): void {
   });
 }
 
+/** 只冻结没有被动画轨道驱动的节点，保留被动画节点的逐帧局部矩阵更新。 */
+export function freezeUnanimated(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]): void {
+  const animated = new Set<string>();
+  for (const clip of clips) {
+    for (const track of clip.tracks) {
+      const { nodeName } = THREE.PropertyBinding.parseTrackName(track.name);
+      if (nodeName) animated.add(nodeName);
+    }
+  }
+  root.traverse(node => {
+    if (animated.has(node.name)) return;
+    node.matrixAutoUpdate = false;
+    node.updateMatrix();
+  });
+}
+
 /** 每个物件只建一套精细实例，实例变换已在世界坐标系下。 */
 export class Scenery {
   readonly group = new SceneryGroup();

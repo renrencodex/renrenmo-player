@@ -9,7 +9,7 @@ import { veinBed } from '../src/isleOre';
 import { createLandscape } from '../src/landscape';
 import { LandscapeChunks } from '../src/landscapeChunks';
 import { loadNatureAssets, NATURE_PLANTS, NATURE_ROCKS, NATURE_TREES } from '../src/natureAssets';
-import { clipShadowFrustum, Scenery, SceneryGroup, SceneryResources } from '../src/scenery';
+import { clipShadowFrustum, freezeUnanimated, Scenery, SceneryGroup, SceneryResources } from '../src/scenery';
 import { GameScene, WorldLabel } from '../src/worldLabels';
 import { ScenePrograms } from '../src/renderer';
 import { SurfaceDetails } from '../src/surfaceDetails';
@@ -148,6 +148,17 @@ describe('地图精细模型', () => {
     scene.updateMatrixWorld();
     expect(mesh.matrixWorld.elements[12]).toBe(4);
     expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it('冻结动画模型时只保留被轨道驱动的节点自动更新', () => {
+    const root = new THREE.Group(), animated = new THREE.Object3D(), staticPart = new THREE.Object3D();
+    root.name = 'Root'; animated.name = 'Lid'; staticPart.name = 'Body';
+    root.add(animated, staticPart);
+    const clip = new THREE.AnimationClip('Open', 1, [new THREE.NumberKeyframeTrack('Lid.position[x]', [0, 1], [0, 1])]);
+    freezeUnanimated(root, [clip]);
+    expect(root.matrixAutoUpdate).toBe(false);
+    expect(staticPart.matrixAutoUpdate).toBe(false);
+    expect(animated.matrixAutoUpdate).toBe(true);
   });
 
   it('固定区块跳过重复矩阵遍历，新增实例、移动父级或重新挂载后能刷新', () => {

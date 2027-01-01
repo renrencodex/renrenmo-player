@@ -81,6 +81,15 @@ describe('真实场景道具合批', () => {
     for (const t of wooden) {
       expect(t.mixer).toBeDefined();
       expect(t.clips?.some(clip => clip.name.endsWith(':Open'))).toBe(true);
+      const animated = new Set(t.clips!.flatMap(clip => clip.tracks.map(track =>
+        THREE.PropertyBinding.parseTrackName(track.name).nodeName)));
+      let driven = 0;
+      t.root.traverse(node => {
+        if (!animated.has(node.name)) return;
+        expect(node.matrixAutoUpdate).toBe(true);
+        driven++;
+      });
+      expect(driven).toBeGreaterThan(0);
     }
     Reflect.apply(Reflect.get(view, 'releaseResources'), view, []);
   });
