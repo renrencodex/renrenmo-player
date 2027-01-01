@@ -15,7 +15,7 @@ export function isMageSpell(value: unknown): value is MageSpell {
 }
 export const MAGE = {
   globalCooldownMs: 800, cancelRecoveryMs: 500, range: 10,
-  fireDamage: 1.6, frostDamage: 1.1, burstDamage: 1.5, pvpDamage: .8,
+  fireDamage: 2.1, frostDamage: 1.45, burstDamage: 1.95, pvpDamage: .8,
   burstRadius: 3, burstTargets: 5, shieldFraction: .3,
   frostMonster: .2, frostPlayer: .15, frostMonsterMs: 3000, frostPlayerMs: 2000,
   combatRegen: 2, idleRegen: 8, manaDropChance: .05,

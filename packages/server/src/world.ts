@@ -3484,14 +3484,14 @@ export class World {
           const pvp = target.kind === 'player';
           const effects = talentEffects(p.classId, p.talents);
           const multiplier = skill === 'fireBolt' ? MAGE.fireDamage : skill === 'frostBolt' ? MAGE.frostDamage
-            : skill === 'starfall' ? 1.6 : skill === 'frostStorm' ? 1.2 : skill === 'flameStorm' ? .95
-            : skill === 'frostNova' ? .6 : MAGE.burstDamage;
+            : skill === 'starfall' ? 2.1 : skill === 'frostStorm' ? 1.55 : skill === 'flameStorm' ? 1.25
+            : skill === 'frostNova' ? .8 : MAGE.burstDamage;
           let amount = levelDamage(p.stats.damage, p.level) * multiplier * def.power * arcaneSurge * (pvp ? skill === 'starfall' || skill === 'frostStorm' || skill === 'flameStorm' || skill === 'frostNova' ? .75 : MAGE.pvpDamage : 1);
           const frost = p.profession.frostHit;
           const frostFire = skill === 'fireBolt' && frost?.target === target.id && frost.until > now;
           if (frostFire) amount *= 1.2;
           if (skill !== 'arcaneBurst' && p.moving) amount *= MOVING_STAFF_DAMAGE_MULTIPLIER;
-          amount *= (1 + this.spellPower(p, skill, now, pvp, Boolean(duel))) * (1 + effects.damagePct);
+          amount *= 1 + this.spellPower(p, skill, now, pvp, Boolean(duel));
           if (p.arcaneEmpowerUntil > now) amount *= 1.2;
           const critical = this.critRandom() < this.spellCritChance(p, now, pvp, Boolean(duel));
           if (critical) amount *= this.spellCritDamage(p);
@@ -3515,7 +3515,7 @@ export class World {
           }
           if (!target.dead && skill === 'flameStorm' && target.kind === 'monster') {
             target.burn = { fromId: p.id, until: now + def.durationMs, nextAt: now + 1000,
-              damage: Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * .08 * def.power)) };
+              damage: Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * .1 * def.power)) };
             this.broadcastEffects(target, now);
           }
         }
@@ -6090,6 +6090,10 @@ export class World {
       skillFx.blessing = true;
     }
     if (attacker.kind === 'player' && attacker.bloodlustUntil > now) amount = Math.max(1, Math.round(amount * 1.18));
+    if (attacker.kind === 'player') {
+      const talentDamage = talentEffects(attacker.classId, attacker.talents).damagePct;
+      if (talentDamage) amount = Math.max(1, Math.round(amount * (1 + talentDamage)));
+    }
     /** 减伤前的伤害，反甲按它结算。 */
     const raw = amount;
     /** 坚守状态要在击杀重置之前读出来，否则濒死一击的反甲会丢掉翻倍。 */

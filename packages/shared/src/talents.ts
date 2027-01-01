@@ -167,9 +167,9 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'fury', name: '狂暴', icon: 'talent-fury', color: '#c85a4e',
       summary: '以蓄力重击、战意爆发、割裂和旋风斩追求持续爆发伤害，适合主动进攻。',
       milestones: [
-        milestone(10, '嗜战', '狂暴路线投入 10 点：力量 +1，伤害 +3%。', { attributes: { strength: 1 }, damagePct: .03 }),
-        milestone(20, '狂怒', '狂暴路线投入 20 点：力量 +2，伤害 +6%。', { attributes: { strength: 2 }, damagePct: .06 }),
-        milestone(30, '血战到底', '狂暴路线投入 30 点：力量 +3，伤害 +8%。', { attributes: { strength: 3 }, damagePct: .08 }),
+        milestone(10, '嗜战', '狂暴路线投入 10 点：力量 +1，伤害 +5%。', { attributes: { strength: 1 }, damagePct: .05 }),
+        milestone(20, '狂怒', '狂暴路线投入 20 点：力量 +2，伤害 +10%。', { attributes: { strength: 2 }, damagePct: .10 }),
+        milestone(30, '血战到底', '狂暴路线投入 30 点：力量 +3，伤害 +13%。', { attributes: { strength: 3 }, damagePct: .13 }),
       ],
       nodes: [
         active('fury_charged_strike', '蓄力重击', 'chargedStrike', 2),
@@ -229,32 +229,32 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'warlord', name: '战魂', icon: 'talent-warlord', color: '#b85d5d',
       summary: '以战吼、战意爆发和旋风斩持续压制，强化范围伤害与团队增益。',
       milestones: [
-        milestone(10, '统御', '战魂路线投入 10 点：力量 +1，伤害 +3%。', { attributes: { strength: 1 }, damagePct: .03 }),
-        milestone(20, '战阵', '战魂路线投入 20 点：力量 +2，护甲 +5%，伤害 +5%。', { attributes: { strength: 2 }, armorPct: .05, damagePct: .05 }),
-        milestone(30, '战魂不灭', '战魂路线投入 30 点：力量 +3，伤害 +8%，护甲 +6%。', { attributes: { strength: 3 }, damagePct: .08, armorPct: .06 }),
+        milestone(10, '统御', '战魂路线投入 10 点：力量 +1，伤害 +1%。', { attributes: { strength: 1 }, damagePct: .01 }),
+        milestone(20, '战阵', '战魂路线投入 20 点：力量 +2，护甲 +5%，伤害 +2%。', { attributes: { strength: 2 }, armorPct: .05, damagePct: .02 }),
+        milestone(30, '战魂不灭', '战魂路线投入 30 点：力量 +3，伤害 +3%，护甲 +6%。', { attributes: { strength: 3 }, damagePct: .03, armorPct: .06 }),
       ],
       nodes: [
         active('warlord_battle_shout', '战吼', 'battleShout', 2),
         passive('warlord_command', '统御', 4, 6, {
-          icon: 'talent-might', description: '每级力量 +1，伤害 +2%。', attributes: { strength: 1 }, damagePct: .02, requires: req('warlord_battle_shout'),
+          icon: 'talent-might', description: '每级力量 +1，伤害 +1%。', attributes: { strength: 1 }, damagePct: .01, requires: req('warlord_battle_shout'),
         }),
         active('warlord_battle_fury', '战意爆发', 'battleFury', 5, req('warlord_battle_shout')),
         passive('warlord_discipline', '纪律', 5, 2, {
           icon: 'talent-guard', description: '每级护甲 +3%。', armorPct: .03, requires: req('warlord_battle_shout'),
         }),
         passive('warlord_blood', '浴血', 8, 5, {
-          icon: 'talent-bleed', description: '每级力量 +2，伤害 +2%。', attributes: { strength: 2 }, damagePct: .02, requires: req('warlord_command'), requiredPoints: 8,
+          icon: 'talent-bleed', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('warlord_command'), requiredPoints: 8,
         }),
         active('warlord_whirlwind', '旋风斩', 'whirlwind', 15, req('warlord_battle_fury'), 8),
         passive('warlord_bulwark', '战阵', 10, 4, {
           icon: 'talent-ward', description: '每级护甲 +5%。', armorPct: .05, requires: req('warlord_discipline'), requiredPoints: 8,
         }),
         passive('warlord_onslaught', '狂战', 20, 5, {
-          icon: 'talent-might', description: '每级力量 +2，伤害 +3%。', attributes: { strength: 2 }, damagePct: .03, requires: req('warlord_blood'), requiredPoints: 20,
+          icon: 'talent-might', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('warlord_blood'), requiredPoints: 20,
         }),
         active('warlord_armor_break', '破甲打击', 'armorBreak', 28, req('warlord_whirlwind'), 29),
         passive('warlord_mastery', '战魂精通', 24, 4, {
-          icon: 'talent-mastery', description: '每级力量 +2，伤害 +4%。', attributes: { strength: 2 }, damagePct: .04, requires: req('warlord_bulwark'), requiredPoints: 20,
+          icon: 'talent-mastery', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('warlord_bulwark'), requiredPoints: 20,
         }),
       ],
     },
@@ -296,9 +296,9 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'crusader', name: '惩戒', icon: 'talent-crusader', color: '#b7c9df',
       summary: '以圣光冲击和守护誓言进攻，兼顾一定防护与团队辅助。',
       milestones: [
-        milestone(10, '热忱', '惩戒路线投入 10 点：力量 +1，伤害 +3%。', { attributes: { strength: 1 }, damagePct: .03 }),
-        milestone(20, '圣裁', '惩戒路线投入 20 点：力量 +2，伤害 +6%。', { attributes: { strength: 2 }, damagePct: .06 }),
-        milestone(30, '圣光化身', '惩戒路线投入 30 点：力量 +3，伤害 +8%，护甲 +5%。', { attributes: { strength: 3 }, damagePct: .08, armorPct: .05 }),
+        milestone(10, '热忱', '惩戒路线投入 10 点：力量 +1，伤害 +2%。', { attributes: { strength: 1 }, damagePct: .02 }),
+        milestone(20, '圣裁', '惩戒路线投入 20 点：力量 +2，伤害 +4%。', { attributes: { strength: 2 }, damagePct: .04 }),
+        milestone(30, '圣光化身', '惩戒路线投入 30 点：力量 +3，伤害 +5%，护甲 +5%。', { attributes: { strength: 3 }, damagePct: .05, armorPct: .05 }),
       ],
       nodes: [
         active('crus_shield_bash', '盾击', 'shieldBash', 2),
@@ -361,14 +361,14 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'inquisitor', name: '审判', icon: 'talent-inquisitor', color: '#d07a5a',
       summary: '以盾击、群体嘲讽和圣光冲击压制敌人，强化伤害、控制与破阵能力。',
       milestones: [
-        milestone(10, '热忱', '审判路线投入 10 点：力量 +1，伤害 +3%。', { attributes: { strength: 1 }, damagePct: .03 }),
-        milestone(20, '裁决', '审判路线投入 20 点：力量 +2，伤害 +5%，控制时长 +5%。', { attributes: { strength: 2 }, damagePct: .05, controlPct: .05 }),
-        milestone(30, '圣裁', '审判路线投入 30 点：力量 +3，伤害 +8%，控制时长 +6%。', { attributes: { strength: 3 }, damagePct: .08, controlPct: .06 }),
+        milestone(10, '热忱', '审判路线投入 10 点：力量 +1，伤害 +1%。', { attributes: { strength: 1 }, damagePct: .01 }),
+        milestone(20, '裁决', '审判路线投入 20 点：力量 +2，伤害 +2%，控制时长 +5%。', { attributes: { strength: 2 }, damagePct: .02, controlPct: .05 }),
+        milestone(30, '圣裁', '审判路线投入 30 点：力量 +3，伤害 +2%，控制时长 +6%。', { attributes: { strength: 3 }, damagePct: .02, controlPct: .06 }),
       ],
       nodes: [
         active('inq_shield_bash', '盾击', 'shieldBash', 2),
         passive('inq_zeal', '热忱', 4, 6, {
-          icon: 'talent-might', description: '每级力量 +1，伤害 +2%。', attributes: { strength: 1 }, damagePct: .02, requires: req('inq_shield_bash'),
+          icon: 'talent-might', description: '每级力量 +1，伤害 +1%。', attributes: { strength: 1 }, damagePct: .01, requires: req('inq_shield_bash'),
         }),
         active('inq_taunt', '群体嘲讽', 'taunt', 5, req('inq_shield_bash')),
         passive('inq_judgment', '裁决', 5, 2, {
@@ -379,14 +379,14 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
         }),
         active('inq_holy_shock', '圣光冲击', 'holyShock', 8, req('inq_taunt'), 8),
         passive('inq_retribution', '惩戒', 10, 4, {
-          icon: 'talent-bleed', description: '每级伤害 +3%，控制时长 +3%。', damagePct: .03, controlPct: .03, requires: req('inq_judgment'), requiredPoints: 8,
+          icon: 'talent-bleed', description: '每级伤害 +1%，控制时长 +3%。', damagePct: .01, controlPct: .03, requires: req('inq_judgment'), requiredPoints: 8,
         }),
         passive('inq_radiance', '圣裁', 20, 5, {
-          icon: 'talent-holy', description: '每级力量 +2，伤害 +3%。', attributes: { strength: 2 }, damagePct: .03, requires: req('inq_faith'), requiredPoints: 20,
+          icon: 'talent-holy', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('inq_faith'), requiredPoints: 20,
         }),
         active('inq_bastion', '神圣壁垒', 'bastion', 28, req('inq_holy_shock'), 29),
         passive('inq_mastery', '审判精通', 24, 4, {
-          icon: 'talent-mastery', description: '每级力量 +2，伤害 +3%。', attributes: { strength: 2 }, damagePct: .03, requires: req('inq_retribution'), requiredPoints: 20,
+          icon: 'talent-mastery', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('inq_retribution'), requiredPoints: 20,
         }),
       ],
     },
@@ -396,19 +396,19 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'fire', name: '火焰', icon: 'talent-fire', color: '#e07b45',
       summary: '以灼焰弹和奥术爆破持续输出，强化法术伤害和法力续航。',
       milestones: [
-        milestone(10, '烈焰', '火焰路线投入 10 点：智慧 +1，伤害 +4%。', { attributes: { intelligence: 1 }, damagePct: .04 }),
-        milestone(20, '过载', '火焰路线投入 20 点：智慧 +2，伤害 +7%。', { attributes: { intelligence: 2 }, damagePct: .07 }),
-        milestone(30, '火法宗师', '火焰路线投入 30 点：智慧 +2，伤害 +10%。', { attributes: { intelligence: 2 }, damagePct: .10 }),
+        milestone(10, '烈焰', '火焰路线投入 10 点：智慧 +1，伤害 +2%。', { attributes: { intelligence: 1 }, damagePct: .02 }),
+        milestone(20, '过载', '火焰路线投入 20 点：智慧 +2，伤害 +3%。', { attributes: { intelligence: 2 }, damagePct: .03 }),
+        milestone(30, '火法宗师', '火焰路线投入 30 点：智慧 +2，伤害 +4%。', { attributes: { intelligence: 2 }, damagePct: .04 }),
       ],
       nodes: [
         active('fire_fire_bolt', '灼焰弹', 'fireBolt', 2),
         passive('fire_power', '烈焰', 4, 6, {
-          icon: 'talent-focus', description: '每级智慧 +1，法术伤害 +3%。', attributes: { intelligence: 1 }, damagePct: .03,
+          icon: 'talent-focus', description: '每级智慧 +1，法术伤害 +1%。', attributes: { intelligence: 1 }, damagePct: .01,
         }),
         active('fire_mana_flow', '魔力回流', 'manaFlow', 5, req('fire_fire_bolt')),
         active('fire_arcane_shield', '奥术护盾', 'arcaneShield', 8, req('fire_fire_bolt')),
         passive('fire_focus', '专注', 9, 6, {
-          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +2%。', attributes: { intelligence: 2 }, damagePct: .02, requires: req('fire_mana_flow'),
+          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +1%。', attributes: { intelligence: 2 }, damagePct: .01, requires: req('fire_mana_flow'),
         }),
         active('fire_arcane_burst', '奥术爆破', 'arcaneBurst', 10, req('fire_mana_flow')),
         passive('fire_barrier', '炽盾', 14, 5, {
@@ -416,10 +416,10 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
         }),
         active('fire_starfall', '星辰陨落', 'starfall', 18, req('fire_arcane_burst'), 14),
         passive('fire_overload', '过载', 22, 4, {
-          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +4%。', attributes: { intelligence: 2 }, damagePct: .04, requires: req('fire_starfall'), requiredPoints: 20,
+          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +2%。', attributes: { intelligence: 2 }, damagePct: .02, requires: req('fire_starfall'), requiredPoints: 20,
         }),
         passive('fire_mastery', '火法精通', 28, 4, {
-          icon: 'talent-mastery', description: '每级智慧 +2，法术伤害 +5%。', attributes: { intelligence: 2 }, damagePct: .05, requires: req('fire_arcane_burst'), requiredPoints: 26,
+          icon: 'talent-mastery', description: '每级智慧 +2，法术伤害 +2%。', attributes: { intelligence: 2 }, damagePct: .02, requires: req('fire_arcane_burst'), requiredPoints: 26,
         }),
       ],
     },
@@ -459,31 +459,31 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       summary: '以奥术护盾、魔力回流和奥术爆破维持循环，强化法力续航、护盾与法术爆发。',
       milestones: [
         milestone(10, '法力涌动', '奥术路线投入 10 点：智慧 +1，护甲 +3%。', { attributes: { intelligence: 1 }, armorPct: .03 }),
-        milestone(20, '奥术回响', '奥术路线投入 20 点：智慧 +2，伤害 +6%。', { attributes: { intelligence: 2 }, damagePct: .06 }),
-        milestone(30, '奥术宗师', '奥术路线投入 30 点：智慧 +3，伤害 +9%。', { attributes: { intelligence: 3 }, damagePct: .09 }),
+        milestone(20, '奥术回响', '奥术路线投入 20 点：智慧 +2，伤害 +2%。', { attributes: { intelligence: 2 }, damagePct: .02 }),
+        milestone(30, '奥术宗师', '奥术路线投入 30 点：智慧 +3，伤害 +4%。', { attributes: { intelligence: 3 }, damagePct: .04 }),
       ],
       nodes: [
         active('arcane_mana_flow', '魔力回流', 'manaFlow', 5),
         passive('arcane_focus', '奥术专注', 5, 6, {
-          icon: 'talent-focus', description: '每级智慧 +1，法术伤害 +3%。', attributes: { intelligence: 1 }, damagePct: .03, requires: req('arcane_mana_flow'),
+          icon: 'talent-focus', description: '每级智慧 +1，法术伤害 +1%。', attributes: { intelligence: 1 }, damagePct: .01, requires: req('arcane_mana_flow'),
         }),
         active('arcane_shield', '奥术护盾', 'arcaneShield', 8, req('arcane_mana_flow')),
         passive('arcane_ward', '法盾', 8, 2, {
           icon: 'talent-ward', description: '每级护甲 +4%。', armorPct: .04, requires: req('arcane_mana_flow'),
         }),
         passive('arcane_surge', '涌动', 10, 5, {
-          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +2%。', attributes: { intelligence: 2 }, damagePct: .02, requires: req('arcane_focus'), requiredPoints: 8,
+          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +1%。', attributes: { intelligence: 2 }, damagePct: .01, requires: req('arcane_focus'), requiredPoints: 8,
         }),
         active('arcane_burst', '奥术爆破', 'arcaneBurst', 12, req('arcane_shield'), 8),
         passive('arcane_reservoir', '法力池', 12, 4, {
-          icon: 'talent-focus', description: '每级智慧 +2，法术伤害 +2%。', attributes: { intelligence: 2 }, damagePct: .02, requires: req('arcane_ward'), requiredPoints: 8,
+          icon: 'talent-focus', description: '每级智慧 +2，法术伤害 +1%。', attributes: { intelligence: 2 }, damagePct: .01, requires: req('arcane_ward'), requiredPoints: 8,
         }),
         passive('arcane_overload', '过载', 20, 5, {
-          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +3%。', attributes: { intelligence: 2 }, damagePct: .03, requires: req('arcane_surge'), requiredPoints: 20,
+          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +1%。', attributes: { intelligence: 2 }, damagePct: .01, requires: req('arcane_surge'), requiredPoints: 20,
         }),
         active('arcane_starfall', '星辰陨落', 'starfall', 28, req('arcane_burst'), 29),
         passive('arcane_mastery', '奥术精通', 24, 4, {
-          icon: 'talent-mastery', description: '每级智慧 +2，法术伤害 +4%。', attributes: { intelligence: 2 }, damagePct: .04, requires: req('arcane_reservoir'), requiredPoints: 20,
+          icon: 'talent-mastery', description: '每级智慧 +2，法术伤害 +2%。', attributes: { intelligence: 2 }, damagePct: .02, requires: req('arcane_reservoir'), requiredPoints: 20,
         }),
       ],
     },
@@ -491,28 +491,28 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'storm', name: '风暴', icon: 'talent-storm', color: '#6fb7d9',
       summary: '以灼焰弹、寒霜弹和寒霜风暴组合冰火元素，强化元素伤害与控制。',
       milestones: [
-        milestone(10, '元素亲和', '风暴路线投入 10 点：智慧 +1，伤害 +3%。', { attributes: { intelligence: 1 }, damagePct: .03 }),
+        milestone(10, '元素亲和', '风暴路线投入 10 点：智慧 +1，伤害 +1%。', { attributes: { intelligence: 1 }, damagePct: .01 }),
         milestone(20, '冰火共鸣', '风暴路线投入 20 点：智慧 +2，控制时长 +6%。', { attributes: { intelligence: 2 }, controlPct: .06 }),
-        milestone(30, '风暴之主', '风暴路线投入 30 点：智慧 +3，伤害 +7%，控制时长 +8%。', { attributes: { intelligence: 3 }, damagePct: .07, controlPct: .08 }),
+        milestone(30, '风暴之主', '风暴路线投入 30 点：智慧 +3，伤害 +3%，控制时长 +8%。', { attributes: { intelligence: 3 }, damagePct: .03, controlPct: .08 }),
       ],
       nodes: [
         active('storm_fire_bolt', '灼焰弹', 'fireBolt', 2),
         passive('storm_ember', '余烬', 4, 6, {
-          icon: 'talent-focus', description: '每级智慧 +1，法术伤害 +2%。', attributes: { intelligence: 1 }, damagePct: .02, requires: req('storm_fire_bolt'),
+          icon: 'talent-focus', description: '每级智慧 +1，法术伤害 +1%。', attributes: { intelligence: 1 }, damagePct: .01, requires: req('storm_fire_bolt'),
         }),
         active('storm_frost_bolt', '寒霜弹', 'frostBolt', 4, req('storm_fire_bolt')),
         passive('storm_chill', '寒潮', 5, 2, {
           icon: 'talent-control', description: '每级控制时长 +5%。', controlPct: .05, requires: req('storm_fire_bolt'),
         }),
         passive('storm_power', '元素强化', 8, 5, {
-          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +2%。', attributes: { intelligence: 2 }, damagePct: .02, requires: req('storm_ember'), requiredPoints: 8,
+          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +1%。', attributes: { intelligence: 2 }, damagePct: .01, requires: req('storm_ember'), requiredPoints: 8,
         }),
         active('storm_arcane_burst', '奥术爆破', 'arcaneBurst', 12, req('storm_frost_bolt'), 8),
         passive('storm_resonance', '共鸣', 10, 4, {
           icon: 'talent-focus', description: '每级智慧 +1，控制时长 +4%。', attributes: { intelligence: 1 }, controlPct: .04, requires: req('storm_chill'), requiredPoints: 8,
         }),
         passive('storm_overflow', '元素过载', 20, 5, {
-          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +3%。', attributes: { intelligence: 2 }, damagePct: .03, requires: req('storm_power'), requiredPoints: 20,
+          icon: 'talent-arcane-focus', description: '每级智慧 +2，法术伤害 +1%。', attributes: { intelligence: 2 }, damagePct: .01, requires: req('storm_power'), requiredPoints: 20,
         }),
         active('storm_frost_storm', '寒霜风暴', 'frostStorm', 28, req('storm_arcane_burst'), 29),
         passive('storm_mastery', '风暴精通', 24, 4, {
@@ -533,7 +533,7 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       nodes: [
         active('marks_power_shot', '强力射击', 'powerShot', 2),
         passive('marks_steady', '稳定', 4, 6, {
-          icon: 'talent-precision', description: '每级力量 +1。', attributes: { strength: 1 },
+          icon: 'talent-precision', description: '每级力量 +1，伤害 +1%。', attributes: { strength: 1 }, damagePct: .01,
         }),
         active('marks_mark', '猎人印记', 'mark', 5, req('marks_power_shot')),
         active('marks_multi_shot', '多重射击', 'multiShot', 8, req('marks_mark')),
@@ -543,7 +543,7 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
         active('marks_flurry', '疾风连射', 'flurry', 12, req('marks_multi_shot')),
         active('marks_haste', '猎手急速', 'haste', 12, req('marks_multi_shot')),
         passive('marks_lethal', '致命', 14, 5, {
-          icon: 'talent-bleed', description: '每级力量 +2。', attributes: { strength: 2 }, requires: req('marks_multi_shot'),
+          icon: 'talent-bleed', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('marks_multi_shot'),
         }),
         active('marks_piercing', '破空射击', 'piercingShot', 15, req('marks_multi_shot'), 12),
         passive('marks_precision', '精准', 22, 4, {
@@ -558,9 +558,9 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'skirmisher', name: '游击', icon: 'talent-skirmisher', color: '#b0cf5a',
       summary: '以后跃、箭雨齐射和箭雨覆盖战场，擅长范围清怪和灵活走位。',
       milestones: [
-        milestone(10, '灵巧', '游击路线投入 10 点：敏捷 +1，伤害 +3%。', { attributes: { dexterity: 1 }, damagePct: .03 }),
-        milestone(20, '箭雨', '游击路线投入 20 点：敏捷 +2，伤害 +5%，护甲 +4%。', { attributes: { dexterity: 2 }, damagePct: .05, armorPct: .04 }),
-        milestone(30, '游击宗师', '游击路线投入 30 点：敏捷 +3，伤害 +8%，护甲 +6%。', { attributes: { dexterity: 3 }, damagePct: .08, armorPct: .06 }),
+        milestone(10, '灵巧', '游击路线投入 10 点：敏捷 +1，伤害 +1%。', { attributes: { dexterity: 1 }, damagePct: .01 }),
+        milestone(20, '箭雨', '游击路线投入 20 点：敏捷 +2，伤害 +3%，护甲 +4%。', { attributes: { dexterity: 2 }, damagePct: .03, armorPct: .04 }),
+        milestone(30, '游击宗师', '游击路线投入 30 点：敏捷 +3，伤害 +4%，护甲 +6%。', { attributes: { dexterity: 3 }, damagePct: .04, armorPct: .06 }),
       ],
       nodes: [
         active('skirm_power_shot', '强力射击', 'powerShot', 2),
@@ -590,32 +590,32 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'stalker', name: '追猎', icon: 'talent-stalker', color: '#a8845c',
       summary: '以猎人印记、后跃和破空射击追击单体，强化精准、机动与单体爆发。',
       milestones: [
-        milestone(10, '追踪', '追猎路线投入 10 点：敏捷 +1，伤害 +4%。', { attributes: { dexterity: 1 }, damagePct: .04 }),
-        milestone(20, '致命', '追猎路线投入 20 点：敏捷 +2，伤害 +7%。', { attributes: { dexterity: 2 }, damagePct: .07 }),
-        milestone(30, '追猎宗师', '追猎路线投入 30 点：敏捷 +3，伤害 +10%。', { attributes: { dexterity: 3 }, damagePct: .10 }),
+        milestone(10, '追踪', '追猎路线投入 10 点：敏捷 +1，伤害 +2%。', { attributes: { dexterity: 1 }, damagePct: .02 }),
+        milestone(20, '致命', '追猎路线投入 20 点：敏捷 +2，伤害 +3%。', { attributes: { dexterity: 2 }, damagePct: .03 }),
+        milestone(30, '追猎宗师', '追猎路线投入 30 点：敏捷 +3，伤害 +4%。', { attributes: { dexterity: 3 }, damagePct: .04 }),
       ],
       nodes: [
         active('stalker_mark', '猎人印记', 'mark', 5),
         passive('stalker_tracking', '追踪', 5, 6, {
-          icon: 'talent-precision', description: '每级敏捷 +1，伤害 +2%。', attributes: { dexterity: 1 }, damagePct: .02, requires: req('stalker_mark'),
+          icon: 'talent-precision', description: '每级敏捷 +1，伤害 +1%。', attributes: { dexterity: 1 }, damagePct: .01, requires: req('stalker_mark'),
         }),
         active('stalker_backstep', '后跃', 'backstep', 6, req('stalker_mark')),
         passive('stalker_instinct', '本能', 6, 2, {
           icon: 'talent-swift', description: '每级护甲 +3%。', armorPct: .03, requires: req('stalker_mark'),
         }),
         passive('stalker_lethal', '致命', 10, 5, {
-          icon: 'talent-bleed', description: '每级敏捷 +2，伤害 +3%。', attributes: { dexterity: 2 }, damagePct: .03, requires: req('stalker_tracking'), requiredPoints: 8,
+          icon: 'talent-bleed', description: '每级敏捷 +2，伤害 +1%。', attributes: { dexterity: 2 }, damagePct: .01, requires: req('stalker_tracking'), requiredPoints: 8,
         }),
         active('stalker_piercing', '破空射击', 'piercingShot', 15, req('stalker_backstep'), 8),
         passive('stalker_evasion', '闪避', 10, 4, {
           icon: 'talent-ward', description: '每级敏捷 +1，护甲 +4%。', attributes: { dexterity: 1 }, armorPct: .04, requires: req('stalker_instinct'), requiredPoints: 8,
         }),
         passive('stalker_precision', '精准', 20, 5, {
-          icon: 'talent-precision', description: '每级敏捷 +2，伤害 +3%。', attributes: { dexterity: 2 }, damagePct: .03, requires: req('stalker_lethal'), requiredPoints: 20,
+          icon: 'talent-precision', description: '每级敏捷 +2，伤害 +1%。', attributes: { dexterity: 2 }, damagePct: .01, requires: req('stalker_lethal'), requiredPoints: 20,
         }),
         active('stalker_flurry', '疾风连射', 'flurry', 28, req('stalker_piercing'), 29),
         passive('stalker_mastery', '追猎精通', 24, 4, {
-          icon: 'talent-mastery', description: '每级敏捷 +2，伤害 +4%。', attributes: { dexterity: 2 }, damagePct: .04, requires: req('stalker_evasion'), requiredPoints: 20,
+          icon: 'talent-mastery', description: '每级敏捷 +2，伤害 +2%。', attributes: { dexterity: 2 }, damagePct: .02, requires: req('stalker_evasion'), requiredPoints: 20,
         }),
       ],
     },
@@ -623,32 +623,32 @@ export const TALENT_SPECS: Readonly<Record<CharacterClass, readonly TalentSpec[]
       id: 'barrage', name: '弹幕', icon: 'talent-barrage', color: '#c9a65a',
       summary: '以多重射击、箭雨齐射和箭雨覆盖区域，强化范围伤害与急速连射。',
       milestones: [
-        milestone(10, '弹幕', '弹幕路线投入 10 点：力量 +1，伤害 +4%。', { attributes: { strength: 1 }, damagePct: .04 }),
-        milestone(20, '箭暴', '弹幕路线投入 20 点：力量 +2，伤害 +6%，控制时长 +4%。', { attributes: { strength: 2 }, damagePct: .06, controlPct: .04 }),
-        milestone(30, '弹幕宗师', '弹幕路线投入 30 点：力量 +3，伤害 +9%，控制时长 +6%。', { attributes: { strength: 3 }, damagePct: .09, controlPct: .06 }),
+        milestone(10, '弹幕', '弹幕路线投入 10 点：力量 +1，伤害 +1%。', { attributes: { strength: 1 }, damagePct: .01 }),
+        milestone(20, '箭暴', '弹幕路线投入 20 点：力量 +2，伤害 +1%，控制时长 +4%。', { attributes: { strength: 2 }, damagePct: .01, controlPct: .04 }),
+        milestone(30, '弹幕宗师', '弹幕路线投入 30 点：力量 +3，伤害 +2%，控制时长 +6%。', { attributes: { strength: 3 }, damagePct: .02, controlPct: .06 }),
       ],
       nodes: [
         active('barrage_multi_shot', '多重射击', 'multiShot', 8),
         passive('barrage_volley', '弹幕', 8, 6, {
-          icon: 'talent-might', description: '每级力量 +1，伤害 +2%。', attributes: { strength: 1 }, damagePct: .02, requires: req('barrage_multi_shot'),
+          icon: 'talent-might', description: '每级力量 +1，伤害 +1%。', attributes: { strength: 1 }, damagePct: .01, requires: req('barrage_multi_shot'),
         }),
         active('barrage_volley_shot', '箭雨齐射', 'volleyShot', 8, req('barrage_multi_shot')),
         passive('barrage_rapid', '急速装填', 8, 2, {
-          icon: 'talent-swift', description: '每级敏捷 +1，伤害 +2%。', attributes: { dexterity: 1 }, damagePct: .02, requires: req('barrage_multi_shot'),
+          icon: 'talent-swift', description: '每级敏捷 +1，伤害 +1%。', attributes: { dexterity: 1 }, damagePct: .01, requires: req('barrage_multi_shot'),
         }),
         passive('barrage_spread', '散射', 12, 5, {
-          icon: 'talent-bleed', description: '每级力量 +2，伤害 +2%。', attributes: { strength: 2 }, damagePct: .02, requires: req('barrage_volley'), requiredPoints: 8,
+          icon: 'talent-bleed', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('barrage_volley'), requiredPoints: 8,
         }),
         active('barrage_arrow_rain', '箭雨', 'arrowRain', 12, req('barrage_volley_shot'), 8),
         passive('barrage_haste', '疾风', 12, 4, {
-          icon: 'talent-swift', description: '每级敏捷 +2，伤害 +2%。', attributes: { dexterity: 2 }, damagePct: .02, requires: req('barrage_rapid'), requiredPoints: 8,
+          icon: 'talent-swift', description: '每级敏捷 +2，伤害 +1%。', attributes: { dexterity: 2 }, damagePct: .01, requires: req('barrage_rapid'), requiredPoints: 8,
         }),
         passive('barrage_storm', '箭暴', 20, 5, {
-          icon: 'talent-bleed', description: '每级力量 +2，伤害 +3%。', attributes: { strength: 2 }, damagePct: .03, requires: req('barrage_spread'), requiredPoints: 20,
+          icon: 'talent-bleed', description: '每级力量 +2，伤害 +1%。', attributes: { strength: 2 }, damagePct: .01, requires: req('barrage_spread'), requiredPoints: 20,
         }),
         active('barrage_haste_cap', '猎手急速', 'haste', 28, req('barrage_arrow_rain'), 29),
         passive('barrage_mastery', '弹幕精通', 24, 4, {
-          icon: 'talent-mastery', description: '每级敏捷 +2，伤害 +4%。', attributes: { dexterity: 2 }, damagePct: .04, requires: req('barrage_haste'), requiredPoints: 20,
+          icon: 'talent-mastery', description: '每级敏捷 +2，伤害 +1%。', attributes: { dexterity: 2 }, damagePct: .01, requires: req('barrage_haste'), requiredPoints: 20,
         }),
       ],
     },

@@ -72,7 +72,7 @@ describe('法师的权威战斗与资源', () => {
     expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(true);
     expect(s.p.mana).toBe(before - 15); expect(s.p.firearm.rounds).toBe(0);
     expect(s.p.nextAttackAt).toBe(1500);
-    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6) * .6) });
+    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 2.1) * .6) });
     expect(s.world.useSkill(s.id, 'frostBolt', 799)).toBe(false);
     expect(s.world.useSkill(s.id, 'frostBolt', 800)).toBe(true);
   });
@@ -81,7 +81,7 @@ describe('法师的权威战斗与资源', () => {
     s.p.moving = true;
     expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(true);
     expect(s.p.firearm.reloadUntil).toBeNull();
-    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6 * .8) * .6) });
+    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 2.1 * .8) * .6) });
     expect(s.p.skillCooldowns.fireBolt).toBe(6000);
   });
   it('职业、等级、法力、武器和安全区均由服务端校验', () => {
@@ -334,7 +334,7 @@ describe('法师的权威战斗与资源', () => {
     expect(p.hp).toBe(p.maxHp);
     p.motion = { ...p.motion, start: 1900, until: 2600 };
     expect(s.world.useSkill(s.id, 'frostBolt', 2100)).toBe(true);
-    expect(p.maxHp - p.hp).toBe(Math.round(levelDamage(s.p.stats.damage, 15) * 1.07 * 1.1 * .8));
+    expect(p.maxHp - p.hp).toBe(Math.round(levelDamage(s.p.stats.damage, 15) * 1.07 * 1.45 * .8));
     expect(p.frostUntil).toBe(4100);
   });
   it('切磋结束移除本场寒霜但不回满法力，同阵营不能继续受法术伤害', () => {
