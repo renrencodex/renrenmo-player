@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultAppearance, emptyMap } from '@mmo/shared';
+import { defaultAppearance, emptyMap, merchantPosition } from '@mmo/shared';
 import type { BonusAffix, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
 import type { Connection } from '../src/world';
@@ -64,6 +64,32 @@ describe('装备随机特殊属性的世界链路', () => {
     const resolved = world.getPlayer(id)!.slots[0]!.bonus!;
     expect(resolved[0]).toEqual(bonus[0]);
     expect(world['players'].get(id)!.bonusPreview).toBeUndefined();
+  });
+
+  it('淬灵砂默认绑定，商人处整叠解绑后使用会重新绑定剩余堆叠', () => {
+    const conn = new FakeConn();
+    const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => 0);
+    const bonus: BonusAffix[] = [{ family: 'lifePct', tier: 2 }];
+    const id = world.join('d', conn, 0, merchantPosition(world.map.size, 'stonewatch'), undefined,
+      { gold: 500, quench_sand: 5, unbind_voucher: 1 }, null, {
+        characterId: 4, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'knight', xp: 10000,
+        slots: [
+          { item: 'quench_sand', count: 5 },
+          { item: 'unbind_voucher', count: 1 },
+          { item: 'knight_blade_2', count: 1, bonus },
+        ] as any,
+      });
+    expect(world.unbindStack(id, 0)).toBe(true);
+    expect(world.getPlayer(id)?.slots[0]?.bound).toBe(false);
+    expect(world.getPlayer(id)?.items.gold).toBe(300);
+    expect(world.getPlayer(id)?.items.unbind_voucher).toBeUndefined();
+    expect(world.bonusReforgePreview(id, 2, 'knight_blade_2', [])).toBe(true);
+    const after = world.getPlayer(id)!;
+    expect(after.slots[0]?.bound).toBeUndefined();
+    expect(after.slots[1]).toBeNull();
+    expect(after.items.quench_sand).toBe(4);
+    expect(world.bonusResolve(id, false)).toBe(true);
   });
 
   it('洗练保留锁定词条，分解非军装退回材料并产出淬灵砂', () => {

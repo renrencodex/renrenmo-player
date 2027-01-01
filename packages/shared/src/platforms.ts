@@ -701,6 +701,7 @@ export function clonePlatformStack(stack: BagStack): BagStack {
     ...(stack.blessing ? { blessing: stack.blessing } : {}),
     ...(stack.openedSockets ? { openedSockets: stack.openedSockets } : {}),
     ...(stack.awaken ? { awaken: stack.awaken } : {}),
+    ...(stack.bound === false ? { bound: false } : {}),
   };
 }
 

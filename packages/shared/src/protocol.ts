@@ -398,6 +398,8 @@ export type ClientMsg =
   | { t: 'bonusResolve'; apply: boolean }
   | { t: 'bonusInject'; index: number; item: ItemId }
   | { t: 'dismantleItem'; index: number; item: ItemId }
+  /** 在商人处解绑整叠淬灵砂。 */
+  | { t: 'unbindStack'; index: number }
   /** token 是登录接口返回的会话令牌，服务端用它确定是哪个角色。 */
   // entryId 只关联一次手动入场及其自动重连，不代替 token。旧客户端仍可手动入场。
   | { t: 'join'; token: string; mapVersion: number; chatVersion?: typeof CHAT_VERSION; protocolVersion?: number;
@@ -1120,6 +1122,8 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'dismantleItem':
       return Object.keys(m).length === 3 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined
         ? { t: 'dismantleItem', index: m.index, item: m.item } : null;
+    case 'unbindStack':
+      return Object.keys(m).length === 2 && isBagIndex(m.index) ? { t: 'unbindStack', index: m.index } : null;
     case 'enhanceInherit':
       return Object.keys(m).length === 5 && isBagIndex(m.fromIndex) && isBagIndex(m.toIndex) &&
         m.fromIndex !== m.toIndex && isItemId(m.fromItem) && isItemId(m.toItem) &&

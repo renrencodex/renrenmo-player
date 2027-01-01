@@ -1961,6 +1961,29 @@ export class World {
     return true;
   }
 
+  /** 使用淬灵砂后，剩余未绑定的整叠材料重新绑定。 */
+  private bindQuenchSand(bag: { slots: (BagStack | null)[] }): void {
+    for (const stack of bag.slots) if (stack?.item === 'quench_sand') delete stack.bound;
+  }
+
+  /** 商人处解绑整叠淬灵砂：消耗 1 张解绑凭证与 200 金币。 */
+  unbindStack(id: number, index: number): boolean {
+    const p = this.players.get(id);
+    if (!p || !this.canTrade(p)) return false;
+    const stack = p.bag.slots[index];
+    if (!stack || stack.item !== 'quench_sand' || stack.bound === false) return false;
+    const totals = bagTotals(p.bag);
+    if ((totals.unbind_voucher ?? 0) < 1 || p.bag.gold < 200) return false;
+    const next = copyBag(p.bag);
+    if (!takeFromBag(next, 'unbind_voucher', 1)) return false;
+    next.gold -= 200;
+    next.slots[index]!.bound = false;
+    p.bag = next;
+    this.growth.gold(p, 'shop', -200);
+    this.commitInventory(p);
+    return true;
+  }
+
   /** 随机特殊属性洗练：锁定指定条数，其余连同数量重随；结果立即下发，费用先扣。 */
   bonusReforge(id: number, index: number, item: ItemId, locked: readonly number[]): boolean {
     const p = this.players.get(id);
@@ -1972,6 +1995,7 @@ export class World {
     if (!cost || (bagTotals(p.bag).quench_sand ?? 0) < cost.sand || p.bag.gold < cost.gold) return false;
     const next = copyBag(p.bag);
     if (!takeFromBag(next, 'quench_sand', cost.sand)) return false;
+    this.bindQuenchSand(next);
     next.gold -= cost.gold;
     const target = next.slots[index]!;
     const bonus = rollReforgeBonus(item, target.bonus ?? [], locked, this.bonusRandom ?? Math.random);
@@ -2001,6 +2025,7 @@ export class World {
     const original = (stack.bonus ?? []).map(entry => ({ ...entry }));
     const next = copyBag(p.bag);
     if (!takeFromBag(next, 'quench_sand', cost.sand)) { reply(null, '淬灵砂不足。'); return false; }
+    this.bindQuenchSand(next);
     next.gold -= cost.gold;
     const candidates = rollReforgeBonus(item, original, locked, this.bonusRandom ?? Math.random);
     if (!candidates) { reply(null, '洗练条件不满足。'); return false; }
@@ -2046,6 +2071,7 @@ export class World {
     if (!cost || (bagTotals(p.bag).quench_sand ?? 0) < cost.sand || p.bag.gold < cost.gold) return false;
     const next = copyBag(p.bag);
     if (!takeFromBag(next, 'quench_sand', cost.sand)) return false;
+    this.bindQuenchSand(next);
     next.gold -= cost.gold;
     const target = next.slots[index]!;
     target.bonus = rollInjectedBonus(item, this.bonusRandom ?? Math.random);

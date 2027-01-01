@@ -20,6 +20,8 @@ export interface BagStack extends WeaponSocket {
   openedSockets?: number;
   /** 巨龙传奇觉醒阶数 1–3；0 省略。 */
   awaken?: number;
+  /** 淬灵砂解除绑定后为 false；省略或 true 表示绑定。 */
+  bound?: boolean;
 }
 export type BagSlots = (BagStack | null)[];
 export interface Bag {
@@ -48,7 +50,8 @@ export function bagRoom(bag: Bag, item: ItemId, enhance = 0): number {
 }
 /** 先补已有堆栈，再占空格。带符文、随机词条或强化等级的装备只占一个空格，不与任何堆栈合并。 */
 export function putInBag(bag: Bag, item: ItemId, count: number, affixes?: readonly Affix[], enhance = 0,
-  gem?: GemId | readonly GemId[], bonus?: readonly BonusAffix[], blessing = 0, openedSockets = 0, awaken = 0): number {
+  gem?: GemId | readonly GemId[], bonus?: readonly BonusAffix[], blessing = 0, openedSockets = 0, awaken = 0,
+  bound?: boolean): number {
   if (ITEMS[item].runeDrop) return 0;
   let gems: GemId[] = [];
   if (typeof gem === 'string') {
@@ -62,6 +65,7 @@ export function putInBag(bag: Bag, item: ItemId, count: number, affixes?: readon
   const bless = sanitizeBlessing(blessing);
   const sockets = sanitizeOpenedSockets(openedSockets);
   const awake = isAwakenable(item) ? sanitizeAwakening(awaken) : 0;
+  const unbound = item === 'quench_sand' && bound === false;
   if (!Number.isSafeInteger(count) || count < 1) return 0;
   if (item === 'gold') {
     const added = Math.min(count, bagRoom(bag, item));
@@ -90,6 +94,7 @@ export function putInBag(bag: Bag, item: ItemId, count: number, affixes?: readon
   for (const stack of bag.slots) {
     if (!left) break;
     if (stack?.item !== item || stack.gem || stack.gems?.length || stack.affixes?.length || stack.bonus?.length || stack.enhance || stack.blessing || stack.openedSockets || stack.awaken) continue;
+    if ((stack?.bound === false) !== unbound) continue;
     const moved = Math.min(left, size - stack.count);
     stack.count += moved;
     left -= moved;
@@ -97,7 +102,7 @@ export function putInBag(bag: Bag, item: ItemId, count: number, affixes?: readon
   for (let i = 0; i < bagCapacity(bag) && left; i++) {
     if (bag.slots[i]) continue;
     const moved = Math.min(left, size);
-    bag.slots[i] = { item, count: moved };
+    bag.slots[i] = { item, count: moved, ...(unbound ? { bound: false } : {}) };
     left -= moved;
   }
   return count - left;
@@ -158,6 +163,7 @@ export function readBag(items: unknown, slots?: unknown, capacity = BAG_SIZE): B
         ...(blessing ? { blessing } : {}),
         ...(openedSockets ? { openedSockets } : {}),
         ...(awaken ? { awaken } : {}),
+        ...(stack.item === 'quench_sand' && stack.bound === false ? { bound: false } : {}),
       };
     });
   } else {
@@ -322,7 +328,7 @@ function slotOrder(item: ItemId): number {
 function affixKey(stack: BagStack): string {
   const bonus = (stack.bonus ?? []).map((entry) =>
     `${entry.family}${entry.tier}${entry.skill ?? ''}${entry.attribute ?? ''}`).join(',');
-  return `${stackGemList(stack).join(',')}|${stack.enhance ?? 0}|${stack.blessing ?? 0}|${stack.openedSockets ?? 0}|${stack.awaken ?? 0}|${(stack.affixes ?? []).map((affix) => `${affix.kind}${affix.tier}`).join(',')}|${bonus}`;
+  return `${stackGemList(stack).join(',')}|${stack.enhance ?? 0}|${stack.blessing ?? 0}|${stack.openedSockets ?? 0}|${stack.awaken ?? 0}|${stack.bound === false ? 'u' : 'b'}|${(stack.affixes ?? []).map((affix) => `${affix.kind}${affix.tier}`).join(',')}|${bonus}`;
 }
 /** 按部位、品质、阶位整理；带词条、随机属性或强化的装备每件保留独立一格，不再按物品合并。 */
 export function sortBag(bag: Bag): void {
@@ -351,7 +357,7 @@ export function sortBag(bag: Bag): void {
   );
   bag.slots = [];
   for (const stack of stacks) {
-    putInBag(bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0);
+    putInBag(bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0, stack.bound === false ? false : undefined);
   }
 }
 /** 交换两个真实格子。只移动整堆，不合并或拆分；空的源格不算有效操作。 */

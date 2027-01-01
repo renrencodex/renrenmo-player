@@ -677,6 +677,9 @@ export class Game {
     this.hud.onDismantle = (index, item) => {
       if (!this.selfDead) this.net.send({ t: 'dismantleItem', index, item });
     };
+    this.hud.onUnbind = index => {
+      if (!this.selfDead) this.net.send({ t: 'unbindStack', index });
+    };
     this.hud.onRuneSocket = (target, rune) => {
       if (!this.selfDead) this.net.send({ t: 'runeSocket', target, rune });
     };
@@ -1474,6 +1477,7 @@ export class Game {
     this.hud.onBonusResolve = null;
     this.hud.onBonusInject = null;
     this.hud.onDismantle = null;
+    this.hud.onUnbind = null;
     this.hud.onRuneSocket = null;
     this.hud.onRuneUnsocket = null;
     this.hud.onRuneOpen = null;

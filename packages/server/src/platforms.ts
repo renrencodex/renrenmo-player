@@ -538,14 +538,14 @@ class PlatformsImpl {
 
   private fitsInBag(p: Player, stack: BagStack): boolean {
     const copy = { gold: p.bag.gold, slots: cloneSlots(p.bag.slots), ...(p.bag.capacity ? { capacity: p.bag.capacity } : {}) };
-    return putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0) === stack.count;
+    return putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0, stack.bound === false ? false : undefined) === stack.count;
   }
 
   private fitsAttachments(p: Player, gold: number, items: BagStack[]): boolean {
     if (gold > 0 && p.bag.gold + gold > ITEMS.gold.maxCount) return false;
     const copy = { gold: p.bag.gold + Math.max(0, gold), slots: cloneSlots(p.bag.slots), ...(p.bag.capacity ? { capacity: p.bag.capacity } : {}) };
     for (const stack of items) {
-      const placed = putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0);
+      const placed = putInBag(copy, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0, stack.bound === false ? false : undefined);
       if (placed !== stack.count) return false;
     }
     return true;
@@ -554,14 +554,14 @@ class PlatformsImpl {
   private giveAttachments(p: Player, gold: number, items: BagStack[]): void {
     if (gold > 0) p.bag.gold += gold;
     for (const stack of items) {
-      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0);
+      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0, stack.bound === false ? false : undefined);
     }
   }
 
   private takeSlot(p: Player, index: number, count: number): BagStack | null {
     const stack = p.bag.slots[index];
     if (!stack || !Number.isSafeInteger(count) || count < 1 || count > stack.count) return null;
-    if (count < stack.count && (stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length || stack.blessing || stack.awaken || (stack.enhance ?? 0) > 0 || stack.openedSockets)) return null;
+    if (count < stack.count && (stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length || stack.blessing || stack.awaken || stack.bound === false || (stack.enhance ?? 0) > 0 || stack.openedSockets)) return null;
     const taken: BagStack = {
       item: stack.item, count,
       ...packGemFields(stackGemList(stack)),
@@ -571,6 +571,7 @@ class PlatformsImpl {
       ...(stack.blessing ? { blessing: stack.blessing } : {}),
       ...(stack.openedSockets ? { openedSockets: stack.openedSockets } : {}),
       ...(stack.awaken ? { awaken: stack.awaken } : {}),
+      ...(stack.bound === false ? { bound: false } : {}),
     };
     stack.count -= count;
     if (stack.count <= 0) p.bag.slots[index] = null;
@@ -937,8 +938,10 @@ class PlatformsImpl {
     if (!validPlatformPrice(price)) return this.refuse(p, 'market', 'price');
     const stack = p.bag.slots[index];
     if (!stack) return this.refuse(p, 'market', 'missing');
+    if ((stack.item === 'quench_sand' && stack.bound !== false) ||
+        (ITEMS[stack.item].set && ITEMS[stack.item].set !== 'scavenger')) return this.refuse(p, 'market', 'invalid');
     if (!Number.isSafeInteger(count) || count < 1 || count > stack.count) return this.refuse(p, 'market', 'invalid');
-    if (count < stack.count && (stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length || stack.blessing || stack.awaken || (stack.enhance ?? 0) > 0 || stack.openedSockets))
+    if (count < stack.count && (stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length || stack.blessing || stack.awaken || stack.bound === false || (stack.enhance ?? 0) > 0 || stack.openedSockets))
       return this.refuse(p, 'market', 'invalid');
     if ([...this.listings.values()].filter(l => l.status === 'active').length >= 200)
       return this.refuse(p, 'market', 'limit');
@@ -966,7 +969,7 @@ class PlatformsImpl {
     const name = ITEMS[stack.item].name;
     let bagChanged = false;
     if (this.fitsInBag(p, stack)) {
-      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0);
+      putInBag(p.bag, stack.item, stack.count, stack.affixes, stack.enhance ?? 0, stackGemList(stack), stack.bonus, stack.blessing ?? 0, stack.openedSockets ?? 0, stack.awaken ?? 0, stack.bound === false ? false : undefined);
       bagChanged = true;
     } else {
       this.deliverSystemMail(p.characterId, p.name, `背包已满，下架的「${name}」已通过邮箱退回。`, 0, [clonePlatformStack(stack)]);
@@ -987,7 +990,7 @@ class PlatformsImpl {
     if (p.bag.gold < total) return this.refuse(p, 'market', 'gold');
     if (!this.fitsInBag(p, listing.stack)) return this.refuse(p, 'market', 'full');
     p.bag.gold -= total;
-    putInBag(p.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, stackGemList(listing.stack), listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0, listing.stack.awaken ?? 0);
+    putInBag(p.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, stackGemList(listing.stack), listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0, listing.stack.awaken ?? 0, listing.stack.bound === false ? false : undefined);
     const income = marketSellerIncome(listing.price);
     this.deliverSystemMail(
       listing.sellerCharId, listing.sellerName,
@@ -1084,7 +1087,7 @@ class PlatformsImpl {
     const buyerCharId = offer.buyerCharId;
     const itemName = ITEMS[listing.stack.item].name;
     if (buyer && this.fitsInBag(buyer, listing.stack)) {
-      putInBag(buyer.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, stackGemList(listing.stack), listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0, listing.stack.awaken ?? 0);
+      putInBag(buyer.bag, listing.stack.item, listing.stack.count, listing.stack.affixes, listing.stack.enhance ?? 0, stackGemList(listing.stack), listing.stack.bonus, listing.stack.blessing ?? 0, listing.stack.openedSockets ?? 0, listing.stack.awaken ?? 0, listing.stack.bound === false ? false : undefined);
     } else {
       this.deliverSystemMail(
         buyerCharId, offer.buyerName,

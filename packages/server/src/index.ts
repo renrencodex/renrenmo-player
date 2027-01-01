@@ -761,6 +761,9 @@ async function main(): Promise<void> {
         case 'dismantleItem':
           if (client.player) world.dismantleItem(client.player.playerId, msg.index, msg.item);
           break;
+        case 'unbindStack':
+          if (client.player) world.unbindStack(client.player.playerId, msg.index);
+          break;
         case 'cancelCast':
           if (client.player) world.cancelCast(client.player.playerId, now, msg.castId);
           break;

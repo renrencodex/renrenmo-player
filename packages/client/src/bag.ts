@@ -110,6 +110,7 @@ export class BagPanel {
   onAwaken?: (target: RuneTarget) => void;
   onBonusReforgePreview?: (index: number, item: ItemId, locked: number[]) => void;
   onBonusResolve?: (apply: boolean) => void;
+  onUnbind?: (index: number) => void;
   private readonly preview = new CharacterPreview({ inspectHead: true, bagPreview: true });
   private readonly name = uiText('armory-name', '');
   private readonly rankLabel = uiText('own-rank', '');
@@ -1120,6 +1121,17 @@ export class BagPanel {
           const dismantle = button('armory-action', '分解', () => this.onDismantle?.(choice.index, id));
           dismantle.disabled = !this.alive || this.busy;
           actions.append(dismantle);
+        }
+      }
+    }
+    if (choice) {
+      const stack = this.bag.slots[choice.index];
+      if (stack?.item === 'quench_sand') {
+        if (stack.bound === false) actions.append(uiText('detail-note', '已解绑，可交易；使用后整叠重新绑定。'));
+        else {
+          const unbind = button('armory-action', '解绑整叠（解绑凭证×1 + 200 金）', () => this.onUnbind?.(choice.index));
+          unbind.disabled = !this.alive || this.busy;
+          actions.append(unbind);
         }
       }
     }

@@ -309,6 +309,7 @@ export class Hud {
   onBonusResolve: ((apply: boolean) => void) | null = null;
   onBonusInject: ((index: number, item: ItemId) => void) | null = null;
   onDismantle: ((index: number, item: ItemId) => void) | null = null;
+  onUnbind: ((index: number) => void) | null = null;
   onRuneSocket: ((target: RuneTarget, rune: Affix) => void) | null = null;
   onRuneUnsocket: ((target: RuneTarget, rune: Affix) => void) | null = null;
   onRuneOpen: ((target: RuneTarget) => void) | null = null;
@@ -705,6 +706,7 @@ export class Hud {
     this.bag.onBonusResolve = apply => this.onBonusResolve?.(apply);
     this.bag.onBonusInject = (index, item) => this.onBonusInject?.(index, item);
     this.bag.onDismantle = (index, item) => this.onDismantle?.(index, item);
+    this.bag.onUnbind = index => this.onUnbind?.(index);
     this.bag.onSocket = (target, rune) => this.onRuneSocket?.(target, rune);
     this.bag.onUnsocket = (target, rune) => this.onRuneUnsocket?.(target, rune);
     this.bag.onRuneOpen = (target) => this.onRuneOpen?.(target);
