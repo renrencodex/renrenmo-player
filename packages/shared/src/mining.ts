@@ -94,7 +94,7 @@ export function readSmith(m: Record<string, unknown>): SmithRequest | null {
   if (m.action === 'cut' && length === 5) return { ...base, action: m.action, gem: m.gem };
   if ((m.action === 'socket' || m.action === 'remove') && length === 8 && isItemId(m.item) &&
       weaponGem(m.item, m.gem) && Number.isInteger(m.index) && Number(m.index) >= 0 && Number(m.index) < BAG_SIZE &&
-      Number.isInteger(m.enhance) && Number(m.enhance) >= 0 && Number(m.enhance) <= 10)
+      Number.isInteger(m.enhance) && Number(m.enhance) >= 0 && Number(m.enhance) <= 12)
     return { ...base, action: m.action, item: m.item, index: Number(m.index), gem: m.gem, enhance: Number(m.enhance) };
   return null;
 }

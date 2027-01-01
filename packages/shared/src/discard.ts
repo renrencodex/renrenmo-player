@@ -39,7 +39,7 @@ export function validDiscardSelection(value: DiscardSelection & { count: number 
     isItemId(value.item) && value.item !== 'gold' && Number.isSafeInteger(value.expectedCount) &&
     value.expectedCount > 0 && value.expectedCount <= ITEMS[value.item].stackSize &&
     (value.expectedEnhance === undefined || Number.isSafeInteger(value.expectedEnhance) &&
-      value.expectedEnhance >= 0 && value.expectedEnhance <= 10) &&
+      value.expectedEnhance >= 0 && value.expectedEnhance <= 12) &&
     (value.expectedGem === undefined || !!weaponGem(value.item, value.expectedGem)) &&
     Number.isSafeInteger(value.count) && value.count > 0 && value.count <= value.expectedCount;
 }

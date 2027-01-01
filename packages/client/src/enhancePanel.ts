@@ -11,6 +11,7 @@ import {
   canEquip,
   isNativeClassItem,
   combatStats,
+  enhanceCap,
   enhanceChance,
   enhanceCost, enhanceBonuses, ingotCost,
   enhanceName,
@@ -169,7 +170,7 @@ export class EnhancePanel {
     }
     tools.append(filters);
     sidebar.append(uiText('forge-section-title', '选择装备'), tools, this.list,
-      uiText('forge-list-note', '按部位分组，已穿戴的装备排在前面。最高强化至 +10，失败不破碎。'));
+      uiText('forge-list-note', `按部位分组，已穿戴的装备排在前面。最高强化至 +${ENHANCE_MAX}，失败不破碎。`));
     const right = block('forge-right');
     this.back.setAttribute('aria-label', '返回装备列表');
     const footer = block('forge-footer');
@@ -638,7 +639,8 @@ export class EnhancePanel {
         row.dataset.slot = slot;
         if (entry.kind === 'bag') row.dataset.index = String(entry.index);
         row.dataset.recipe = entry.kind === 'bag' ? String(entry.index) : entry.slot;
-        row.dataset.ready = String(entry.enhance < ENHANCE_MAX);
+        const cap = Math.min(ENHANCE_MAX, enhanceCap(entry.item));
+        row.dataset.ready = String(entry.enhance < cap);
         row.setAttribute('aria-pressed', String(this.entryPressed(entry)));
         const icon = block('forge-recipe-icon');
         icon.dataset.quality = def.quality;
@@ -658,7 +660,7 @@ export class EnhancePanel {
         requirement.classList.toggle('level-warning', !canEquip(this.classId!, this.level, entry.item, this.rank));
         const state = uiText('forge-recipe-state', '');
         const target = entry.enhance + 1;
-        state.textContent = target > ENHANCE_MAX ? '已满 +10' : def.weapon
+        state.textContent = target > cap ? '已满级' : def.weapon
           ? `金币 ${percent(enhanceChance(target))} · 保成 ${ingotCost(entry.item, target)} 锭`
           : `下次成功率 ${percent(enhanceChance(target))}`;
         content.append(nameRow, requirement, state);
@@ -692,8 +694,9 @@ export class EnhancePanel {
     const item = entry.item;
     const def = ITEMS[item];
     const from = entry.enhance;
-    const target = Math.min(ENHANCE_MAX, from + 1);
-    const atMax = from >= ENHANCE_MAX;
+    const cap = Math.min(ENHANCE_MAX, enhanceCap(item));
+    const target = Math.min(cap, from + 1);
+    const atMax = from >= cap;
     const equipped = entry.kind === 'equipped';
     const gold = atMax ? 0 : enhanceCost(item, target);
     if (!def.weapon) this.mode = 'gold';
@@ -763,7 +766,7 @@ export class EnhancePanel {
       stateTag.dataset.kind = entry.kind;
       head.append(uiText('forge-section-title', '强化信息'), stateTag);
       const levelNeed = uiText('forge-level-need', `目标强化 +${target} / +${ENHANCE_MAX}`);
-      const chanceNeed = uiText('forge-gold-need', atMax ? '已经强化到 +10。' : `成功率 ${percent(chance)}${material ? ' · 必定成功' : target > 1 ? ` · 失败 50% 降 1 级、50% 保持` : ' · +0 失败保持'}`);
+      const chanceNeed = uiText('forge-gold-need', atMax ? '已经达到品质强化上限。' : `成功率 ${percent(chance)}${material ? ' · 必定成功' : target > 1 ? ` · 失败 50% 降 1 级、50% 保持` : ' · +0 失败保持'}`);
       const goldNeed = uiText('forge-gold-need', atMax ? '' : `${have} / ${required} ${currency}${have < required ? ` · 缺 ${required - have}` : ' · 已备齐'}`);
       goldNeed.dataset.missing = String(!atMax && have < required);
       requirements.append(head, levelNeed, chanceNeed, goldNeed);
@@ -781,19 +784,19 @@ export class EnhancePanel {
     if (equipped) {
       this.submit.disabled = busy || atMax || !room;
       this.submit.textContent = pending ? '正在卸下…'
-        : busy ? '请稍候…' : atMax ? '已强化到 +10' : !room ? '行囊已满' : '卸下并继续强化';
+        : busy ? '请稍候…' : atMax ? '已强化到上限' : !room ? '行囊已满' : '卸下并继续强化';
     } else {
       this.submit.disabled = busy || atMax || have < required;
       this.submit.textContent = this.phase === 'confirming' ? '正在确认…'
         : this.phase === 'settling' ? '正在强化…' : this.phase === 'uncertain' ? '等待确认…'
-        : this.blocked ? '请稍候…' : atMax ? '已强化到 +10' : material ? '保成强化' : '金币强化';
+        : this.blocked ? '请稍候…' : atMax ? '已强化到上限' : material ? '保成强化' : '金币强化';
     }
     const message = pending ? '正在卸下装备，请稍候…'
       : this.phase === 'confirming' ? '正在等待铁匠确认，请勿重复操作。'
       : this.phase === 'settling' ? '正在结算费用与强化结果，请稍候。'
       : this.phase === 'uncertain' ? '确认时间较长，请等待服务器结果；不会自动重复提交。'
       : this.result?.text ?? (this.blocked ? '请先结束当前交互。'
-        : atMax ? '已经强化到 +10，无需继续强化。'
+        : atMax ? '已经达到品质强化上限，无需继续强化。'
         : equipped ? (!room ? '行囊已满，腾出一格后才能卸下装备。'
           : `已穿戴 · 成功率 ${percent(chance)} · 卸下后再确认强化`)
         : have < required ? `${currency}不足，还差 ${required - have}。`

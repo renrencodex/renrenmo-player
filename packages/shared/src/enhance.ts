@@ -17,7 +17,7 @@ export const ENHANCE_ERRORS = {
   invalid: '强化请求无效。',
   item: '这件物品不能强化。',
   ingots: '锻铁锭不足。',
-  max: '已经强化到 +10 了。',
+  max: '已经达到当前品质可强化的最高等级。',
   target: '只能逐级强化，请先完成下一级。',
   gold: '金币不足。',
   range: '请到本村铁匠身边强化。',
@@ -57,11 +57,18 @@ export function enhanceKeepChance(target: number): number {
   return (1 - chance) * (1 - ENHANCE_DOWNGRADE_CHANCE);
 }
 
+/** 品质决定可强化上限；旧装备超过上限时保留当前等级但不能继续强化。 */
+export function enhanceCap(item: ItemId): number {
+  const quality = ITEMS[item]?.quality;
+  return quality === 'common' ? 5 : quality === 'fine' ? 8 : quality === 'rare' ? 10 : quality === 'legendary' ? 12 : 5;
+}
+
 export function enhanceCost(item: ItemId, target: number): number {
   if (!Number.isSafeInteger(target) || target < 1 || target > ENHANCE_MAX) return 0;
   const def = ITEMS[item];
   const tier = def?.set && def.set !== 'scavenger' ? 6 : def?.tier ?? 1;
-  return ENHANCE_GOLD_PER_TIER[target <= ENHANCE_EARLY_MAX ? 0 : 1] * Math.max(1, tier) * target;
+  const stage = target <= ENHANCE_EARLY_MAX ? 0 : target <= 10 ? 1 : 2;
+  return ENHANCE_GOLD_PER_TIER[stage] * Math.max(1, tier) * target;
 }
 
 export function enhanceName(name: string, level: number): string {
@@ -72,7 +79,7 @@ export function itemLabel(item: ItemId, level = 0): string {
   return enhanceName(ITEMS[item]?.name ?? item, level);
 }
 
-export const INGOT_COSTS = [1, 2, 3, 5, 7, 14, 24, 44, 120, 420] as const;
+export const INGOT_COSTS = [1, 2, 3, 5, 7, 14, 24, 44, 120, 420, 600, 800] as const;
 export function ingotCost(item: ItemId, target: number): number {
   const base = INGOT_COSTS[target - 1];
   return ITEMS[item].weapon && base ? Math.ceil(base * ITEMS[item].tier / 7) : 0;
@@ -104,8 +111,10 @@ export function prepareEnhance(
   if (!stack || stack.item !== expected || stack.count !== 1) return 'item';
   if (!ITEMS[expected]?.slot) return 'item';
   const from = sanitizeEnhance(stack.enhance);
-  if (from >= ENHANCE_MAX) return 'max';
-  if (!Number.isSafeInteger(target) || target !== from + 1 || target > ENHANCE_MAX) return 'target';
+  const cap = enhanceCap(expected);
+  if (from >= cap) return 'max';
+  const targetCap = Math.min(cap, ENHANCE_MAX);
+  if (!Number.isSafeInteger(target) || target !== from + 1 || target > targetCap) return 'target';
   if (mode === 'ingot') {
     const ingots = ingotCost(expected, target);
     if (!ingots) return 'item';
@@ -124,6 +133,7 @@ export function prepareEnhance(
     item: stack.item, ...(stack.gem && { gem: stack.gem }),
     count: 1,
     ...(stack.affixes?.length ? { affixes: [...stack.affixes] } : {}),
+    ...(stack.bonus?.length ? { bonus: [...stack.bonus] } : {}),
     ...(to > 0 ? { enhance: to } : {}),
   };
   slots[index] = next;

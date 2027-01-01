@@ -32,7 +32,7 @@ export function validWarehouse(r: Partial<WarehouseRequest>): boolean {
     (r.item === 'gold' ? r.index === undefined && r.expectedEnhance === undefined :
       Number.isInteger(r.index) && r.index! >= 0 && r.index! < WAREHOUSE_MAX_SIZE &&
       (r.expectedEnhance === undefined ||
-        Number.isSafeInteger(r.expectedEnhance) && r.expectedEnhance >= 0 && r.expectedEnhance <= 10));
+        Number.isSafeInteger(r.expectedEnhance) && r.expectedEnhance >= 0 && r.expectedEnhance <= 12));
 }
 export function warehouseTransfer(bag: Bag, bank: Bag, r: WarehouseRequest): { bag: Bag; bank: Bag } | null {
   if (!validWarehouse(r)) return null;

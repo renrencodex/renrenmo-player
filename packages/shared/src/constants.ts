@@ -6,13 +6,13 @@ export const GAME_VERSION = '1.66.0';
 export const GAME_PROTOCOL_VERSION = 60;
 
 // ---- 铁匠强化 ----
-export const ENHANCE_MAX = 10;
-/** 下标是目标等级（1–10）；+9→+10 固定 10%，逐级严格递减。 */
-export const ENHANCE_SUCCESS_BY_TARGET = [1, .95, .90, .85, .75, .65, .55, .40, .25, .10] as const;
+export const ENHANCE_MAX = 12;
+/** 下标是目标等级（1–12）；+9→+10 为 10%，+11 为 8%，+12 为 5%，逐级严格递减。 */
+export const ENHANCE_SUCCESS_BY_TARGET = [1, .95, .90, .85, .75, .65, .55, .40, .25, .10, .08, .05] as const;
 export const ENHANCE_DOWNGRADE_CHANCE = .5;
-/** 前五级降低尝试成本，后五级仍按原价。 */
+/** 前五级降低尝试成本，后五级仍按原价；+11 起进入传奇段。 */
 export const ENHANCE_EARLY_MAX = 5;
-export const ENHANCE_GOLD_PER_TIER = [2, 3] as const;
+export const ENHANCE_GOLD_PER_TIER = [2, 3, 4] as const;
 
 // ---- 法师法杖 ----
 export const STAFF_RANGE = 12;
