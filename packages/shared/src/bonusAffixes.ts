@@ -447,3 +447,21 @@ export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: Charact
   }
   return summary;
 }
+
+/** 指定技能的特化加成（只统计当前职业可用的已穿戴装备）。 */
+export function bonusSkillModifiers(bonus: BonusMap, gear: Equipment, classId: CharacterClass | undefined, skill: SkillId, maxTier: BonusTier = 4) {
+  let damage = 0, cooldown = 0, effect = 0;
+  for (const slot of EQUIP_SLOTS) {
+    const item = gear[slot];
+    if (!item) continue;
+    if (classId && !isNativeClassItem(classId, item)) continue;
+    for (const affix of bonus[slot] ?? []) {
+      if (affix.skill !== skill || affix.tier > maxTier) continue;
+      const value = bonusValue(affix);
+      if (affix.family === 'skillDamage') damage += value;
+      else if (affix.family === 'skillCooldown') cooldown += value;
+      else if (affix.family === 'skillEffect') effect += value;
+    }
+  }
+  return { damage: Math.min(.15, damage), cooldown: Math.min(.12, cooldown), effect: Math.min(.15, effect) };
+}

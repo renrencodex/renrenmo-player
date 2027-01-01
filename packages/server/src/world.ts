@@ -175,7 +175,7 @@ import {
   villagePosition,
   villagePositions,
 } from '@mmo/shared';
-import { bonusInjectCost, bonusReforgeCost, bonusSummary, rollInjectedBonus, rollReforgeBonus } from '@mmo/shared';
+import { bonusInjectCost, bonusReforgeCost, bonusSkillModifiers, bonusSummary, rollInjectedBonus, rollReforgeBonus } from '@mmo/shared';
 import { addRune, readRunePouch, rollBonusList, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import {
   ACHIEVEMENTS, DAILY_CHEST_REWARDS, DAILY_GOALS, DAILY_STREAK_MILESTONES, IMPRINT_MILESTONES,
@@ -2632,7 +2632,11 @@ export class World {
   /** 技能实级 + 天赋专精 + 3/5 级质变后的定义。 */
   private skillEff(p: Player, skill: SkillId) {
     const mastery = skillMastery(p.classId, p.talents.investment, skill);
-    return effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown, p.stats.bonus?.cooldownReduction ?? 0);
+    const bonus = p.stats.bonus;
+    const spec = bonusSkillModifiers(p.publishedBonus, p.publishedEquipment, p.classId, skill);
+    const result = effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown,
+      (bonus?.cooldownReduction ?? 0) + spec.cooldown);
+    return { ...result, power: result.power * (1 + spec.damage + spec.effect) };
   }
 
   private sendSkillLevels(p: Player, requestId?: number): void {
