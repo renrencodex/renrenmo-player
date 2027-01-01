@@ -255,6 +255,8 @@ export interface Player extends EntityBase {
   bonusShieldReadyAt?: number;
   /** 随机词条命中溅射的下次触发时间。 */
   bonusSplashReadyAt?: number;
+  /** 随机词条技能回流的下次触发时间。 */
+  bonusRefundReadyAt?: number;
   publishedEquipment: Equipment;
   /** 已对外发布的词条快照，用来判断是否需要重算战斗属性。 */
   publishedAffixes: AffixMap;

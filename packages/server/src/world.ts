@@ -2807,14 +2807,26 @@ export class World {
     if (next === p.holy) return;
     p.holy = next; this.sendHoly(p);
   }
+  private refundSkillResource(p: Player, kind: 'rage' | 'holy' | 'mana' | 'focus', spent: number): void {
+    const refund = p.stats.bonus?.skillResourceRefund ?? 0;
+    if (!(refund > 0 && spent > 0)) return;
+    const now = this.clock;
+    if (now < (p.bonusRefundReadyAt ?? 0) || this.critRandom() >= .12) return;
+    p.bonusRefundReadyAt = now + 8_000;
+    const amount = Math.min(spent, Math.floor(refund));
+    if (kind === 'rage') this.addRage(p, amount);
+    else if (kind === 'holy') this.addHoly(p, amount);
+    else if (kind === 'focus') setFocus(p, p.focus + amount);
+    else { p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana + amount); this.sendMana(p); }
+  }
   private spendResource(p: Player, greedy: number | undefined, holy: number | undefined): boolean {
     if (p.classId === 'adventurer' && greedy) {
       if (p.rage < greedy) return false;
-      p.rage -= greedy; this.sendRage(p); return true;
+      p.rage -= greedy; this.sendRage(p); this.refundSkillResource(p, 'rage', greedy); return true;
     }
     if (p.classId === 'knight' && holy) {
       if (p.holy < holy) return false;
-      p.holy -= holy; this.sendHoly(p); return true;
+      p.holy -= holy; this.sendHoly(p); this.refundSkillResource(p, 'holy', holy); return true;
     }
     return true;
   }
@@ -3299,7 +3311,7 @@ export class World {
       }
       this.spendRound(p, now);
     }
-    if (def.focusCost) setFocus(p, p.focus - def.focusCost);
+    if (def.focusCost) { setFocus(p, p.focus - def.focusCost); this.refundSkillResource(p, 'focus', def.focusCost); }
     state.globalUntil = now + 400;
     if (skill === 'backstep') {
       p.frostUntil = undefined;
@@ -3905,6 +3917,7 @@ export class World {
     manaCost = this.skillEff(p, skill).manaCost ?? 0): void {
     const def = this.skillEff(p, skill);
     p.mana -= manaCost;
+    this.refundSkillResource(p, 'mana', manaCost);
     p.skillCooldowns[skill] = now + def.cooldownMs;
     p.spellReadyAt = now + MAGE.globalCooldownMs;
     p.nextAttackAt = Math.max(p.nextAttackAt, now + p.stats.interval);
