@@ -191,6 +191,8 @@ export class InteractionView {
     this.forgePanel.smith.send = request => this.smith(request);
     this.forgePanel.onRollRunes = recipe => this.rollRunes(recipe);
     this.forgePanel.onChooseRune = (offerId, pick) => this.chooseRune(offerId, pick);
+    this.forgePanel.onCraftRune = (recipe, kind, tier) => this.craftRune(recipe, kind, tier);
+    this.forgePanel.onMergeRune = (kind, tier) => this.mergeRune(kind, tier);
     this.forgePanel.onBag = () => {
       if (!this.forgeEligible || this.attempt) return;
       this.returningFromBag = true;
@@ -833,6 +835,20 @@ export class InteractionView {
     this.forgePanel.feedback(ENHANCE_ERRORS[reason], false);
     this.syncForge();
   }
+  private craftRune(recipe: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2 | 3): void {
+    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state || this.runePending) return;
+    this.runePending = true;
+    this.runePendingAt = performance.now();
+    this.syncForge();
+    this.send({ t: 'runeCraft', id: this.selected.id, recipe, kind, tier });
+  }
+  private mergeRune(kind: import('@mmo/shared').AffixKind, tier: 1 | 2): void {
+    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state || this.runePending) return;
+    this.runePending = true;
+    this.runePendingAt = performance.now();
+    this.syncForge();
+    this.send({ t: 'runeMerge', id: this.selected.id, kind, tier });
+  }
   /** 刻符文：服务器决定扣费与候选，材料落库确认后才把候选发过来。 */
   private rollRunes(recipe: string): void {
     if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state || this.runePending) return;
@@ -852,6 +868,7 @@ export class InteractionView {
   /** 服务器确认的符文袋与候选；offerId 为 0 表示没有候选。 */
   runes(pouch: RunePouch): void {
     this.pouch = pouch;
+    this.runePending = false;
     this.syncForge();
   }
   runeOffer(offerId: number, recipe: string, candidates: readonly Affix[]): void {

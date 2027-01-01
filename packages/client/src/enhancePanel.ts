@@ -1,7 +1,11 @@
 import {
   BAG_SIZE,
   ENHANCE_MAX,
+  AFFIX_KINDS,
+  RUNE_CRAFT_TIER,
   RUNE_IDS,
+  RUNE_KIND_NAMES,
+  RUNE_MERGE_GOLD,
   RUNE_RECIPES,
   ITEMS,
   QUALITY_NAMES,
@@ -78,6 +82,8 @@ export class EnhancePanel {
   onEnhance: (index: number, item: ItemId, target: number, mode: 'gold' | 'ingot') => void = () => {};
   onRollRunes: (recipe: string) => void = () => {};
   onChooseRune: (offerId: number, pick: number) => void = () => {};
+  onCraftRune: (recipe: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2 | 3) => void = () => {};
+  onMergeRune: (kind: import('@mmo/shared').AffixKind, tier: 1 | 2) => void = () => {};
   onBag: () => void = () => {};
   onUnequip: (slot: EquipSlot, item: ItemId) => void = () => {};
   private readonly wallet = uiText('forge-wallet-value', '0');
@@ -96,7 +102,7 @@ export class EnhancePanel {
   private readonly runeOfferBox = block('forge-rune-offer');
   private readonly runePouchBox = block('forge-rune-pouch');
   private readonly runeRecipes = new Map<string, {
-    button: HTMLButtonElement; level: HTMLElement; gold: HTMLElement;
+    button: HTMLButtonElement; level: HTMLElement; gold: HTMLElement; select: HTMLSelectElement;
     materials: { item: ItemId; count: number; row: HTMLElement; amount: HTMLElement }[];
   }>();
   private pouch: RunePouch = {};
@@ -228,15 +234,22 @@ export class EnhancePanel {
       }
       const gold = uiText('forge-gold-need', '');
       cost.append(gold);
-      const roll = button('forge-submit', '刻符文', () => this.rollRunes(recipe.id));
-      card.append(head, uiText('forge-rune-recipe-note', recipe.description), cost, roll);
+      const select = document.createElement('select');
+      select.className = 'forge-rune-kind';
+      select.setAttribute('aria-label', `${recipe.name}符文种类`);
+      for (const kind of AFFIX_KINDS) {
+        const option = new Option(RUNE_KIND_NAMES[kind], kind);
+        select.append(option);
+      }
+      const roll = button('forge-submit', '指定制作', () => this.craftRune(recipe.id));
+      card.append(head, uiText('forge-rune-recipe-note', recipe.description), select, cost, roll);
       recipes.append(card);
-      this.runeRecipes.set(recipe.id, { button: roll, level, gold, materials });
+      this.runeRecipes.set(recipe.id, { button: roll, level, gold, materials, select });
     }
     this.runeStatus.setAttribute('role', 'status');
     this.runeStatus.setAttribute('aria-live', 'polite');
     this.runePage.append(
-      uiText('forge-runes-intro', '刻符文：按配方付一次材料，刻出三个候选，三选一存进符文袋。重新刻会作废当前候选，材料不退。符文袋不占背包格子，镶嵌与拆卸在背包里免费完成。'),
+      uiText('forge-runes-intro', '指定制作符文：选择符文种类并按配方支付材料与金币，成品直接进入符文袋。三枚同种同档可在下方合成高一档；符文袋不占背包格子，镶嵌与拆卸在背包里免费完成。'),
       this.runeStatus, recipes, this.runeOfferBox, this.runePouchBox,
     );
   }
@@ -444,11 +457,21 @@ export class EnhancePanel {
     this.element.dataset.page = page === 'enhance' ? 'list' : page;
     this.render();
   }
-  private rollRunes(recipe: string): void {
+  private craftRune(recipe: string): void {
     if (this.busy) return;
+    const select = this.runeRecipes.get(recipe)?.select;
+    const kind = select?.value as import('@mmo/shared').AffixKind | undefined;
+    const tier = RUNE_CRAFT_TIER[recipe];
+    if (!kind || !tier) return;
     if (runeRollProblem(this.bag, this.level, recipe)) return;
     this.runeMessage = null;
-    this.onRollRunes(recipe);
+    this.onCraftRune(recipe, kind, tier);
+  }
+  private mergeRune(kind: import('@mmo/shared').AffixKind, tier: 1 | 2): void {
+    if (this.busy) return;
+    if (this.bag.gold < RUNE_MERGE_GOLD[tier - 1]) return;
+    this.runeMessage = null;
+    this.onMergeRune(kind, tier);
   }
   private chooseRune(pick: number): void {
     if (this.busy || !this.offer) return;
@@ -481,9 +504,9 @@ export class EnhancePanel {
         material.row.dataset.missing = String(owned < material.count);
       }
       row.button.disabled = busy || !!problem;
-      row.button.textContent = this.runePending ? '正在刻…'
+      row.button.textContent = this.runePending ? '正在制作…'
         : problem === 'level' ? '等级不足' : problem === 'gold' ? '金币不足'
-        : problem === 'materials' ? '材料不足' : '刻符文';
+        : problem === 'materials' ? '材料不足' : '指定制作';
     }
     const offerId = this.offer?.offerId ?? 0;
     if (offerId !== this.renderedOfferId) {
@@ -500,10 +523,10 @@ export class EnhancePanel {
         this.runeOfferBox.append(uiText('forge-section-title', '本次刻出的候选 · 三选一'), list,
           uiText('forge-list-note', '保存一枚后其余作废；重新刻会作废当前候选，材料不退。'));
       } else {
-        this.runeOfferBox.append(uiText('detail-note', '还没有候选：在上方选一个配方刻一次。'));
+        this.runeOfferBox.replaceChildren();
       }
     }
-    for (const keep of this.runeOfferBox.querySelectorAll('button')) keep.disabled = busy;
+
     const owned = RUNE_IDS.map((id) => parseRuneId(id)!).filter((affix) => runeCount(this.pouch, affix) > 0);
     const pouchKey = owned.map((affix) => `${runeId(affix)}:${runeCount(this.pouch, affix)}`).join(',');
     if (pouchKey !== this.renderedPouchKey) {
@@ -512,8 +535,16 @@ export class EnhancePanel {
       if (!owned.length) this.runePouchBox.append(uiText('detail-note', '符文袋是空的。'));
       else {
         const list = block('forge-rune-pouch-list');
-        for (const affix of owned)
-          list.append(uiText('rune-chip', `${runeName(affix)} · ${runeEffect(affix)} ×${runeCount(this.pouch, affix)}`));
+        for (const affix of owned) {
+          const count = runeCount(this.pouch, affix);
+          const chip = button('rune-chip', `${runeName(affix)} · ${runeEffect(affix)} ×${count}`, () => {});
+          chip.disabled = false;
+          if (affix.tier < 3 && count >= 3) {
+            const merge = button('armory-action', `合成 ${RUNE_MERGE_GOLD[affix.tier - 1]} 金`, () => this.mergeRune(affix.kind, affix.tier as 1 | 2));
+            merge.disabled = this.busy;
+            list.append(chip, merge);
+          } else list.append(chip);
+        }
         this.runePouchBox.append(list,
           uiText('forge-list-note', '在背包里选中一件装备即可镶嵌或拆卸，镶嵌免费、随时可换。'));
       }
