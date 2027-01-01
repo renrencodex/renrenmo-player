@@ -394,6 +394,8 @@ export type ClientMsg =
   | { t: 'enhanceInherit'; fromIndex: number; toIndex: number; fromItem: ItemId; toItem: ItemId }
   /** 装备随机特殊属性：洗练（可锁定若干条）、注入旧装备、分解非军装。 */
   | { t: 'bonusReforge'; index: number; item: ItemId; locked: number[] }
+  | { t: 'bonusReforgePreview'; index: number; item: ItemId; locked: number[] }
+  | { t: 'bonusResolve'; apply: boolean }
   | { t: 'bonusInject'; index: number; item: ItemId }
   | { t: 'dismantleItem'; index: number; item: ItemId }
   /** token 是登录接口返回的会话令牌，服务端用它确定是哪个角色。 */
@@ -546,6 +548,7 @@ export type ServerMsg =
       downgraded: boolean; gold: number; ingots?: number; requestId: number; protected?: true; blessing?: number }
   | { t: 'enhanceError'; reason: EnhanceProblem; requestId: number }
   | { t: 'awakenResult'; ok: boolean; text: string; item?: ItemId; level?: number }
+  | { t: 'bonusPreview'; index: number; item: ItemId; candidates: readonly BonusAffix[] | null; text?: string }
   | { t: 'teleported'; x: number; z: number; portal: string; requestId: number }
   | { t: 'teleportError'; reason: TeleportError; requestId: number }
   | BuildingResultMessage
@@ -1099,13 +1102,18 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return Object.keys(m).length === 3 && Number.isSafeInteger(m.offerId) && (m.offerId as number) > 0 &&
         Number.isSafeInteger(m.pick) && (m.pick as number) >= 0 && (m.pick as number) < RUNE_CANDIDATES
         ? { t: 'runeChoose', offerId: m.offerId as number, pick: m.pick as number } : null;
-    case 'bonusReforge': {
+    case 'bonusReforge':
+    case 'bonusReforgePreview': {
       const keys = Object.keys(m);
-      return keys.length === 4 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined &&
+      if (!(keys.length === 4 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined &&
         Array.isArray(m.locked) && m.locked.length <= 3 && m.locked.every((i) => Number.isSafeInteger(i) &&
-          (i as number) >= 0 && (i as number) < 4) && new Set(m.locked).size === m.locked.length
-        ? { t: 'bonusReforge', index: m.index, item: m.item, locked: [...(m.locked as number[])] } : null;
+          (i as number) >= 0 && (i as number) < 4) && new Set(m.locked).size === m.locked.length)) return null;
+      return m.t === 'bonusReforgePreview'
+        ? { t: 'bonusReforgePreview', index: m.index, item: m.item, locked: [...(m.locked as number[])] }
+        : { t: 'bonusReforge', index: m.index, item: m.item, locked: [...(m.locked as number[])] };
     }
+    case 'bonusResolve':
+      return Object.keys(m).length === 2 && typeof m.apply === 'boolean' ? { t: 'bonusResolve', apply: m.apply } : null;
     case 'bonusInject':
       return Object.keys(m).length === 3 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined
         ? { t: 'bonusInject', index: m.index, item: m.item } : null;
@@ -1263,6 +1271,12 @@ function readServerMsg(value: unknown): ServerMsg | null {
       (m.item === undefined || isItemId(m.item)) &&
       (m.level === undefined || Number.isSafeInteger(m.level) && (m.level as number) >= 0 && (m.level as number) <= 3)
       ? { t: 'awakenResult', ok: m.ok, text: m.text, ...(m.item ? { item: m.item } : {}), ...(typeof m.level === 'number' ? { level: m.level } : {}) } : null;
+  }
+  if (m.t === 'bonusPreview') {
+    if (!isBagIndex(m.index) || !isItemId(m.item) || !Array.isArray(m.candidates) && m.candidates !== null) return null;
+    if (m.text !== undefined && (typeof m.text !== 'string' || m.text.length > 120)) return null;
+    return { t: 'bonusPreview', index: m.index, item: m.item, candidates: m.candidates as any,
+      ...(typeof m.text === 'string' ? { text: m.text } : {}) };
   }
   return value as ServerMsg;
 }

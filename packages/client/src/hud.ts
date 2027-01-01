@@ -305,6 +305,8 @@ export class Hud {
   onDiscard: ((request: DiscardRequest) => boolean) | null = null;
   onUnequip: ((slot: EquipSlot, item: ItemId) => void) | null = null;
   onBonusReforge: ((index: number, item: ItemId) => void) | null = null;
+  onBonusReforgePreview: ((index: number, item: ItemId, locked: number[]) => void) | null = null;
+  onBonusResolve: ((apply: boolean) => void) | null = null;
   onBonusInject: ((index: number, item: ItemId) => void) | null = null;
   onDismantle: ((index: number, item: ItemId) => void) | null = null;
   onRuneSocket: ((target: RuneTarget, rune: Affix) => void) | null = null;
@@ -699,6 +701,8 @@ export class Hud {
     this.bag.onEquip = (item, index, requestId) => this.onEquip?.(item, index, requestId) ?? false;
     this.bag.onUnequip = (slot, item) => this.onUnequip?.(slot, item);
     this.bag.onBonusReforge = (index, item) => this.onBonusReforge?.(index, item);
+    this.bag.onBonusReforgePreview = (index, item, locked) => this.onBonusReforgePreview?.(index, item, locked);
+    this.bag.onBonusResolve = apply => this.onBonusResolve?.(apply);
     this.bag.onBonusInject = (index, item) => this.onBonusInject?.(index, item);
     this.bag.onDismantle = (index, item) => this.onDismantle?.(index, item);
     this.bag.onSocket = (target, rune) => this.onRuneSocket?.(target, rune);
@@ -1264,6 +1268,10 @@ export class Hud {
     this.talentMessage = undefined;
     this.learned = null;
     this.bag.resetBagRequests();
+  }
+
+  showBonusPreview(preview: { index: number; item: ItemId; candidates: readonly import('@mmo/shared').BonusAffix[] | null; text?: string }): void {
+    this.bag.showBonusPreview(preview);
   }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,

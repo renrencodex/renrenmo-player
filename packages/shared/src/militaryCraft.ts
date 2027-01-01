@@ -8,6 +8,7 @@ import { copyBag } from './relics';
 import { RUNE_IDS, runeId } from './runes';
 import type { RuneId } from './runes';
 import { ARMOR_SERIES, EQUIPMENT_SETS, MILITARY_GRADES } from './sets';
+import { rollBonusList } from './bonusAffixes';
 
 export const STEEL_DROPS = [
   { min: 15, max: 19, chance: .04, count: 1 },
@@ -88,7 +89,7 @@ export interface MilitaryCrafter {
 }
 
 /** 预检和服务端都针对完整快照结算。任何失败都不改变原行囊和功勋。 */
-export function craftMilitary(player: MilitaryCrafter, order: Pick<MilitaryCraft, 'item' | 'source'>) {
+export function craftMilitary(player: MilitaryCrafter, order: Pick<MilitaryCraft, 'item' | 'source'>, random?: () => number) {
   const { item, source } = order;
   const grade = militaryGrade(item), cost = militaryQuote(item, source?.item);
   if (!grade || !cost) return '军装配方不匹配。';
@@ -109,7 +110,11 @@ export function craftMilitary(player: MilitaryCrafter, order: Pick<MilitaryCraft
   const bag = copyBag(player.bag);
   if (cost.steel && !takeFromBag(bag, 'military_steel', cost.steel)) return '军用钢锭不足。';
   bag.gold -= cost.gold;
-  if (source && old) bag.slots[source.index] = { ...old, item };
-  else if (!putInBag(bag, item, 1)) return '行囊已满。';
+  const bonus = random ? rollBonusList(item, random) : undefined;
+  if (source && old) {
+    const next = { ...old, item };
+    if (bonus) next.bonus = bonus;
+    bag.slots[source.index] = next;
+  } else if (!putInBag(bag, item, 1, undefined, 0, undefined, bonus)) return '行囊已满。';
   return { bag, merit: player.merit - cost.merit, action: cost.action };
 }

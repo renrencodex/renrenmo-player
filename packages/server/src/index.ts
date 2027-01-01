@@ -749,6 +749,12 @@ async function main(): Promise<void> {
         case 'bonusReforge':
           if (client.player) world.bonusReforge(client.player.playerId, msg.index, msg.item, msg.locked);
           break;
+        case 'bonusReforgePreview':
+          if (client.player) world.bonusReforgePreview(client.player.playerId, msg.index, msg.item, msg.locked);
+          break;
+        case 'bonusResolve':
+          if (client.player) world.bonusResolve(client.player.playerId, msg.apply);
+          break;
         case 'bonusInject':
           if (client.player) world.bonusInject(client.player.playerId, msg.index, msg.item);
           break;

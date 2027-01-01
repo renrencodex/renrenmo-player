@@ -1,5 +1,6 @@
-import { ARMOR_SLOTS, type ItemId } from './items';
+import { ARMOR_SLOTS, ITEMS, type ItemId } from './items';
 import { ARMOR_SERIES } from './sets';
+import { rollBonusList, type BonusAffix } from './bonusAffixes';
 
 export const INTERACTION_RANGE = 3;
 export const CLIENT_INTERACTION_RANGE = 2.5;
@@ -25,11 +26,17 @@ export const CHESTS: Readonly<Record<ChestKind, { key: ItemId | null; cooldownMs
 export interface ChestReward {
   item: ItemId;
   count: number;
+  bonus?: readonly BonusAffix[];
 }
 
 /** 由交互系统提供独立随机源，不能复用怪物掉落的随机序列。 */
-export function chestRewards(kind: ChestKind, random: () => number): ChestReward[] {
+export function chestRewards(kind: ChestKind, random: () => number, bonusRandom?: () => number): ChestReward[] {
   const gold = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+  const withBonus = (rewards: ChestReward[]): ChestReward[] => {
+    if (!bonusRandom) return rewards;
+    return rewards.map(reward => ITEMS[reward.item].slot
+      ? { ...reward, bonus: rollBonusList(reward.item, bonusRandom) } : reward);
+  };
   if (kind === 'supply') {
     const rewards: ChestReward[] = [
       { item: 'gold', count: gold(10, 20) },
@@ -38,7 +45,7 @@ export function chestRewards(kind: ChestKind, random: () => number): ChestReward
     ];
     if (random() < 0.25) rewards.push({ item: 'iron_key', count: 1 });
     if (random() < 0.2) rewards.push({ item: 'teleport_sigil', count: 1 });
-    return rewards;
+    return withBonus(rewards);
   }
   if (kind === 'iron') {
     const rewards: ChestReward[] = [
@@ -52,7 +59,7 @@ export function chestRewards(kind: ChestKind, random: () => number): ChestReward
     if (random() < 0.05) rewards.push({ item: 'pistol_2', count: 1 });
     if (random() < 0.08) rewards.push({ item: 'treasure_scroll', count: 1 });
     if (random() < 0.25) rewards.push({ item: 'teleport_sigil', count: 1 });
-    return rewards;
+    return withBonus(rewards);
   }
   const equipment: readonly ItemId[] = ['blade_2', 'axe_2', 'hammer_2', 'shield_2'];
   const rewards: ChestReward[] = [
@@ -73,5 +80,5 @@ export function chestRewards(kind: ChestKind, random: () => number): ChestReward
     }
     seriesRolls -= 1;
   }
-  return rewards;
+  return withBonus(rewards);
 }

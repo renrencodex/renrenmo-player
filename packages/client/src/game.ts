@@ -665,6 +665,12 @@ export class Game {
     this.hud.onBonusReforge = (index, item) => {
       if (!this.selfDead) this.net.send({ t: 'bonusReforge', index, item, locked: [] });
     };
+    this.hud.onBonusReforgePreview = (index, item, locked) => {
+      if (!this.selfDead) this.net.send({ t: 'bonusReforgePreview', index, item, locked });
+    };
+    this.hud.onBonusResolve = apply => {
+      if (!this.selfDead) this.net.send({ t: 'bonusResolve', apply });
+    };
     this.hud.onBonusInject = (index, item) => {
       if (!this.selfDead) this.net.send({ t: 'bonusInject', index, item });
     };
@@ -1254,6 +1260,10 @@ export class Game {
       case 'castState': this.setMageCast(msg.id, msg.cast, msg.castId); break;
       case 'spellRelease': this.onSpellRelease(msg); break;
       case 'enhanceResult': this.interactions.enhanceResult(msg); break;
+      case 'bonusPreview':
+        this.hud.showBonusPreview(msg);
+        if (msg.text) this.interactions.notify(msg.text);
+        break;
       case 'awakenResult': this.interactions.notify(msg.text, msg.item); break;
       case 'enhanceError': this.interactions.enhanceError(msg.reason, msg.requestId); break;
       case 'skillState': {
@@ -1460,6 +1470,8 @@ export class Game {
     this.hud.onEquip = null;
     this.hud.onUnequip = null;
     this.hud.onBonusReforge = null;
+    this.hud.onBonusReforgePreview = null;
+    this.hud.onBonusResolve = null;
     this.hud.onBonusInject = null;
     this.hud.onDismantle = null;
     this.hud.onRuneSocket = null;

@@ -141,6 +141,8 @@ export interface Player extends EntityBase {
   publishedGems: GemMap;
   equipmentAwaken: AwakenMap;
   publishedAwaken: AwakenMap;
+  /** 待确认的洗练预览：预览费用已扣，替换或保留后才改写装备词条。 */
+  bonusPreview?: { index: number; item: ItemId; original: BonusAffix[]; candidates: BonusAffix[] };
   restAt?: Point;
   villageRest?: RestRecovery;
   readonly kind: 'player';

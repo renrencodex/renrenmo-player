@@ -78,6 +78,7 @@ export class WorldInteractions {
     /** 抽符文候选专用，不复用掉落和宝箱的随机序列。 */
     private readonly affixRandom: () => number = Math.random,
     private readonly miningRandom: () => number = Math.random,
+    private readonly bonusRandom?: () => number,
   ) {
     for (const object of host.objects) if (object.mine && MINES[object.mine].shared)
       this.sharedMines.set(object.id, this.fresh(object.id));
@@ -498,7 +499,7 @@ export class WorldInteractions {
         this.error(p, 'key');
         continue;
       }
-      const stacks: LootStack[] = chestRewards(object.chest!, this.random).map((r, i) => {
+      const stacks: LootStack[] = chestRewards(object.chest!, this.random, this.bonusRandom).map((r, i) => {
         return {
           ...r,
           ownerId: p.characterId,

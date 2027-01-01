@@ -788,7 +788,7 @@ export class World {
       drops: (stacks, id, at) => { stacks.forEach((stack, index) => this.restoreLoot({ ...stack, key: lootKey(id, stack.item, index),
         settledAt: at, publicAt: at + stack.exclusiveMs!, expiresAt: at + stack.lifetimeMs! })); },
       chestOpened: (p) => this.chestOpened(p),
-    }, interactionRandom, affixRandom);
+    }, interactionRandom, affixRandom, undefined, this.bonusRandom);
 
   }
 
@@ -1983,6 +1983,58 @@ export class World {
     return true;
   }
 
+  /** 付费洗练预览：先扣费用并冻结候选，玩家选择替换或保留后才改写装备。 */
+  bonusReforgePreview(id: number, index: number, item: ItemId, locked: readonly number[]): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    const reply = (candidates: readonly import('@mmo/shared').BonusAffix[] | null, text?: string) => {
+      p.conn.send({ t: 'bonusPreview', index, item, candidates, ...(text ? { text } : {}) });
+    };
+    if (p.dead || p.disconnectedUntil !== null || p.lootWrites) { reply(null, '当前无法洗练，请稍后再试。'); return false; }
+    if (p.bonusPreview) { reply(null, '上一笔洗练预览尚未处理。'); return false; }
+    const stack = p.bag.slots[index];
+    if (!stack || stack.item !== item || stack.count !== 1 || !ITEMS[item].slot) { reply(null, '装备已变化，请重新选择。'); return false; }
+    const cost = bonusReforgeCost(item, locked.length);
+    if (!cost) { reply(null, '锁定条数无效。'); return false; }
+    const totals = bagTotals(p.bag);
+    if ((totals.quench_sand ?? 0) < cost.sand || p.bag.gold < cost.gold) { reply(null, '淬灵砂或金币不足。'); return false; }
+    const original = (stack.bonus ?? []).map(entry => ({ ...entry }));
+    const next = copyBag(p.bag);
+    if (!takeFromBag(next, 'quench_sand', cost.sand)) { reply(null, '淬灵砂不足。'); return false; }
+    next.gold -= cost.gold;
+    const candidates = rollReforgeBonus(item, original, locked, this.bonusRandom ?? Math.random);
+    if (!candidates) { reply(null, '洗练条件不满足。'); return false; }
+    p.bag = next;
+    p.bonusPreview = { index, item, original, candidates: candidates.map(entry => ({ ...entry })) };
+    this.commitInventory(p, () => reply(candidates));
+    return true;
+  }
+
+  /** 预览确认：apply 为 true 替换候选，否则保留原词条；预览时已扣的费用不返还。 */
+  bonusResolve(id: number, apply: boolean): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    const preview = p.bonusPreview;
+    if (!preview) { p.conn.send({ t: 'bonusPreview', index: 0, item: 'sword', candidates: null, text: '没有待处理的洗练预览。' }); return false; }
+    const stack = p.bag.slots[preview.index];
+    if (!stack || stack.item !== preview.item || stack.count !== 1 || !sameBonusList(stack.bonus, preview.original)) {
+      p.bonusPreview = undefined;
+      p.conn.send({ t: 'bonusPreview', index: preview.index, item: preview.item, candidates: null, text: '装备已变化，洗练预览已作废。' });
+      return false;
+    }
+    if (apply) {
+      const next = copyBag(p.bag);
+      const target = next.slots[preview.index]!;
+      if (preview.candidates.length) target.bonus = preview.candidates.map(entry => ({ ...entry }));
+      else delete target.bonus;
+      p.bag = next;
+    }
+    p.bonusPreview = undefined;
+    const text = apply ? '已替换为新词条。' : '已保留原词条。';
+    this.commitInventory(p, () => p.conn.send({ t: 'bonusPreview', index: preview.index, item: preview.item, candidates: null, text }));
+    return true;
+  }
+
   /** 旧装备/白板装备付费注入随机特殊属性，至少 1 条。 */
   bonusInject(id: number, index: number, item: ItemId): boolean {
     const p = this.players.get(id);
@@ -2365,7 +2417,8 @@ export class World {
     if (chapter === 0 && !p.quests.mageInitiationClaimed) {
       const equipment = STARTING_ITEMS[p.classId];
       if (bagRoom(p.bag, equipment[0]!) < equipment.length) return this.storyError(p, chapter, 'bagFull');
-      for (const item of equipment) putInBag(p.bag, item, 1);
+      for (const item of equipment) putInBag(p.bag, item, 1, undefined, 0, undefined,
+        this.bonusRandom && ITEMS[item].slot ? rollBonusList(item, this.bonusRandom) : undefined);
       p.quests.mageInitiationClaimed = true; p.quests.storyAccepted = true;
       p.questUpdatePending = true; this.commitInventory(p);
       return true;
@@ -4769,7 +4822,9 @@ export class World {
     p.bag.gold -= ITEMS[item].buyPrice! * count;
     this.growth.gold(p, 'shop', -ITEMS[item].buyPrice! * count);
     this.growth.produced(p, 'shop', item, count);
-    putInBag(p.bag, item, count);
+    if (ITEMS[item].slot && this.bonusRandom) {
+      for (let i = 0; i < count; i++) putInBag(p.bag, item, 1, undefined, 0, undefined, rollBonusList(item, this.bonusRandom));
+    } else putInBag(p.bag, item, count);
     this.stats.bought += count;
     this.commitInventory(p);
     return true;
@@ -4810,7 +4865,7 @@ export class World {
       now - p.lastCombatAt < REGEN_DELAY_MS) return reply('请先脱战并站定。');
     if (p.lootWrites || this.military.ledger.busy(p.characterId)) return reply('正在保存上一笔操作，请稍后再试。');
     const result = craftMilitary({ bag: p.bag, merit: p.assets.merit, classId: p.classId,
-      level: p.publishedLevel, rank: p.military?.rank }, msg);
+      level: p.publishedLevel, rank: p.military?.rank }, msg, this.bonusRandom);
     if (typeof result === 'string') return reply(result);
     const goldChange = result.bag.gold - p.bag.gold;
     const stage = { classId: p.classId, level: p.publishedLevel };
@@ -4842,7 +4897,7 @@ export class World {
     if (msg.t !== 'openWarehouse' && p.lootWrites) { hint('正在保存上一笔操作，请稍后再试。'); return; }
     if (msg.t === 'meritExchange') {
       if (!this.nearQuestPoint(p, mentorPosition(this.map.size, p.faction))) { hint('请到本村导师身边兑换。'); return; }
-      const next = exchangeMerit(p.bag, p.assets.merit, msg.offer, p.classId, p.publishedLevel, p.military?.rank);
+      const next = exchangeMerit(p.bag, p.assets.merit, msg.offer, p.classId, p.publishedLevel, p.military?.rank, this.bonusRandom);
       if (!next) { hint('请检查职业、等级、军衔、功勋和行囊空间。'); return; }
       for (const {item, count} of next.offer.items) this.growth.produced(p, 'merit', item, count);
       p.bag = next.bag;
@@ -7709,6 +7764,7 @@ export class World {
       ownerId: owner ?? this.topDamage(battle).characterId,
       item: battle.equipment, count: 1, x: boss.x, z: boss.z,
       ...(battle.equipmentAffixes.length ? { affixes: [...battle.equipmentAffixes] } : {}),
+      ...(this.bonusRandom ? { bonus: rollBonusList(battle.equipment, this.bonusRandom) } : {}),
       exclusiveMs: owner === null ? 0 : LOOT_RESERVE_MS,
       lifetimeMs: DROP_LIFETIME_MS,
       party: {
@@ -7738,6 +7794,7 @@ export class World {
     const weapon = rollMageWeaponDrop(30, this.mageRandom, false, true);
     if (!weapon) return null;
     return { ownerId: mage.characterId, item: weapon, count: 1, x: boss.x, z: boss.z,
+      ...(this.bonusRandom ? { bonus: rollBonusList(weapon, this.bonusRandom) } : {}),
       exclusiveMs: 10_000, lifetimeMs: DROP_LIFETIME_MS,
       party: { eligibleIds: [mage.characterId], publicMs: 10_000,
         reserved: { characterId: mage.characterId, reservedMs: 10_000 } } };

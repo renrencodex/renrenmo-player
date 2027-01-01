@@ -32,9 +32,10 @@ import {
   socketProblem,
   gemSocketCount,
   stackGemList, isAwakenable, awakeningDescription, AWAKENING_MAX_LEVEL, AWAKENING_COSTS,
+  BONUS_AFFIX_DEFS, bonusValue, bonusReforgeCost,
   VILLAGE_NAMES,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Appearance, AwakenMap, Bag, BagStack, BlessingMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
+import type { Affix, AffixMap, Appearance, AwakenMap, Bag, BagStack, BlessingMap, BonusAffix, CharacterProfile, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
 import { EquipCompareDialog } from './equipCompareDialog';
@@ -52,6 +53,17 @@ const FILTERS = { all: '全部', weapon: '武器', armor: '护甲', loose: '非�
 type Filter = keyof typeof FILTERS;
 type Choice = { item: ItemId; index: number };
 type Portrait = { name: string; appearance: Appearance; assets: CharacterAssets; items: ItemAssets };
+
+const RM_TIER = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'] as const;
+const ATTR_NAMES: Record<string, string> = { strength: '力量', dexterity: '敏捷', intelligence: '智慧' };
+function bonusAffixText(affix: BonusAffix): string {
+  const def = BONUS_AFFIX_DEFS[affix.family];
+  const value = bonusValue(affix);
+  const detail = def.unit === 'percent' ? `+${Number((value * 100).toFixed(1))}%`
+    : def.unit === 'meters' ? `+${Number(value.toFixed(2))} 米` : `+${value}`;
+  const extra = affix.attribute ? `（${ATTR_NAMES[affix.attribute] ?? affix.attribute}）` : affix.skill ? `（${affix.skill}）` : '';
+  return `${def.name}${extra} ${detail} · ${RM_TIER[affix.tier] ?? affix.tier}档`;
+}
 
 function block(className: string): HTMLDivElement {
   const node = document.createElement('div');
@@ -96,6 +108,8 @@ export class BagPanel {
   onUnsocket?: (target: RuneTarget, rune: Affix) => void;
   onRuneOpen?: (target: RuneTarget) => void;
   onAwaken?: (target: RuneTarget) => void;
+  onBonusReforgePreview?: (index: number, item: ItemId, locked: number[]) => void;
+  onBonusResolve?: (apply: boolean) => void;
   private readonly preview = new CharacterPreview({ inspectHead: true, bagPreview: true });
   private readonly name = uiText('armory-name', '');
   private readonly rankLabel = uiText('own-rank', '');
@@ -140,6 +154,9 @@ export class BagPanel {
   private enhances: EnhanceMap = {};
   private runes: RunePouch = {};
   private runePending = false;
+  private bonusLocks = new Set<number>();
+  private bonusLockKey = '';
+  private bonusPreview: { index: number; item: ItemId; candidates: readonly BonusAffix[] } | null = null;
   private filter: Filter = 'all';
   private slot?: EquipSlot;
   private choice?: Choice;
@@ -500,6 +517,7 @@ export class BagPanel {
     for (const el of this.mobileTabs.querySelectorAll('button')) el.ariaPressed = String(el.dataset.tab === id);
   }
   private selectSlot(slot: EquipSlot): void {
+    this.bonusLocks.clear(); this.bonusLockKey = ''; this.bonusPreview = null;
     this.moveMode = false;
     this.moveFrom = undefined;
     this.slot = this.slot === slot ? undefined : slot;
@@ -514,6 +532,7 @@ export class BagPanel {
       return;
     }
     this.notice.textContent = '';
+    this.bonusLocks.clear(); this.bonusLockKey = ''; this.bonusPreview = null;
     this.choice = { item, index };
     if (ITEMS[item].slot) this.tab('character');
     this.render();
@@ -1092,11 +1111,7 @@ export class BagPanel {
     if (choice && def.slot) {
       const stack = this.bag.slots[choice.index];
       if (stack?.item === id) {
-        if (stack.bonus?.length) {
-          const reforge = button('armory-action', '洗练', () => this.onBonusReforge?.(choice.index, id));
-          reforge.disabled = !this.alive || this.busy;
-          actions.append(reforge);
-        } else {
+        if (!stack.bonus?.length) {
           const inject = button('armory-action', '注入特殊属性', () => this.onBonusInject?.(choice.index, id));
           inject.disabled = !this.alive || this.busy;
           actions.append(inject);
@@ -1114,6 +1129,8 @@ export class BagPanel {
       discard.disabled = !this.alive || this.busy;
       actions.append(discard);
     }
+    const bonusSection = choice && def.slot ? this.renderBonus(this.bag.slots[choice.index], choice.index, id)
+      : slot && def.slot ? this.renderEquippedBonus(slot, id) : null;
     // 装备才显示符文槽：背包里选中的那一件，或者已穿戴的部位。
     const runeTarget: RuneTarget | null = def.slot
       ? choice ? { item: id, index: choice.index } : slot ? { item: id, slot } : null
@@ -1134,11 +1151,69 @@ export class BagPanel {
     if (inDialog) {
       const model = this.compareModel();
       const comparison = model ? renderItemComparison(model) : null;
-      target.replaceChildren(itemIcon(id), title, ...(comparison ? [comparison] : []), ...(runes ? [runes] : []), actions);
+      target.replaceChildren(itemIcon(id), title, ...(comparison ? [comparison] : []), ...(bonusSection ? [bonusSection] : []), ...(runes ? [runes] : []), actions);
       if (this.notice.textContent) target.append(uiText('detail-note equip-dialog-notice', this.notice.textContent));
     } else {
-      target.replaceChildren(itemIcon(id), title, actions, ...(runes ? [runes] : []));
+      target.replaceChildren(itemIcon(id), title, ...(bonusSection ? [bonusSection] : []), actions, ...(runes ? [runes] : []));
     }
+  }
+
+  showBonusPreview(preview: { index: number; item: ItemId; candidates: readonly BonusAffix[] | null; text?: string }): void {
+    if (preview.candidates === null) {
+      this.bonusPreview = null;
+      if (preview.text) this.notice.textContent = preview.text;
+    } else {
+      this.bonusPreview = { index: preview.index, item: preview.item, candidates: preview.candidates };
+    }
+    if (this.open) this.render();
+  }
+
+  private renderEquippedBonus(slot: EquipSlot, id: ItemId): HTMLElement | null {
+    const list = this.bonus[slot] ?? [];
+    if (!list.length) return null;
+    const section = block('rune-sockets bonus-panel');
+    section.append(uiText('rune-sockets-title', `随机特殊属性 · ${ITEMS[id].name}`));
+    for (const affix of list) section.append(uiText('rune-name', bonusAffixText(affix)));
+    return section;
+  }
+
+  private renderBonus(stack: BagStack | null | undefined, index: number, id: ItemId): HTMLElement | null {
+    if (!stack || stack.item !== id || !stack.bonus?.length) return null;
+    const key = `${index}:${id}`;
+    if (this.bonusLockKey !== key) { this.bonusLockKey = key; this.bonusLocks.clear(); }
+    const section = block('rune-sockets bonus-panel');
+    section.append(uiText('rune-sockets-title', '随机特殊属性'));
+    stack.bonus.forEach((affix, i) => {
+      const row = block('rune-row');
+      row.append(uiText('rune-name', bonusAffixText(affix)));
+      const lock = button('armory-action', this.bonusLocks.has(i) ? '已锁定' : '锁定', () => {
+        if (this.bonusLocks.has(i)) this.bonusLocks.delete(i); else this.bonusLocks.add(i);
+        this.render();
+      });
+      lock.disabled = !this.alive || this.busy;
+      lock.setAttribute('aria-pressed', String(this.bonusLocks.has(i)));
+      row.append(lock);
+      section.append(row);
+    });
+    const cost = bonusReforgeCost(id, this.bonusLocks.size);
+    if (cost) {
+      const preview = button('armory-action', `预览洗练（淬灵砂 ${cost.sand} · ${cost.gold} 金）`,
+        () => this.onBonusReforgePreview?.(index, id, [...this.bonusLocks].sort((a, b) => a - b)));
+      preview.disabled = !this.alive || this.busy;
+      section.append(preview);
+    }
+    if (this.bonusPreview && this.bonusPreview.index === index && this.bonusPreview.item === id) {
+      section.append(uiText('rune-sockets-title', '洗练预览'));
+      if (!this.bonusPreview.candidates.length) section.append(uiText('detail-note', '本次预览没有随机特殊属性。'));
+      for (const affix of this.bonusPreview.candidates) section.append(uiText('rune-name', bonusAffixText(affix)));
+      const row = block('rune-row');
+      const replace = button('armory-action', '替换', () => this.onBonusResolve?.(true));
+      const keep = button('armory-action', '保留原词条', () => this.onBonusResolve?.(false));
+      replace.disabled = keep.disabled = !this.alive || this.busy;
+      row.append(replace, keep);
+      section.append(row);
+    }
+    return section;
   }
 
   private renderRunes(id: ItemId, target: RuneTarget): HTMLElement {

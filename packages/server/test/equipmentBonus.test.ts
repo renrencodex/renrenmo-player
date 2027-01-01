@@ -36,6 +36,36 @@ describe('装备随机特殊属性的世界链路', () => {
     expect(newInv?.equipmentBonus).toEqual({ mainHand: bonus });
   });
 
+  it('付费预览后先冻结候选，替换或保留都不再重复扣费', () => {
+    const conn = new FakeConn();
+    const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => 0);
+    const bonus: BonusAffix[] = [{ family: 'lifePct', tier: 2 }, { family: 'critRate', tier: 1 }];
+    const id = world.join('c', conn, 0, { x: 40.5, z: 40.5 }, undefined, { gold: 1000 }, null, {
+      characterId: 3, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'knight', xp: 10000,
+      slots: [
+        { item: 'knight_blade_2', count: 1, bonus },
+        { item: 'quench_sand', count: 10 },
+      ] as any,
+    });
+    expect(world.bonusReforgePreview(id, 0, 'knight_blade_2', [0])).toBe(true);
+    expect(world.getPlayer(id)?.slots[0]?.bonus).toEqual(bonus);
+    expect(world.getPlayer(id)?.items.gold).toBeLessThan(1000);
+    const paid = world.getPlayer(id)!.items.gold;
+    const preview = conn.messages.find((m): m is Extract<ServerMsg, { t: 'bonusPreview' }> => m.t === 'bonusPreview');
+    expect(preview?.candidates?.[0]).toEqual(bonus[0]);
+    expect(world.bonusResolve(id, false)).toBe(true);
+    expect(world.getPlayer(id)?.slots[0]?.bonus).toEqual(bonus);
+    expect(world.getPlayer(id)?.items.gold).toBe(paid);
+
+    expect(world.bonusReforgePreview(id, 0, 'knight_blade_2', [0])).toBe(true);
+    expect(world.getPlayer(id)?.slots[0]?.bonus).toEqual(bonus);
+    expect(world.bonusResolve(id, true)).toBe(true);
+    const resolved = world.getPlayer(id)!.slots[0]!.bonus!;
+    expect(resolved[0]).toEqual(bonus[0]);
+    expect(world['players'].get(id)!.bonusPreview).toBeUndefined();
+  });
+
   it('洗练保留锁定词条，分解非军装退回材料并产出淬灵砂', () => {
     const conn = new FakeConn();
     const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1,

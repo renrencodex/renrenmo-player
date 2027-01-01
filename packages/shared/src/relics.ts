@@ -1,6 +1,7 @@
 import { bagRoom, cloneSlots, putInBag, takeFromBag } from './bag';
 import type { Bag } from './bag';
 import { ITEM_IDS, ITEMS, canEquip, isItemId, sanitizeEnhance } from './items';
+import { rollBonusList } from './bonusAffixes';
 import { SCAVENGER_ITEMS } from './sets';
 import type { CharacterClass } from './classes';
 import type { ItemId } from './items';
@@ -66,11 +67,14 @@ for (const item of ITEM_IDS) {
 for (const item of SCAVENGER_ITEMS) MERIT_OFFERS.push({ id: item, cost: 70, items: [{ item, count: 1 }] });
 MERIT_OFFERS.sort((a, b) => a.cost - b.cost);
 
-export function exchangeMerit(bag: Bag, merit: number, id: string, classId: CharacterClass = 'adventurer', level = 1, rank?: number): { bag: Bag; merit: number; offer: MeritOffer } | null {
+export function exchangeMerit(bag: Bag, merit: number, id: string, classId: CharacterClass = 'adventurer', level = 1, rank?: number, bonusRandom?: () => number): { bag: Bag; merit: number; offer: MeritOffer } | null {
   const offer = MERIT_OFFERS.find(o => o.id === id);
   if (!offer || merit < offer.cost || offer.items.some(({ item }) => ITEMS[item].slot && !canEquip(classId, level, item, rank))) return null;
   const next = copyBag(bag);
-  for (const { item, count } of offer.items) if (putInBag(next, item, count) !== count) return null;
+  for (const { item, count } of offer.items) {
+    const bonus = bonusRandom && ITEMS[item].slot ? rollBonusList(item, bonusRandom) : undefined;
+    if (putInBag(next, item, count, undefined, 0, undefined, bonus) !== count) return null;
+  }
   return { bag: next, merit: merit - offer.cost, offer };
 }
 export type RelicRequest =
