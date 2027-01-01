@@ -4,8 +4,8 @@
 
 | 常量 | 位置 | 当前值 | 何时递增 |
 | --- | --- | ---: | --- |
-| `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.66.0 | 每次发布新版本（小版本递增） |
-| `GAME_PROTOCOL_VERSION` | 同上 | 62 | 客户端/服务端消息或快照编码不兼容时 |
+| `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.67.0 | 每次发布新版本（小版本递增） |
+| `GAME_PROTOCOL_VERSION` | 同上 | 63 | 客户端/服务端消息或快照编码不兼容时 |
 | `SNAPSHOT_VERSION` | 同上 | 3 | 二进制快照结构变化时 |
 | `MAP_LAYOUT_VERSION` | 同上 | 21 | 地图生成、障碍、交互点布局变化时 |
 | `CHEST_LAYOUT_VERSION` | 同上 | 8 | 宝箱布局变化时；只增加无阻挡剧情点不改它 |
@@ -23,12 +23,12 @@
 
 - 账号/入场：`register`、`login`（HTTP），`join`、`welcome`、`enter`、`leave`、`syncReady`。
 - 移动与战斗：`moveTo`、`moveStopped`、`target`、`attack`、`skill`、`cancelCast`、`combatMotion`、`hit`、`heal`、`attackMiss`、`threatState`、`monsterCast`、`monsterZone`、`monsterState`、`monsterTarget`。
-- 物品与装备：`inv`、`equip`、`unequip`、`use`、`discard`、`buy`、`sell`、`firearmState`、`reloadPose`、`equipment`、`attributeState`。
+- 物品与装备：`inv`、`equip`、`unequip`、`use`、`discard`、`buy`、`sell`、`firearmState`、`reloadPose`、`equipment`、`attributeState`；`inv` 可携带 `equipmentAffixes`、`equipmentBonus`、`equipmentEnhance`、`equipmentBlessing`、`equipmentSockets`、`equipmentGems`、`equipmentAwaken`、`weaponGem` 与 `runes`；装备强化协议含保护模式/祝福值和 `enhanceInherit`；符文/开孔/觉醒/洗练预览/解绑使用 `runeCraft`、`runeMerge`、`runeOpen`、`awakenItem`、`bonusInject`、`bonusReforge`、`bonusReforgePreview`、`bonusResolve`、`dismantleItem`、`unbindStack` 以及 `bonusPreview`、`awakenResult` 等回执。
 - 职业与成长：`talentState`、`talentError`、`learnTalent`、`autoLearnTalents`、`resetTalents`、`applySkillPlan`、`ultimate`、`skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`。
 - 任务、活动与平台：`quests`、`storyAccept`、`storyInspect`、`storyClaim`、`weekly`、`weeklyRefresh`、`festival`、`mount`、`platform`、`market`、`bounty`、`alliance`、`mail` 及对应 `*State` / `*Error` / `*Notice`。其中 `market` 的 `sellSystemBatch` 一次提交多格系统回收，服务端在同一事务中校验全部格子，任一格变化或合计金币超限时整批拒绝；单格 `sellSystem` 保留兼容。
 - 社交：`chatSend`、`chatMessage`、`chatError`、`systemNotice`，以及组队的 `partyCreate`、`partyInvite`、`partyReply`、`partyState` 等。
 - PvP/活动：`duelInvite`、`duelReply`、`duelCancel`、`duelSurrender`、`arena`、`pvpShop`、`pvpState`、`pvpNotice`、`militaryBoard`、`militaryCraft`、`claimMilitary`。
-- 采集与场景：`interact`、`campAction`、`smith`、`enhance`、`workPose`、`restPose`、`mines`、`forest`、`teleport`、`teleported`、`teleportError`。
+- 采集与场景：`interact`、`campAction`、`smith`、`enhance`、`workPose`、`restPose`、`mines`、`forest`、`teleport`、`teleported`、`teleportError`；`gemAction` 合成/分解宝石。
 - 玩家营建：客户端 `buildingPlace`、`buildingRemove`、`buildingInterior`、`buildingClear`、`buildingSync`；服务端 `buildingResult`、`buildingChunk`、`buildingUpdated`、`buildingRemoved`、`buildingCleared`。`buildingChunk` 按 64 米区块下发 3×3 内建筑与已清除树石格，蓝图用紧凑二进制编码 base64，室内家具以 JSON 单独随建筑线格式保存。v62 在 `welcome` 中可选下发账号已解锁图纸，并在解锁后发送 `buildingUnlocks`；`useError` 增加图纸已解锁／账号无效原因。详细字段与事务见[玩家营建](../features/world/player-buildings.md)。
 - 地图信息：客户端 `mapMonsters`（带 `open` 布尔值，打开/关闭地图时各发一次），服务端 `mapMonsters`（`now` 与紧凑怪物标记数组；打开期间每 2 秒推送，关闭即停）。标记只包含常驻存活怪物和死亡稀有/梗怪的 `respawnAt`，不包含分身、猎手、涌动怪与首领。
 
@@ -46,8 +46,8 @@
 ## 4. 数据库与迁移
 
 - PostgreSQL 保存账号和角色（位置、血量、法力、职业、属性、背包、装备、阵营、造型、经验、任务、天赋、技能、仓库容量、符文、军衔、平台状态等）；Redis 存会话令牌哈希、登录/改密尝试计数与反脚本记录，键统一带 `redis.ts` 的 `KEY_PREFIX`（`mmo:`），不存明文令牌或密码。具体键与限流见[账号与登录](../features/characters/account-and-auth.md)。
-- 迁移文件位于 `packages/server/migrations/`，**只能新增**编号更大的 `.sql`，不能修改已执行过的迁移。当前最后编号为 `044_account_building_unlocks.sql`。所有 SQL 使用参数占位符，不拼接字符串。
-- 关键历史迁移：`027/028/029/033–044` 涉及地图压缩、双村合并、职业重塑、护肩腰带拆分、平台、天赋与技能、装备随机特殊属性（042）、玩家营建（043）和账号营建图纸解锁（044）；跨越不兼容迁移的部署备份规则见[部署与线上运维](deployment-and-operations.md)。
+- 迁移文件位于 `packages/server/migrations/`，**只能新增**编号更大的 `.sql`，不能修改已执行过的迁移。当前最后编号为 `048_equipment_awaken.sql`。所有 SQL 使用参数占位符，不拼接字符串。
+- 关键历史迁移：`027/028/029/033–048` 涉及地图压缩、双村合并、职业重塑、护肩腰带拆分、平台、天赋与技能、装备随机特殊属性（042）、玩家营建（043）、账号营建图纸解锁（044）、强化祝福值（045）、符文开孔（046）、多宝石孔与六色宝石（047）和传奇觉醒（048）；跨越不兼容迁移的部署备份规则见[部署与线上运维](deployment-and-operations.md)。
 - 事务模型：
   - `CharacterStore` 只依赖 `Queryable`，方便无数据库单测；`World` 不直接依赖 `ws`、`pg`、`redis`。
   - 位置/血量/法力由 `markVitals` 分批落库，退出时 `markDirty` 保存完整角色。

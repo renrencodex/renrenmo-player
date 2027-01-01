@@ -16,6 +16,7 @@ import {
   ITEMS,
   QUALITY_NAMES,
   RUNE_ERRORS,
+  RUNE_KIND_NAMES,
   RUNE_IDS,
   parseRuneId,
   runeCount,
@@ -33,6 +34,7 @@ import {
   gemSocketCount,
   stackGemList, isAwakenable, awakeningDescription, AWAKENING_MAX_LEVEL, AWAKENING_COSTS,
   BONUS_AFFIX_DEFS, bonusValue, bonusReforgeCost,
+  sameAffixes, sameBonusList, sameGemList, isItemId, isGem,
   VILLAGE_NAMES,
 } from '@mmo/shared';
 import type { Affix, AffixMap, Appearance, AwakenMap, Bag, BagStack, BlessingMap, BonusAffix, CharacterProfile, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget, SocketMap } from '@mmo/shared';
@@ -53,6 +55,12 @@ const FILTERS = { all: '全部', weapon: '武器', armor: '护甲', loose: '非�
 type Filter = keyof typeof FILTERS;
 type Choice = { item: ItemId; index: number };
 type Portrait = { name: string; appearance: Appearance; assets: CharacterAssets; items: ItemAssets };
+
+interface LoadoutGear {
+  item: ItemId; enhance: number; affixes?: Affix[]; bonus?: BonusAffix[]; gems: GemId[];
+  openedSockets: number; awaken: number;
+}
+type LoadoutPreset = Partial<Record<EquipSlot, LoadoutGear>>;
 
 const RM_TIER = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'] as const;
 const ATTR_NAMES: Record<string, string> = { strength: '力量', dexterity: '敏捷', intelligence: '智慧' };
@@ -132,6 +140,9 @@ export class BagPanel {
   });
   private readonly actionDialog = new EquipCompareDialog(() => this.dismissDetailDialog());
   private readonly filters = block('pack-filters');
+  private readonly searchInput = document.createElement('input');
+  private readonly loadoutSelect = document.createElement('select');
+  private readonly loadoutBar = block('pack-loadouts');
   private readonly mobileTabs = block('armory-tabs');
   private readonly sortButton: HTMLButtonElement;
   private readonly moveButton: HTMLButtonElement;
@@ -158,7 +169,12 @@ export class BagPanel {
   private bonusLocks = new Set<number>();
   private bonusLockKey = '';
   private bonusPreview: { index: number; item: ItemId; candidates: readonly BonusAffix[] } | null = null;
+  private loadouts: Record<number, LoadoutPreset> = {};
+  private loadoutIndex = 0;
+  private loadoutApplying = false;
+  private loadoutDone = new Set<EquipSlot>();
   private filter: Filter = 'all';
+  private query = '';
   private slot?: EquipSlot;
   private choice?: Choice;
   private alive = true;
@@ -241,7 +257,13 @@ export class BagPanel {
     });
     this.moveButton = button('armory-action move-bag', '调整位置', () => this.toggleMoveMode());
     const tools = block('pack-tools');
-    tools.append(this.moveButton, this.sortButton);
+    this.searchInput.type = 'search';
+    this.searchInput.className = 'forge-search pack-search';
+    this.searchInput.placeholder = '筛选名称/部位/词条/符文';
+    this.searchInput.setAttribute('aria-label', '筛选行囊物品');
+    this.searchInput.autocomplete = 'off';
+    this.searchInput.oninput = () => { this.query = this.searchInput.value.trim().toLowerCase(); this.choice = undefined; this.render(); };
+    tools.append(this.searchInput, this.moveButton, this.sortButton);
     packHeader.append(title2, this.capacity, tools);
     for (const [id, label] of Object.entries(FILTERS)) {
       const filter = button('pack-filter', label, () => {
@@ -253,8 +275,15 @@ export class BagPanel {
       filter.dataset.filter = id;
       this.filters.append(filter);
     }
+    this.loadoutSelect.className = 'forge-rune-kind';
+    this.loadoutSelect.setAttribute('aria-label', '选择配装预设');
+    for (const index of [0, 1, 2]) this.loadoutSelect.append(new Option(`预设 ${index + 1}`, String(index)));
+    this.loadoutSelect.onchange = () => { this.loadoutIndex = Number(this.loadoutSelect.value); };
+    this.loadoutBar.append(this.loadoutSelect,
+      button('armory-action', '保存配装', () => this.saveLoadout()),
+      button('armory-action', '应用配装', () => this.applyLoadout()));
     this.grid.ariaLabel = '背包格子';
-    pack.append(packHeader, this.filters, this.grid);
+    pack.append(packHeader, this.filters, this.loadoutBar, this.grid);
     body.append(character, pack, this.talents.element, this.skills.element);
     this.talents.element.hidden = true;
     this.skills.element.hidden = true;
@@ -305,6 +334,7 @@ export class BagPanel {
     if (requestId !== this.pendingEquip) return;
     this.pendingEquip = undefined;
     if (!reason) return;
+    if (this.loadoutApplying) { this.loadoutApplying = false; this.notice.textContent = '配装预设中止：部分装备无法穿戴。'; }
     this.notice.textContent = reason === 'busy' ? '背包正在保存，请稍后再试。'
       : reason === 'dead' ? '倒地时无法穿戴装备。' : '无法穿戴，请检查装备和背包。';
     if (this.open) this.render();
@@ -327,6 +357,7 @@ export class BagPanel {
     this.tooltip.setAllocation(undefined);
     this.strength.textContent = this.dexterity.textContent = this.intelligence.textContent = '—';
     this.pendingEquip = undefined;
+    this.loadoutApplying = false;
     this.pendingSwap = false;
     this.runePending = false;
     this.discardDialog.reset();
@@ -380,6 +411,7 @@ export class BagPanel {
     this.portrait = { name, appearance, assets, items };
     this.name.textContent = name;
     this.home.replaceChildren(factionCrest(faction), `${CLASS_NAMES[classId]} · ${FACTION_NAMES[faction]} · ${VILLAGE_NAMES[faction]}`);
+    this.loadLoadouts();
     if (this.open) this.showPreview();
   }
   show(): void {
@@ -473,6 +505,7 @@ export class BagPanel {
     this.moveFrom = undefined;
     if (this.choice && this.bag.slots[this.choice.index]?.item !== this.choice.item) this.choice = undefined;
     if (this.open) this.render();
+    if (this.loadoutApplying) this.continueLoadout();
   }
   setUsability(alive: boolean, canHeal: boolean, reason = '当前无法使用', canUseOther = canHeal, canRestoreMana = false): void {
     if (alive === this.alive && canHeal === this.canHeal && reason === this.canHealReason &&
@@ -601,8 +634,15 @@ export class BagPanel {
     this.renderDetail(view);
   }
 
-  private matches(id: ItemId): boolean {
+  private matches(id: ItemId, stack?: BagStack): boolean {
     const def = ITEMS[id];
+    if (this.query) {
+      const haystack = [def.name, def.slot ? SLOT_NAMES[def.slot] : '', QUALITY_NAMES[def.quality],
+        ...(stack?.bonus ?? []).map(entry => BONUS_AFFIX_DEFS[entry.family].name),
+        ...(stack?.affixes ?? []).map(affix => `${RUNE_KIND_NAMES[affix.kind]}${runeEffect(affix)}`),
+        ...stackGemList(stack).map(gem => ITEMS[gem].name)].join(' ').toLowerCase();
+      if (!haystack.includes(this.query)) return false;
+    }
     if (this.slot) return def.slot === this.slot;
     return (
       this.filter === 'all' ||
@@ -613,6 +653,18 @@ export class BagPanel {
       (this.filter === 'supply' && def.usable) ||
       (this.filter === 'loot' && !def.slot && !def.usable && id !== 'gold')
     );
+  }
+
+  private itemScore(id: ItemId, enhance: number, affixes: readonly Affix[] = [],
+    bonus: readonly BonusAffix[] = [], gems: readonly GemId[] = [], awaken = 0): number {
+    const def = ITEMS[id];
+    if (!def.slot) return 0;
+    const quality = { common: 10, fine: 20, rare: 35, legendary: 60 }[def.quality] ?? 10;
+    let score = quality + def.tier * 4 + enhance * 6 + awaken * 12;
+    for (const affix of affixes) score += 6 + affix.tier * 4;
+    for (const entry of bonus) score += 5 + entry.tier * 3;
+    for (const gem of gems) score += 4 + ITEMS[gem].tier * 2;
+    return score;
   }
 
   private toggleMoveMode(): void {
@@ -716,7 +768,7 @@ export class BagPanel {
     const cells: HTMLElement[] = [];
     for (let index = 0; index < BAG_SIZE; index++) {
       const stack = this.bag.slots[index];
-      if (filtered && (!stack || !this.matches(stack.item))) continue;
+      if (filtered && (!stack || !this.matches(stack.item, stack))) continue;
       if (!stack) {
         const empty = button('pack-cell empty', '', () => this.selectMoveTarget(index, false));
         empty.dataset.index = String(index);
@@ -1038,13 +1090,17 @@ export class BagPanel {
     const enhance = (choice ? this.bag.slots[choice.index]?.enhance : slot && this.enhances[slot]) ?? 0;
     const trying = !!view.slot;
     title.dataset.quality = def.quality;
+    const detailStack = choice ? this.bag.slots[choice.index] : undefined;
+    const detailAffixes = choice ? detailStack?.affixes ?? [] : slot ? this.affixes[slot] ?? [] : [];
+    const detailBonus = choice ? detailStack?.bonus ?? [] : slot ? this.bonus[slot] ?? [] : [];
+    const detailGems = choice ? stackGemList(detailStack) : slot ? this.equipmentGems[slot] ?? [] : [];
+    const detailAwaken = choice ? detailStack?.awaken ?? 0 : slot ? this.equipmentAwaken[slot] ?? 0 : 0;
+    const qualityText = [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.useEffect === 'buildingBlueprint' ? '图纸' : def.usable ? '补给' : '战利品',
+      itemNote(id, enhance, this.level, this.classId)];
+    if (def.slot) qualityText.push(`评分 ${this.itemScore(id, enhance, detailAffixes, detailBonus, detailGems, detailAwaken)}`);
     title.append(
       uiText('detail-title', (trying ? '试穿 · ' : '') + enhanceName(def.name, enhance)),
-      uiText(
-        'detail-note',
-        [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.useEffect === 'buildingBlueprint' ? '图纸' : def.usable ? '补给' : '战利品',
-          itemNote(id, enhance, this.level, this.classId)].join(' · '),
-      ),
+      uiText('detail-note', qualityText.join(' · ')),
     );
     const gemSlots = gemSocketCount(id);
     if (gemSlots > 0) {
@@ -1168,6 +1224,105 @@ export class BagPanel {
     } else {
       target.replaceChildren(itemIcon(id), title, ...(bonusSection ? [bonusSection] : []), actions, ...(runes ? [runes] : []));
     }
+  }
+
+  private loadoutKey(): string { return `mmo:loadouts:v1:${this.name.textContent ?? ''}`; }
+
+  private loadLoadouts(): void {
+    this.loadouts = {};
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = JSON.parse(localStorage.getItem(this.loadoutKey()) ?? '{}') as Record<string, LoadoutPreset>;
+      for (const index of [0, 1, 2]) {
+        const preset = raw[String(index)];
+        if (!preset || typeof preset !== 'object') continue;
+        const clean: LoadoutPreset = {};
+        for (const slot of EQUIP_SLOTS) {
+          const entry = preset[slot];
+          if (!entry || !isItemId(entry.item) || ITEMS[entry.item].slot !== slot) continue;
+          clean[slot] = { item: entry.item, enhance: Number.isSafeInteger(entry.enhance) ? entry.enhance : 0,
+            affixes: Array.isArray(entry.affixes) ? entry.affixes : undefined,
+            bonus: Array.isArray(entry.bonus) ? entry.bonus : undefined,
+            gems: Array.isArray(entry.gems) ? entry.gems.filter(isGem) : [],
+            openedSockets: Number.isSafeInteger(entry.openedSockets) ? entry.openedSockets : 0,
+            awaken: Number.isSafeInteger(entry.awaken) ? entry.awaken : 0 };
+        }
+        if (Object.keys(clean).length) this.loadouts[index] = clean;
+      }
+    } catch { this.loadouts = {}; }
+  }
+
+  private saveLoadout(): void {
+    const preset: LoadoutPreset = {};
+    for (const slot of EQUIP_SLOTS) {
+      const item = this.gear[slot];
+      if (!item) continue;
+      preset[slot] = {
+        item, enhance: this.enhances[slot] ?? 0,
+        ...(this.affixes[slot]?.length ? { affixes: this.affixes[slot]!.map(a => ({ ...a })) } : {}),
+        ...(this.bonus[slot]?.length ? { bonus: this.bonus[slot]!.map(b => ({ ...b })) } : {}),
+        gems: [...(this.equipmentGems[slot] ?? [])], openedSockets: this.equipmentSockets[slot] ?? 0,
+        awaken: this.equipmentAwaken[slot] ?? 0,
+      };
+    }
+    if (!Object.keys(preset).length) { this.notice.textContent = '当前没有已穿戴装备可保存。'; return; }
+    this.loadouts[this.loadoutIndex] = preset;
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(this.loadoutKey(), JSON.stringify(this.loadouts));
+    } catch { /* 本地存储不可用时仍可在本次会话内使用 */ }
+    this.notice.textContent = `已保存配装预设 ${this.loadoutIndex + 1}。`;
+    if (this.open) this.render();
+  }
+
+  private applyLoadout(): void {
+    const preset = this.loadouts[this.loadoutIndex];
+    if (!preset || !Object.keys(preset).length) { this.notice.textContent = '这个预设还没有保存。'; return; }
+    if (!this.alive || this.busy) return;
+    this.loadoutApplying = true;
+    this.loadoutDone.clear();
+    this.notice.textContent = '正在应用配装预设…';
+    if (this.open) this.render();
+    this.continueLoadout();
+  }
+
+  private equippedMatches(slot: EquipSlot, target: LoadoutGear): boolean {
+    return this.gear[slot] === target.item &&
+      (this.enhances[slot] ?? 0) === target.enhance &&
+      sameAffixes(this.affixes[slot], target.affixes) &&
+      sameBonusList(this.bonus[slot], target.bonus) &&
+      sameGemList(this.equipmentGems[slot] ?? [], target.gems) &&
+      (this.equipmentSockets[slot] ?? 0) === target.openedSockets &&
+      (this.equipmentAwaken[slot] ?? 0) === target.awaken;
+  }
+
+  private bagMatchesLoadout(stack: BagStack, target: LoadoutGear): boolean {
+    return stack.item === target.item && (stack.enhance ?? 0) === target.enhance &&
+      sameAffixes(stack.affixes, target.affixes) && sameBonusList(stack.bonus, target.bonus) &&
+      sameGemList(stackGemList(stack), target.gems) &&
+      (stack.openedSockets ?? 0) === target.openedSockets && (stack.awaken ?? 0) === target.awaken;
+  }
+
+  private continueLoadout(): void {
+    if (!this.loadoutApplying || this.busy || this.pendingEquip !== undefined || !this.alive) return;
+    const preset = this.loadouts[this.loadoutIndex];
+    if (!preset) { this.loadoutApplying = false; return; }
+    for (const slot of EQUIP_SLOTS) {
+      if (this.loadoutDone.has(slot)) continue;
+      const target = preset[slot];
+      if (!target) { this.loadoutDone.add(slot); continue; }
+      if (this.equippedMatches(slot, target)) { this.loadoutDone.add(slot); continue; }
+      const index = this.bag.slots.findIndex(stack => stack && this.bagMatchesLoadout(stack, target));
+      if (index < 0 || !canEquip(this.classId, this.level, target.item, this.rank)) {
+        this.loadoutDone.add(slot);
+        continue;
+      }
+      this.notice.textContent = `正在换装预设 ${this.loadoutIndex + 1}…`;
+      this.requestEquip(target.item, index);
+      return;
+    }
+    this.loadoutApplying = false;
+    this.notice.textContent = `配装预设 ${this.loadoutIndex + 1} 已应用到当前可换部位。`;
+    if (this.open) this.render();
   }
 
   showBonusPreview(preview: { index: number; item: ItemId; candidates: readonly BonusAffix[] | null; text?: string }): void {

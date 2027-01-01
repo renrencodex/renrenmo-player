@@ -56,7 +56,7 @@ export type GemId = `gem_${typeof GEM_COLORS[number]}_${1 | 2 | 3}`;
 export interface WeaponSocket { gem?: GemId; gems?: readonly GemId[] }
 export type GemMap = Partial<Record<EquipSlot, readonly GemId[]>>;
 export const GEM_NAMES = { red: '红宝石', green: '绿宝石', blue: '蓝宝石', purple: '紫水晶', amber: '琥珀', cyan: '青玉' };
-export const GEM_STATS = { red: '力量', green: '敏捷', blue: '智慧', purple: '暴击率', amber: '护甲', cyan: '冷却缩减' };
+export const GEM_STATS = { red: '力量', green: '敏捷', blue: '技能消耗降低', purple: '暴击率', amber: '护甲', cyan: '冷却缩减' };
 export type RuneDrop = `rune_${AffixKind}_${1 | 2}`;
 export type WolfGuardItem = `wolf_guard_${ArmorSlot}`;
 export type ItemId =
@@ -257,7 +257,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   for (const color of GEM_COLORS) for (const tier of [1, 2, 3] as const) {
     add(`gem_${color}_${tier}`, GEM_NAMES[color] + ['','Ⅰ','Ⅱ','Ⅲ'][tier], {
       ...mineral, quality: tier === 3 ? 'rare' : 'fine', tier,
-      description: `镶嵌到主手武器，${GEM_STATS[color]} +${tier}。可在本村铁匠处免费拆卸。`,
+      description: `镶嵌到带宝石孔的装备，${GEM_STATS[color]} +${tier}${color === 'red' || color === 'green' ? '' : '%'}。可在本村铁匠处免费拆卸。`,
     });
   }
   for (const kind of AFFIX_KINDS) for (const tier of [1, 2] as const) {

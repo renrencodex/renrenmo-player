@@ -66,6 +66,8 @@ WORLD_PROFILE=0
 
 **从 v1.63.0 升级到 v1.64.0** 需同时更新客户端和服务端至协议 56 并刷新旧页面。本次新增裂隙前线与悬赏热度，新增客户端消息 `arena`、`pvpShop` 和服务端消息 `pvpState`、`pvpNotice`；联盟、对战积分、战绩与邮件仍随 `platform_state` 保存，不需要数据库迁移或地图布局变更。
 
+**从 v1.66.0 升级到 v1.67.0** 需同时更新客户端和服务端至协议 63 并刷新旧页面。本次为装备系统全面升级：新增随机特殊属性全产出来源与洗练预览、12 种符文与付费开孔、6 色多孔宝石、+12 强化/保护/祝福/继承/节点被动、军装七件与 2/4/6 套装、20 件巨龙传奇觉醒。新增迁移 `045_equipment_blessing.sql`、`046_equipment_sockets.sql`、`047_equipment_gems.sql`、`048_equipment_awaken.sql`（042 的 `equipment_bonus` 已在 v1.66.0 准备）；这些迁移只新增 jsonb/int 列并放宽宝石颜色约束，不改旧角色数据。首次跨越前手工备份数据库和地图种子，旧角色与存档保留；部署脚本自动备份尚未登记 039–048。
+
 **从 v1.65.0 升级到 v1.66.0** 需同时更新客户端和服务端至协议 62 并刷新旧页面。本次新增客户端 `mapMonsters` 开关与服务端 `mapMonsters` 怪物标记推送，调整普通怪领地重生、栖息地压力加速与世界地图/小地图怪物图标；协议 60 新增 `market` 的 `sellSystemBatch` 批量系统回收消息（保留单格 `sellSystem` 兼容），多选物品在同一事务内校验并结算；协议 61 新增玩家营建消息与主世界建筑/清树石持久化，商店新增七种建材；协议 62 新增账号图纸解锁（`welcome` 可选图纸列表与 `buildingUnlocks` 消息）。需应用迁移 `042_equipment_bonus.sql`（装备随机特殊属性）、`043_player_buildings.sql`（玩家营建）和 `044_account_building_unlocks.sql`（账号图纸解锁）；042–044 不修改旧角色数据，地图布局 21、快照版本 3 与宝箱布局 8 不变。部署脚本自动备份尚未登记 039–044，首次跨越前须手工备份数据库，旧角色和存档保留。
 
 **从 v1.64.0 升级到 v1.65.0** 需同时更新客户端和服务端至协议 58 并刷新旧页面。本次职业技能进阶沿用迁移 `039_talents.sql`、`040_talent_routes.sql` 与 `041_skill_levels.sql`；其中 039、040 保存天赋路线、投入与版本上限，041 新增 `skill_ranks`、`skill_revision` 并一次性清空旧天赋投入、返还全部天赋点。首次跨越 039–041 前必须手工备份数据库并保留原 `MAP_SEED`。当前部署脚本的自动迁移备份只登记到 038，不会因 039–041 自动备份；升级失败或需要回退到不识别技能等级的旧版本时，须同时恢复备份和旧程序，否则旧程序无法读取新客户端协议，且已重置的天赋投入无法还原。
@@ -209,7 +211,7 @@ node --env-file=/etc/renrenmmo/env --import tsx scripts/accounts.ts enable 账�
 - 线上一台开发机同时是线上机：systemd 服务 `renrenmmo`，代码在 `/opt/renrenmmo/current`（某个提交副本），配置 `/etc/renrenmmo/env`（权限 `0600`），监听 `[::1]:5173`，由反代提供 HTTPS。**只有用户明确要求时才部署或重启线上服务**。
 - 发布用 `(umask 022 && deploy/deploy.sh)`（需要 root）；部署会断开在线玩家。工作区改动不会影响线上，直到执行部署脚本。
 - 只允许在 `/opt/renrenmmo/releases/` 内切换版本并保留前端资源；普通更新失败回退上一版。首次跨越 023 迁移后健康检查失败不能自动启动旧地图版本，须保留新发布目录向前修复；不要启动旧发布目录中的部署脚本。
-- 跨越已登记的不兼容迁移（027–038）时部署脚本按最新迁移号备份数据库/地图种子/旧发布路径（如 `before-027-*`、`before-033-*`、`before-034-*`、`before-035-*`、`before-037-*`、`before-038-*`），备份前检查存档积压并验证 `pg_restore --list`；039–044 尚未纳入自动备份，跨越前须遵守上文的迁移 039–044 手工备份要求。具体备份与回退规则见上文各版本说明及 `deploy/deploy.sh`。
+- 跨越已登记的不兼容迁移（027–038）时部署脚本按最新迁移号备份数据库/地图种子/旧发布路径（如 `before-027-*`、`before-033-*`、`before-034-*`、`before-035-*`、`before-037-*`、`before-038-*`），备份前检查存档积压并验证 `pg_restore --list`；039–048 尚未纳入自动备份，跨越前须遵守迁移 039–048 手工备份要求。具体备份与回退规则见上文各版本说明及 `deploy/deploy.sh`。
 - 线上为一进程（单世界线程），自 v1.25.0 起上限 3000 并使用同端口网关；部署后核对 `/stats` 的 `maxPlayers`/`workers`/`gateway`，并通过原入口完成 `/ws` ping/pong。
 - 开发机 `.env` 必须指向 `dev` schema 与 Redis 1 号库，不能连接线上 `mmo` 的 `public` schema 和 Redis 0 号库；手工 `psql` 前确认连接串。不要停止/重启共用数据库或 Redis，不要执行 `DROP`/`TRUNCATE`/`FLUSHALL`。
 - 账号封禁、反脚本锁定与运维公告工具见[账号与登录](../features/characters/account-and-auth.md)、[反脚本](../features/interface/anti-cheat.md)、[聊天](../features/social/chat.md)。

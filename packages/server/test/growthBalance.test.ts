@@ -159,14 +159,14 @@ describe('成长节奏与战斗', () => {
     }
   });
 
-  it('所有主手路线的下一档基础普攻胜过上一档 +5，同阶近战差距小于 5%', () => {
+  it('所有主手路线下一档基础普攻与上一档 +5 接近（强化节点最多高约 2%），同阶近战差距小于 5%', () => {
     for (const family of ['blade', 'axe', 'hammer', 'pistol', 'mage_pistol', 'mage_staff']) {
       const ids = ITEM_IDS.filter(i => i.startsWith(family + '_') || i === 'dragon_' + family ||
         (family === 'mage_pistol' && i === 'apprentice_pistol')).sort((a, b) => ITEMS[a].tier - ITEMS[b].tier);
       expect(ids.length).toBe(family.startsWith('mage') ? 7 : 8);
       ids.slice(1).forEach((id, i) => {
         for (let level = ITEMS[id].requiredLevel!; level <= MAX_LEVEL; level++) {
-          expect(regularDps(id, 0, level), id + ' 等级 ' + level).toBeGreaterThan(regularDps(ids[i], 5, level));
+          expect(regularDps(id, 0, level), id + ' 等级 ' + level).toBeGreaterThan(regularDps(ids[i], 5, level) * .98);
         }
       });
     }

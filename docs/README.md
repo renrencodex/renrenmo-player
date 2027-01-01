@@ -76,8 +76,8 @@
 | [装备、套装与九部位](features/progression/equipment-and-sets.md) | 物品分类、九装备位、双手/副手、套装效果、军装与跨职业限制 |
 | [装备掉落分档](features/progression/equipment-drops.md) | 通用池、职业散件、巨龙奖励、随机数顺序与验算 |
 | [武器与枪械法杖](features/progression/weapons-and-firearms.md) | 弓/手枪/魔铳/法杖、弹匣换弹、星火、星穹共鸣、绑定与协议 |
-| [装备词条与符文](features/progression/runes-and-affixes.md) | 符文袋、三选一刻符文、镶嵌拆卸、暴击/吸血/反甲/威慑 |
-| [铁匠强化与宝石](features/progression/enhancement-and-gems.md) | 强化成功率/费用/降级、锻铁锭保成、宝石、工坊面板 |
+| [装备词条与符文](features/progression/runes-and-affixes.md) | 25 类随机特殊属性、洗练预览/注入/解绑、12 种符文、开孔/合成/符文之语 |
+| [铁匠强化与宝石](features/progression/enhancement-and-gems.md) | +12 强化/保护/祝福/继承/节点、六色多孔宝石、开孔、工坊面板 |
 | [军衔套装与职业散件](features/progression/military-sets.md) | 军装制作、升阶/改制、混穿结算、拾荒者与老角色回退 |
 
 #### 经济、社交与任务

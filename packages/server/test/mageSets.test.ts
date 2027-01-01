@@ -12,8 +12,8 @@ interface Internals {
   tickMage(player: Player, now: number): void;
 }
 
-const mageGear = (set: string, pieces = 5): Equipment => {
-  const slots = ['head', 'chest', 'hands', 'legs', 'feet'] as const;
+const mageGear = (set: string, pieces = 6): Equipment => {
+  const slots = ['head', 'shoulders', 'chest', 'hands', 'belt', 'legs', 'feet'] as const;
   return Object.fromEntries(slots.slice(0, pieces).map(slot => [slot, `${set}_${slot}`]));
 };
 
@@ -82,8 +82,8 @@ describe('法师套装的服务端结算', () => {
     expect(spellHits(s.messages, 'fireBolt')[0]?.skillFx?.crit).toBe(true);
   });
 
-  it('列兵秘法 5 件爆破命中至少两个目标后逐个追加回响', () => {
-    const s = setup(mageGear('mil_mage_1'));
+  it('列兵秘法 6 件爆破命中至少两个目标后逐个追加回响', () => {
+    const s = setup(mageGear('mil_mage_1', 6));
     s.world.spawnMonster(54.5, 50.5, 'demon', 30);
     s.target.brokenArmorUntil = 3_000;
     expect(s.world.useSkill(s.player.id, 'arcaneBurst', 1_000)).toBe(true);
@@ -98,7 +98,7 @@ describe('法师套装的服务端结算', () => {
 
   it('爆破击倒的目标没有回响，残血目标的回响提示只显示实际扣血量', () => {
     function burst(hp?: number) {
-      const s = setup(mageGear('mil_mage_1'));
+      const s = setup(mageGear('mil_mage_1', 6));
       const other = s.world.spawnMonster(54.5, 50.5, 'demon', 30);
       s.internals.monstersById.get(other)!.hp = 1;
       if (hp !== undefined) s.target.hp = hp;
@@ -145,7 +145,7 @@ describe('法师套装的服务端结算', () => {
     }
   });
 
-  it('尉官奥术 4 件强化护盾，5 件在致命 PvE 伤害前消耗法力回生', () => {
+  it('尉官奥术 4 件强化护盾，6 件在致命 PvE 伤害前消耗法力回生', () => {
     const shield = setup(mageGear('mil_mage_3', 4));
     expect(shield.world.useSkill(shield.player.id, 'arcaneShield', 1_000)).toBe(true);
     expect(shield.player.shieldAmount).toBe(Math.round(shield.player.maxHp * .38));
@@ -160,7 +160,7 @@ describe('法师套装的服务端结算', () => {
     expect(revive.player.setRuntime.moonReviveReadyAt).toBe(91_000);
   });
 
-  it('大元帅·天启 5 件只有在低血实际受伤后才觉醒，降低下一发法力消耗', () => {
+  it('大元帅·天启 6 件只有在低血实际受伤后才觉醒，降低下一发法力消耗', () => {
     const s = setup(mageGear('mil_mage_7'));
     s.player.hp = Math.floor(s.player.maxHp * .2);
     s.world.tick(1_000);

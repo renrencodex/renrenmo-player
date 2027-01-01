@@ -69,8 +69,8 @@ describe('暴击', () => {
         equipmentAffixes: { mainHand: [{ kind: 'critRate', tier: 3 }, { kind: 'critDamage', tier: 3 }] } }));
     w.setTarget(id, monsterId);
     w.tick(0);
-    // 暴击率 5% + 6% = 11% > 0.1；暴击伤害 150% + 30% = 180%，5 阶剑单击 34 → 61。
-    expect(c.messages.find((m) => m.t === 'hit' && m.from === id)).toMatchObject({ damage: 61, skillFx: { crit: true } });
+    // 暴击率 5% + 6% = 11% > 0.1；暴击伤害 150% + 30% = 180%，5 阶剑单击 34 → 62（含强化节点 +2%）。
+    expect(c.messages.find((m) => m.t === 'hit' && m.from === id)).toMatchObject({ damage: 62, skillFx: { crit: true } });
   });
 });
 

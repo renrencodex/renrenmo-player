@@ -58,7 +58,7 @@
 4. 运行 `pnpm fonts:verify` 重新生成并与游戏仓库逐字节比对。打开图鉴的 `.material-work/fonts/release/index.html` 检查样张，核对游戏内实际渲染。更新来源时同步维护图鉴规则、游戏字库和授权文档。
 5. 运行 `pnpm typecheck`、`pnpm test` 和 `pnpm build`。设置 `MMO_AUTH_TEST_CHROMIUM`、`MMO_CHAT_TEST_CHROMIUM` 为本机 Chromium 的绝对路径可启用浏览器测试，复用 `tools/models` 的 Playwright 依赖。检查冷缓存请求、禁用字体时的表单以及手机横竖屏。参见[本次验收](../../history/acceptance/typography/README.md)。
 
-两份首屏 WOFF2 合计预算 300 KiB，全部 WOFF2 合计预算 2.5 MiB。若上游文件摘要变化，先核对固定的版本、来源及本地缓存，避免使用来源不明的字库。
+2027-01-01 装备升级文案补齐后，`pnpm fonts:check` 通过：首屏 234.8 KiB、全部字体 978.5 KiB（预算：首屏 300 KiB、全部 2.5 MiB）。本机缺少 `/root/workspace/renrenmmo-3dview` 图鉴仓库，`fonts:verify` 与图鉴预览待跨仓同步验证。两份首屏 WOFF2 合计预算 300 KiB，全部 WOFF2 合计预算 2.5 MiB。若上游文件摘要变化，先核对固定的版本、来源及本地缓存，避免使用来源不明的字库。
 
 ## 关联文档
 

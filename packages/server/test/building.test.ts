@@ -308,8 +308,8 @@ describe('主世界营建服务端', () => {
       });
       expect(result.settledAt).toBe(2222);
       const placeholders = [...sql.matchAll(/\$(\d+)/g)].map(match => Number(match[1]));
-      expect(Math.max(...placeholders)).toBe(48);
-      expect(params).toHaveLength(48);
+      expect(Math.max(...placeholders)).toBe(52);
+      expect(params).toHaveLength(52);
       expect(sql).toContain('building_result');
       if (change.op === 'clear') expect(sql).toContain('INSERT INTO world_cleared_nature');
       else expect(sql).toContain(change.op === 'create' ? 'INSERT INTO world_buildings'
@@ -326,9 +326,9 @@ describe('主世界营建服务端', () => {
     });
     expect(result.settledAt).toBe(3333);
     expect(blueprintSql).toContain('INSERT INTO account_building_unlocks');
-    expect(Math.max(...[...blueprintSql.matchAll(/\$(\d+)/g)].map(match => Number(match[1])))).toBe(42);
-    expect(blueprintParams).toHaveLength(42);
-    expect(blueprintParams.slice(-2)).toEqual([88, 'ember']);
+    expect(Math.max(...[...blueprintSql.matchAll(/\$(\d+)/g)].map(match => Number(match[1])))).toBe(46);
+    expect(blueprintParams).toHaveLength(46);
+    expect(blueprintParams.slice(40, 42)).toEqual([88, 'ember']);
   });
 
   it('寻路 worker 收到动态建筑覆盖后有墙则无路，清除后恢复', async () => {
