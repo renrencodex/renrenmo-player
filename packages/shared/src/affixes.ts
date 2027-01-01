@@ -4,15 +4,16 @@
  */
 import { THREAT_RUNE_VALUES } from './threat';
 
-export type AffixKind = 'critRate' | 'critDamage' | 'lifesteal' | 'thorns' | 'threat';
+export type AffixKind = 'critRate' | 'critDamage' | 'lifesteal' | 'thorns' | 'threat' | 'pierce' | 'cooldown' | 'bulwark' | 'bloom' | 'surge' | 'execute' | 'arcane';
 export interface Affix {
   readonly kind: AffixKind;
   readonly tier: 1 | 2 | 3;
 }
 
-export const AFFIX_KINDS: readonly AffixKind[] = ['critRate', 'critDamage', 'lifesteal', 'thorns', 'threat'];
+export const AFFIX_KINDS: readonly AffixKind[] = ['critRate', 'critDamage', 'lifesteal', 'thorns', 'threat', 'pierce', 'cooldown', 'bulwark', 'bloom', 'surge', 'execute', 'arcane'];
 export const RUNE_KIND_NAMES: Readonly<Record<AffixKind, string>> = {
   critRate: '锋锐', critDamage: '裂伤', lifesteal: '汲血', thorns: '棘甲', threat: '威慑',
+  pierce: '破军', cooldown: '凝神', bulwark: '坚壁', bloom: '回春', surge: '灵涌', execute: '杀意', arcane: '奥能',
 };
 /** 每种词条三个档位的数值。 */
 export const AFFIX_VALUES: Readonly<Record<AffixKind, readonly [number, number, number]>> = {
@@ -21,9 +22,17 @@ export const AFFIX_VALUES: Readonly<Record<AffixKind, readonly [number, number, 
   lifesteal: [0.02, 0.03, 0.04],
   thorns: [0.03, 0.05, 0.07],
   threat: THREAT_RUNE_VALUES,
+  pierce: [0.02, 0.04, 0.06],
+  cooldown: [0.02, 0.04, 0.06],
+  bulwark: [0.01, 0.02, 0.03],
+  bloom: [0.05, 0.08, 0.11],
+  surge: [0.02, 0.04, 0.06],
+  execute: [0.04, 0.06, 0.08],
+  arcane: [0.015, 0.03, 0.045],
 };
 /** 基础、职业、套装与符文加成汇总后的上限。仇恨不进战斗属性，上限在 threat.ts。 */
-export const AFFIX_CAPS = { critRate: 0.5, critDamage: 2.5, lifesteal: 0.15, thorns: 0.3 } as const;
+export const AFFIX_CAPS = { critRate: 0.5, critDamage: 2.5, lifesteal: 0.15, thorns: 0.3,
+  pierce: 0.15, cooldown: 0.12, bulwark: 0.1, bloom: 0.25, surge: 0.12, execute: 0.12, arcane: 0.12 } as const;
 /** 全员自带的基础暴击。 */
 export const BASE_CRIT_RATE = 0.05;
 export const BASE_CRIT_DAMAGE = 1.5;

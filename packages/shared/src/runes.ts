@@ -25,6 +25,8 @@ export const RUNE_CANDIDATES = 3;
 export { RUNE_KIND_NAMES } from './affixes';
 export const RUNE_KIND_EFFECTS: Readonly<Record<AffixKind, string>> = {
   critRate: '暴击率', critDamage: '暴击伤害', lifesteal: '吸血', thorns: '反甲', threat: '仇恨',
+  pierce: '护甲穿透', cooldown: '技能冷却缩减', bulwark: '受到伤害降低', bloom: '受治疗与休息回复',
+  surge: '资源回复', execute: '低血目标增伤', arcane: '法术伤害',
 };
 const TIER_MARKS = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'] as const;
 

@@ -43,7 +43,7 @@ export function armorTrial(role: CharacterClass, gear: Equipment) {
   const enhanced = combatStats(gear, {}, Object.fromEntries(slots.map(slot => [slot, 10])), role, MAX_LEVEL);
   // 每种符文独立测上限。不能把在不同方案下测得的上限同时加给一套装备。
   const runes = (kind: AffixKind) => readAffixMap(Object.fromEntries(slots.map(slot => [slot, [{ kind, tier: 3 }]])), gear);
-  const peak = (kind: Exclude<AffixKind, 'threat'>) => combatStats(gear, runes(kind), {}, role, MAX_LEVEL)[kind];
+  const peak = (kind: 'critRate' | 'critDamage' | 'lifesteal' | 'thorns') => combatStats(gear, runes(kind), {}, role, MAX_LEVEL)[kind];
   return {
     armor: stats.armor, enhanced: enhanced.armor, hp: attributes.maxHp, mana: attributes.maxMana,
     effectiveHp: attributes.maxHp * (1 + stats.armor / 100), regen: stats.campHealBonus,

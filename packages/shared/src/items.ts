@@ -111,6 +111,7 @@ export type ItemId =
   | 'rations' | 'concentrated_potion' | 'treasure_scroll' | 'fire_resist_potion'
   | 'return_scroll_capital'
   | 'mat_plank' | 'mat_plaster' | 'mat_stone' | 'mat_brick' | 'mat_tile' | 'mat_iron' | 'mat_glass'
+  | 'blueprint_ember'
   | 'refined_iron' | 'guard_bone' | 'rift_crystal' | 'dragon_ember' | 'teleport_sigil';
 
 /** 银狼卫的七件装备独立掉落，不占用军装套装。 */
@@ -185,7 +186,7 @@ export interface ItemDef {
   readonly heal?: number;
   readonly manaRestore?: number;
   readonly discardable?: boolean;
-  readonly useEffect?: 'rations' | 'treasure' | 'fireResist' | 'returnScroll';
+  readonly useEffect?: 'rations' | 'treasure' | 'fireResist' | 'returnScroll' | 'buildingBlueprint';
   readonly description?: string;
   readonly buyPrice?: number;
   readonly sellPrice?: number;
@@ -270,6 +271,8 @@ function defineItems(): Record<ItemId, ItemDef> {
   add('mat_tile', '顶片', { ...buildingMaterial, buyPrice: 6 });
   add('mat_iron', '铁件', { ...buildingMaterial, buyPrice: 10 });
   add('mat_glass', '玻璃', { ...buildingMaterial, buyPrice: 8 });
+  add('blueprint_ember', '余烬大屋图纸', { quality: 'rare', stackSize: 1, useEffect: 'buildingBlueprint',
+    description: '使用后永久解锁账号的余烬大屋部件：余烬顶板、彩绘板和余烬挂件；使用后图纸消耗。活动限定绝版图纸，可交易。' });
   add('potion', '治疗药水', { heal: POTION_HEAL, buyPrice: 15, sellPrice: 5 });
   add('battle_sigil', '战技徽记', {
     stackSize: 99,
@@ -917,6 +920,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   let critDamage = BASE_CRIT_DAMAGE + bonusStats.critDamage;
   let lifesteal = 0;
   let thorns = 0;
+  let pierce = 0, cooldown = 0, bulwark = 0, bloom = 0, surge = 0, execute = 0, arcane = 0;
   // 跨职业装备只提供基础护甲和基础攻击：套装、词条、强化和法杖特效仅在穿戴本职业装备时生效。
   // 不传职业时保持旧调用方（工具与单测）的全装备计算口径。
   const nativeGear: Equipment = {};
@@ -947,6 +951,13 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
         else if (affix.kind === 'lifesteal') lifesteal += value;
         // 仇恨符文只影响怪物目标，不进战斗属性。
         else if (affix.kind === 'thorns') thorns += value;
+        else if (affix.kind === 'pierce') pierce += value;
+        else if (affix.kind === 'cooldown') cooldown += value;
+        else if (affix.kind === 'bulwark') bulwark += value;
+        else if (affix.kind === 'bloom') bloom += value;
+        else if (affix.kind === 'surge') surge += value;
+        else if (affix.kind === 'execute') execute += value;
+        else if (affix.kind === 'arcane') arcane += value;
       }
     }
   }
@@ -958,7 +969,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   critRate += setStats.critRate;
   lifesteal += setStats.lifesteal;
   thorns *= setStats.thornsMultiplier;
-  mage.spellPower = Math.min(SET_SPELL_POWER_CAP, mage.spellPower) + bonusStats.spellDamagePct;
+  mage.spellPower = Math.min(SET_SPELL_POWER_CAP, mage.spellPower + arcane) + bonusStats.spellDamagePct;
   const nativeWeapon = weapon && nativeOf(weapon) ? weapon : null;
   return {
     damage: Math.round(attackDamage(weapon, weapon ? (nativeWeapon ? enhance.mainHand ?? 0 : 0) : 0, role)
@@ -970,6 +981,12 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
     critDamage: Math.min(AFFIX_CAPS.critDamage, critDamage),
     lifesteal: Math.min(AFFIX_CAPS.lifesteal, lifesteal),
     thorns: Math.min(AFFIX_CAPS.thorns, thorns),
+    pierce: Math.min(AFFIX_CAPS.pierce, pierce),
+    cooldownReduction: Math.min(AFFIX_CAPS.cooldown, cooldown),
+    damageReduction: Math.min(AFFIX_CAPS.bulwark, bulwark),
+    healingRest: Math.min(AFFIX_CAPS.bloom, bloom),
+    resourceRegen: Math.min(AFFIX_CAPS.surge, surge),
+    executeDamage: Math.min(AFFIX_CAPS.execute, execute),
     mage,
     bonus: bonusStats,
   };
