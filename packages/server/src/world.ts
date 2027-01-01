@@ -7657,7 +7657,13 @@ export class World {
     // 稀有精英额外必掉两枚裂隙结晶，仍放在原有随机数读取之后。
     if (m.rare) add('rift_crystal', 2, angle + Math.PI / 7);
     // 装备按怪物等级分档掉落，低等级怪物不会掉出高阶装备。
-    const equipment = equipmentDrop(m.level, this.lootRandom, this.setRandom, lootClass);
+    let equipment = equipmentDrop(m.level, this.lootRandom, this.setRandom, lootClass);
+    if (!equipment && killer && this.bonusRandom) {
+      const rareGain = bonusSummary(killer.publishedBonus, killer.publishedEquipment, killer.classId).rareDropGain;
+      if (rareGain > 0 && this.bonusRandom() < rareGain) {
+        equipment = equipmentDrop(m.level, this.bonusRandom, this.setRandom, lootClass);
+      }
+    }
     if (equipment) add(equipment, 1, angle + Math.PI / 6);
     if (this.lootRandom() < MAGE.manaDropChance) add(m.level >= 15 ? 'greater_mana_potion' : 'mana_potion', 1, angle + Math.PI / 5);
     // 新奖池只放在原有掉落之后，不改变已有随机数读取顺序。
