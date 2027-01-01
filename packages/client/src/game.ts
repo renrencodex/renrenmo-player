@@ -656,6 +656,15 @@ export class Game {
     this.hud.onUnequip = (slot, item) => {
       if (!this.selfDead) this.net.send({ t: 'unequip', slot, item });
     };
+    this.hud.onBonusReforge = (index, item) => {
+      if (!this.selfDead) this.net.send({ t: 'bonusReforge', index, item, locked: [] });
+    };
+    this.hud.onBonusInject = (index, item) => {
+      if (!this.selfDead) this.net.send({ t: 'bonusInject', index, item });
+    };
+    this.hud.onDismantle = (index, item) => {
+      if (!this.selfDead) this.net.send({ t: 'dismantleItem', index, item });
+    };
     this.hud.onRuneSocket = (target, rune) => {
       if (!this.selfDead) this.net.send({ t: 'runeSocket', target, rune });
     };
@@ -1429,6 +1438,9 @@ export class Game {
     this.previewSkill = null;
     this.hud.onEquip = null;
     this.hud.onUnequip = null;
+    this.hud.onBonusReforge = null;
+    this.hud.onBonusInject = null;
+    this.hud.onDismantle = null;
     this.hud.onRuneSocket = null;
     this.hud.onRuneUnsocket = null;
     this.hud.onBuy = null;

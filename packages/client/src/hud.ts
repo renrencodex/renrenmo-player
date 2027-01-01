@@ -304,6 +304,9 @@ export class Hud {
   onSwap: ((from: number, to: number) => void) | null = null;
   onDiscard: ((request: DiscardRequest) => boolean) | null = null;
   onUnequip: ((slot: EquipSlot, item: ItemId) => void) | null = null;
+  onBonusReforge: ((index: number, item: ItemId) => void) | null = null;
+  onBonusInject: ((index: number, item: ItemId) => void) | null = null;
+  onDismantle: ((index: number, item: ItemId) => void) | null = null;
   onRuneSocket: ((target: RuneTarget, rune: Affix) => void) | null = null;
   onRuneUnsocket: ((target: RuneTarget, rune: Affix) => void) | null = null;
   onBuy: ((item: ItemId, count: number) => void) | null = null;
@@ -693,6 +696,9 @@ export class Hud {
     this.bag.onUse = (item, index) => this.onUsePotion?.(item, index);
     this.bag.onEquip = (item, index, requestId) => this.onEquip?.(item, index, requestId) ?? false;
     this.bag.onUnequip = (slot, item) => this.onUnequip?.(slot, item);
+    this.bag.onBonusReforge = (index, item) => this.onBonusReforge?.(index, item);
+    this.bag.onBonusInject = (index, item) => this.onBonusInject?.(index, item);
+    this.bag.onDismantle = (index, item) => this.onDismantle?.(index, item);
     this.bag.onSocket = (target, rune) => this.onRuneSocket?.(target, rune);
     this.bag.onUnsocket = (target, rune) => this.onRuneUnsocket?.(target, rune);
     this.bag.onSell = (item, index) => this.shop.requestSale(item, 1, index);

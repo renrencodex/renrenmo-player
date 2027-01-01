@@ -82,6 +82,9 @@ export class BagPanel {
   onSell?: (item: ItemId, index: number) => void;
   onSwap?: (from: number, to: number) => void;
   onDiscard?: (request: DiscardRequest) => boolean;
+  onBonusReforge?: (index: number, item: ItemId) => void;
+  onBonusInject?: (index: number, item: ItemId) => void;
+  onDismantle?: (index: number, item: ItemId) => void;
   onSort?: () => void;
   onClose?: () => void;
   /** 镶嵌与拆卸都免费、随时可换；结果随已确认的背包一起到来。 */
@@ -1001,7 +1004,7 @@ export class BagPanel {
       uiText('detail-title', (trying ? '试穿 · ' : '') + enhanceName(def.name, enhance)),
       uiText(
         'detail-note',
-        [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.usable ? '补给' : '战利品',
+        [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.useEffect === 'buildingBlueprint' ? '图纸' : def.usable ? '补给' : '战利品',
           itemNote(id, enhance, this.level, this.classId)].join(' · '),
       ),
     );
@@ -1060,6 +1063,25 @@ export class BagPanel {
       const remove = button('armory-action', room ? '卸下' : '背包已满', () => this.onUnequip?.(slot, id));
       remove.disabled = !this.alive || !room;
       actions.append(remove);
+    }
+    if (choice && def.slot) {
+      const stack = this.bag.slots[choice.index];
+      if (stack?.item === id) {
+        if (stack.bonus?.length) {
+          const reforge = button('armory-action', '洗练', () => this.onBonusReforge?.(choice.index, id));
+          reforge.disabled = !this.alive || this.busy;
+          actions.append(reforge);
+        } else {
+          const inject = button('armory-action', '注入特殊属性', () => this.onBonusInject?.(choice.index, id));
+          inject.disabled = !this.alive || this.busy;
+          actions.append(inject);
+        }
+        if (!(def.set && def.set !== 'scavenger')) {
+          const dismantle = button('armory-action', '分解', () => this.onDismantle?.(choice.index, id));
+          dismantle.disabled = !this.alive || this.busy;
+          actions.append(dismantle);
+        }
+      }
     }
     if (choice && def.usable) actions.append(button('armory-action', '放入快捷栏', () => this.onShortcut?.(id)));
     if (choice && def.discardable !== false) {
