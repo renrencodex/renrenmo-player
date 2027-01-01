@@ -703,7 +703,7 @@ export class BagPanel {
         cell.dataset.upgrade = 'true';
       }
       cell.addEventListener('contextmenu', ev => this.openItemMenu(ev, item, index, cell));
-      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(enhance ? { enhance } : {}) }));
+      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(enhance ? { enhance } : {}) }));
       this.addDragSource(cell, index, !filtered && this.alive && !this.busy);
       if (!filtered) this.addDropTarget(cell, index);
       cell.append(itemIcon(item));

@@ -1,6 +1,6 @@
 import { rankEmblem, rankRequirement } from './militaryBadge';
 import {
-  affixValue, attackProfile, EQUIPMENT_SETS, meetsRank,
+  affixValue, attackProfile, BONUS_AFFIX_DEFS, bonusValue as bonusAffixValue, EQUIPMENT_SETS, meetsRank,
   ATTRIBUTE_KEYS, attributeStats, equipmentAttributes,
   CLASS_NAMES, attackDamage, matchesEquipped, SPARK_MAX_STACKS, SPARK_LIFETIME_MS,
   isNativeClassItem,
@@ -20,7 +20,7 @@ import {
   SLOT_NAMES,
   threatRuneBonus,
 } from '@mmo/shared';
-import type { Affix, AffixMap, AttributePoints, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, Quality } from '@mmo/shared';
+import type { Affix, AffixMap, AttributePoints, BonusAffix, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, ItemId, Quality } from '@mmo/shared';
 import { ATTRIBUTE_LABELS, itemAttributes, itemIcon, uiText, weaponRangeLabel } from './ui';
 import { weaponEnchantment } from './enchantments';
 
@@ -87,6 +87,8 @@ export interface ItemTooltipRequest {
   equipped?: boolean;
   /** 这件装备携带的随机词条。 */
   affixes?: readonly Affix[];
+  /** 这件装备携带的随机特殊属性。 */
+  bonus?: readonly BonusAffix[];
   /** 这件装备的铁匠强化等级。 */
   enhance?: number;
   gem?: GemId;
@@ -202,6 +204,14 @@ export function buildItemTooltip(
   stats.push(...itemAttributes(item));
   for (const affix of request.affixes ?? []) {
     stats.push({ label: AFFIX_LABELS[affix.kind], value: `+${Math.round(affixValue(affix) * 100)}%` });
+  }
+  for (const affix of request.bonus ?? []) {
+    const def = BONUS_AFFIX_DEFS[affix.family];
+    const value = bonusAffixValue(affix);
+    const text = def.unit === 'percent' ? `+${number(value * 100, 1)}%`
+      : def.unit === 'meters' ? `+${number(value, 2)} 米` : `+${value}`;
+    const detail = affix.attribute ? `（${ATTRIBUTE_LABELS[affix.attribute]}）` : affix.skill ? `（${affix.skill}）` : '';
+    stats.push({ label: '特殊属性', value: `${def.name}${detail} ${text}` });
   }
   const enchantment = weaponEnchantment(item);
   if (enchantment) stats.push({ label: '附魔', value: enchantment.name });
