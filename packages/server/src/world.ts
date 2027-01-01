@@ -6595,6 +6595,17 @@ export class World {
       amount = armoredDamage(amount, target.stats.armor * (shouted ? BATTLE_SHOUT_ARMOR_MULTIPLIER : 1) * (aura ? 1.08 : 1) * ((target.brokenArmorUntil ?? 0) > now ? ARMOR_BREAK_MULTIPLIER : 1));
       amount = this.protect(target, this.absorbSetShield(target, amount, now), attacker.kind === 'player', now);
     }
+    if (target.kind === 'player') {
+      const shieldBonus = target.stats.bonus?.hitShield ?? 0;
+      if (shieldBonus > 0 && now >= (target.bonusShieldReadyAt ?? 0) && this.critRandom() < .10) {
+        const pvpFactor = attacker.kind === 'player' ? .5 : 1;
+        const value = Math.round(target.maxHp * shieldBonus * pvpFactor);
+        target.shieldAmount = Math.max(target.shieldAmount, 0) + value;
+        target.shieldUntil = now + 5_000;
+        target.bonusShieldReadyAt = now + 12_000;
+        this.broadcastEffects(target, now);
+      }
+    }
     if (target.kind === 'player' && target.shieldUntil > now && target.shieldAmount > 0) {
       const absorbed = Math.min(amount, target.shieldAmount);
       target.shieldAmount -= absorbed; amount -= absorbed; skillFx.absorbed = absorbed;

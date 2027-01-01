@@ -251,6 +251,8 @@ export interface Player extends EntityBase {
   equipmentBonus: BonusMap;
   /** 装备位的铁匠强化等级，与 equipment 平行保存。 */
   equipmentEnhance: import('@mmo/shared').EnhanceMap;
+  /** 随机词条受击护盾的下次触发时间。 */
+  bonusShieldReadyAt?: number;
   publishedEquipment: Equipment;
   /** 已对外发布的词条快照，用来判断是否需要重算战斗属性。 */
   publishedAffixes: AffixMap;
