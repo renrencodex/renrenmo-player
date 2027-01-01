@@ -707,6 +707,15 @@ async function main(): Promise<void> {
         case 'runeUnsocket':
           if (client.player) world.runeUnsocket(client.player.playerId, msg.target, msg.rune);
           break;
+        case 'bonusReforge':
+          if (client.player) world.bonusReforge(client.player.playerId, msg.index, msg.item, msg.locked);
+          break;
+        case 'bonusInject':
+          if (client.player) world.bonusInject(client.player.playerId, msg.index, msg.item);
+          break;
+        case 'dismantleItem':
+          if (client.player) world.dismantleItem(client.player.playerId, msg.index, msg.item);
+          break;
         case 'cancelCast':
           if (client.player) world.cancelCast(client.player.playerId, now, msg.castId);
           break;

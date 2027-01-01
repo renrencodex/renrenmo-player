@@ -371,6 +371,10 @@ export type ClientMsg =
   /** 把符文袋里的一枚符文镶进背包格或已穿戴部位；免费，随时可换。 */
   | { t: 'runeSocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeUnsocket'; target: RuneTarget; rune: Affix }
+  /** 装备随机特殊属性：洗练（可锁定若干条）、注入旧装备、分解非军装。 */
+  | { t: 'bonusReforge'; index: number; item: ItemId; locked: number[] }
+  | { t: 'bonusInject'; index: number; item: ItemId }
+  | { t: 'dismantleItem'; index: number; item: ItemId }
   /** token 是登录接口返回的会话令牌，服务端用它确定是哪个角色。 */
   // entryId 只关联一次手动入场及其自动重连，不代替 token。旧客户端仍可手动入场。
   | { t: 'join'; token: string; mapVersion: number; chatVersion?: typeof CHAT_VERSION; protocolVersion?: number;
@@ -1059,6 +1063,19 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return Object.keys(m).length === 3 && Number.isSafeInteger(m.offerId) && (m.offerId as number) > 0 &&
         Number.isSafeInteger(m.pick) && (m.pick as number) >= 0 && (m.pick as number) < RUNE_CANDIDATES
         ? { t: 'runeChoose', offerId: m.offerId as number, pick: m.pick as number } : null;
+    case 'bonusReforge': {
+      const keys = Object.keys(m);
+      return keys.length === 4 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined &&
+        Array.isArray(m.locked) && m.locked.length <= 3 && m.locked.every((i) => Number.isSafeInteger(i) &&
+          (i as number) >= 0 && (i as number) < 4) && new Set(m.locked).size === m.locked.length
+        ? { t: 'bonusReforge', index: m.index, item: m.item, locked: [...(m.locked as number[])] } : null;
+    }
+    case 'bonusInject':
+      return Object.keys(m).length === 3 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined
+        ? { t: 'bonusInject', index: m.index, item: m.item } : null;
+    case 'dismantleItem':
+      return Object.keys(m).length === 3 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined
+        ? { t: 'dismantleItem', index: m.index, item: m.item } : null;
     case 'runeSocket':
     case 'runeUnsocket': {
       const target = readRuneTarget(m.target), rune = readRune(m.rune);

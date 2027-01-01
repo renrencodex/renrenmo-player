@@ -166,7 +166,7 @@ import {
   villagePosition,
   villagePositions,
 } from '@mmo/shared';
-import { bonusSummary } from '@mmo/shared';
+import { bonusInjectCost, bonusReforgeCost, bonusSummary, rollInjectedBonus, rollReforgeBonus } from '@mmo/shared';
 import { addRune, readRunePouch, rollBonusList, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import {
   ACHIEVEMENTS, DAILY_CHEST_REWARDS, DAILY_GOALS, DAILY_STREAK_MILESTONES, IMPRINT_MILESTONES,
@@ -1524,6 +1524,78 @@ export class World {
       t: 'enhanceResult', requestId, ...(result.ingots && { ingots: result.ingots }), index, item, from: result.from, to: result.to,
       success: result.success, downgraded: result.downgraded, gold: result.gold,
     }));
+    return true;
+  }
+
+  /** 随机特殊属性洗练：锁定指定条数，其余连同数量重随；结果立即下发，费用先扣。 */
+  bonusReforge(id: number, index: number, item: ItemId, locked: readonly number[]): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead || p.disconnectedUntil !== null || p.lootWrites) return false;
+    const stack = p.bag.slots[index];
+    if (!stack || stack.item !== item || stack.count !== 1 || !ITEMS[item].slot) return false;
+    const cost = bonusReforgeCost(item, locked.length);
+    if (!cost || (bagTotals(p.bag).quench_sand ?? 0) < cost.sand || p.bag.gold < cost.gold) return false;
+    const next = copyBag(p.bag);
+    if (!takeFromBag(next, 'quench_sand', cost.sand)) return false;
+    next.gold -= cost.gold;
+    const target = next.slots[index]!;
+    const bonus = rollReforgeBonus(item, target.bonus ?? [], locked, this.bonusRandom ?? Math.random);
+    if (!bonus) return false;
+    if (bonus.length) target.bonus = bonus;
+    else delete target.bonus;
+    p.bag = next;
+    this.commitInventory(p);
+    return true;
+  }
+
+  /** 旧装备/白板装备付费注入随机特殊属性，至少 1 条。 */
+  bonusInject(id: number, index: number, item: ItemId): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead || p.disconnectedUntil !== null || p.lootWrites) return false;
+    const stack = p.bag.slots[index];
+    if (!stack || stack.item !== item || stack.count !== 1 || !ITEMS[item].slot || stack.bonus?.length) return false;
+    const cost = bonusInjectCost(item);
+    if (!cost || (bagTotals(p.bag).quench_sand ?? 0) < cost.sand || p.bag.gold < cost.gold) return false;
+    const next = copyBag(p.bag);
+    if (!takeFromBag(next, 'quench_sand', cost.sand)) return false;
+    next.gold -= cost.gold;
+    const target = next.slots[index]!;
+    target.bonus = rollInjectedBonus(item, this.bonusRandom ?? Math.random);
+    p.bag = next;
+    this.commitInventory(p);
+    return true;
+  }
+
+  /** 分解非军装：符文与宝石退回，产出淬灵砂与基础材料；强化投入不返还。 */
+  dismantleItem(id: number, index: number, item: ItemId): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead || p.disconnectedUntil !== null || p.lootWrites) return false;
+    const stack = p.bag.slots[index];
+    const def = ITEMS[item];
+    if (!stack || stack.item !== item || stack.count !== 1 || !def.slot) return false;
+    if (def.set && def.set !== 'scavenger') return false;
+    let pouch = { ...p.runes };
+    for (const affix of stack.affixes ?? []) {
+      const next = addRune(pouch, affix);
+      if (!next) return false;
+      pouch = next;
+    }
+    const nextBag = copyBag(p.bag);
+    if (stack.gem && putInBag(nextBag, stack.gem, 1) !== 1) return false;
+    nextBag.slots[index] = null;
+    const tier = Math.max(1, def.tier);
+    const sand = def.quality === 'common' ? ((this.bonusRandom ?? Math.random)() < .3 ? 1 : 0)
+      : def.quality === 'fine' ? 1 : def.quality === 'rare' ? 2 : 4;
+    const base: ItemId = tier <= 3 ? 'iron_ore' : tier <= 6 ? 'refined_iron' : 'rift_crystal';
+    const baseCount = tier <= 3 ? 2 : tier <= 6 ? 1 : 2;
+    if (sand && putInBag(nextBag, 'quench_sand', sand) !== sand) return false;
+    if (putInBag(nextBag, base, baseCount) !== baseCount) return false;
+    p.bag = nextBag;
+    p.runes = pouch;
+    this.commitInventory(p);
     return true;
   }
 

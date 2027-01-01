@@ -70,6 +70,7 @@ export type ItemId =
   | `${ArmorSeriesId}_${ArmorSlot}`
   | 'military_steel'
   | 'gold'
+  | 'quench_sand' | 'unbind_voucher' | 'dragon_soul_crystal'
   | 'potion'
   | 'battle_sigil'
   | 'sword'
@@ -245,6 +246,9 @@ function defineItems(): Record<ItemId, ItemDef> {
   add('iron_ore', '铁矿石', { ...mineral, description: '野外采矿获得。每 3 个可在本村铁匠处冶炼为 1 个锻铁锭。' });
   add('forge_ingot', '锻铁锭', { ...mineral, quality: 'fine', description: '用于主手武器保成强化和升级矿镐。' });
   add('raw_gem', '宝石原石', { ...mineral, quality: 'rare', description: '采矿时偶尔获得，可在本村铁匠处切割。' });
+  add('quench_sand', '淬灵砂', { stackSize: 99, quality: 'fine', description: '洗练或注入随机特殊属性所需材料；默认绑定，可在特定 NPC 处用解绑凭证解绑。' });
+  add('unbind_voucher', '解绑凭证', { stackSize: 10, quality: 'rare', description: '在高阶玩法中获得，用于解绑整叠淬灵砂。' });
+  add('dragon_soul_crystal', '龙魂结晶', { stackSize: 20, quality: 'rare', description: '巨龙与高阶玩法产出的传奇觉醒材料。' });
   for (const color of GEM_COLORS) for (const tier of [1, 2, 3] as const) {
     add(`gem_${color}_${tier}`, GEM_NAMES[color] + ['','Ⅰ','Ⅱ','Ⅲ'][tier], {
       ...mineral, quality: tier === 3 ? 'rare' : 'fine', tier,
