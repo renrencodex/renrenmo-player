@@ -7283,6 +7283,18 @@ export class World {
       const bonus = this.bonusRandom && ITEMS[item].slot ? rollBonusList(item, this.bonusRandom) : undefined;
       this.spawnDrop(item, count, x, z, now, undefined, false, eligibleIds, reservedFor, 0, bonus);
     }
+    // 新材料使用独立随机源并放在原有掉落之后，不影响固定掉落序列。
+    if (this.bonusRandom) {
+      const sand = this.bonusRandom() < (m.elite ? .08 : .01) ? 1 : 0;
+      if (sand) {
+        const point = this.scatterPoint(m, angle + Math.PI * .2, this.bonusRandom);
+        this.spawnDrop('quench_sand', sand, point.x, point.z, now, undefined, false, eligibleIds, reservedFor);
+      }
+      if (m.elite && m.level >= 25 && this.bonusRandom() < .02) {
+        const point = this.scatterPoint(m, angle - Math.PI * .2, this.bonusRandom);
+        this.spawnDrop('unbind_voucher', 1, point.x, point.z, now, undefined, false, eligibleIds, reservedFor);
+      }
+    }
     if (m.trialId === undefined && m.monsterKind !== 'ancientDragon') {
       const rune = rollWildRune(!!m.elite, this.runeRandom);
       if (rune) {
