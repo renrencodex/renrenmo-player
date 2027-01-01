@@ -29,6 +29,11 @@ import { newEntryId, Reconnect } from './reconnect';
 import { SoundPlayer } from './sound';
 import { loadSettings, saveSettings, SETTINGS_KEY } from './settings';
 import type { GameSettings } from './settings';
+import { applyFrameRate } from './framePacing';
+
+import { installViewportHeightFallback } from './viewportHeight';
+
+installViewportHeightFallback();
 
 const app = document.getElementById('app') as HTMLElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
@@ -37,6 +42,7 @@ const authAttempt = new AuthAttempt();
 const creationRoot = document.getElementById('character-creation') as HTMLElement;
 let ui: ReturnType<typeof createInterface> | undefined;
 let settings = loadSettings();
+applyFrameRate(settings.frameRate);
 const controlIntro = new ControlIntro(document.querySelector<HTMLDialogElement>('#control-intro')!,
   open => ui?.hud.setExternalPanel(open), preset => changeSettings(preset.settings), () => settings);
 // 声音从登录页就准备着：浏览器要等用户点过、按过键才让出声，登录的那一下正好算数。
@@ -100,7 +106,9 @@ function applySettings(next: GameSettings): void {
   sound.setSettings(settings);
   updateLoginSound();
   ui?.hud.setSettings(settings);
+  applyFrameRate(settings.frameRate);
   game?.setQuality(settings.quality);
+  game?.setFrameRate(settings.frameRate);
   game?.setAutoAttack(settings.autoAttack);
   game?.setAutoPickup(settings.autoPickup);
   game?.setCombatFeedback(settings.combatFeedback);
@@ -339,6 +347,7 @@ async function enterWorld(automatic = false): Promise<void> {
         game = new assets.Game(app, net, hud, sound, characters, assets.items, assets.landscape, assets.nature,
           msg.selfId, msg.seed, settings.quality, stage.renderer, prepared.map, prepared.atlases, prepared.terrainData, profile, models,
           msg.monsterSpawns ?? []);
+        game.setFrameRate(settings.frameRate);
         game.setAutoAttack(settings.autoAttack);
         game.setAutoPickup(settings.autoPickup);
         game.setCombatFeedback(settings.combatFeedback);

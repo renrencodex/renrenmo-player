@@ -6,6 +6,7 @@ import type { ItemAssets } from './drops';
 import { helmetFrame } from './armorFocus';
 import { PreviewStudio } from './previewStudio';
 import { createGameRenderer } from './renderer';
+import { FramePacer, currentFrameIntervalMs } from './framePacing';
 import { uiIcon } from './ui';
 
 /** 选角和装备窗口共用地图上的人物渲染。关闭时释放绘图上下文，模型仍可从资源缓存取回。 */
@@ -16,6 +17,7 @@ export class CharacterPreview {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
   private readonly resize = new ResizeObserver(() => this.fit());
+  private readonly pacer = new FramePacer();
   private renderer: THREE.WebGLRenderer | null = null;
   private studio: PreviewStudio | null = null;
   private view: EntityView | null = null;
@@ -90,6 +92,7 @@ export class CharacterPreview {
         this.resize.observe(this.surface);
         this.fit();
         this.last = performance.now();
+        this.pacer.reset();
         renderer.setAnimationLoop(this.frame);
       } catch {
         this.hide();
@@ -156,6 +159,7 @@ export class CharacterPreview {
   hide(): void {
     this.request++;
     this.replacing = false;
+    this.pacer.reset();
     this.resize.disconnect();
     if (this.closeUp) this.focusHead(false);
     this.view?.dispose();
@@ -236,8 +240,10 @@ export class CharacterPreview {
   private readonly frame = (now: number) => {
     if (!this.surface.clientWidth || !this.surface.clientHeight) {
       this.last = now;
+      this.pacer.reset();
       return;
     }
+    if (!this.pacer.due(now, currentFrameIntervalMs())) return;
     this.stage.rotation.y = this.yaw;
     this.view?.update(THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.06));
     this.last = now;

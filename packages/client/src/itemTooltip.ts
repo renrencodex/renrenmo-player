@@ -642,6 +642,7 @@ export class ItemTooltip {
     this.element.dataset.quality = model.quality;
     if (model.set) this.element.dataset.set = 'true';
     else delete this.element.dataset.set;
+    this.element.classList.toggle('has-comparison', !!model.comparison);
     const header = document.createElement('header');
     const heading = document.createElement('div');
     heading.className = 'item-tooltip-heading';

@@ -28,6 +28,8 @@ export class RenderQuality {
   private upgradedAt = -Infinity;
   private readonly retryAfter = Array<number>(Math.max(TOUCH_AUTO.length, DESKTOP_AUTO.length)).fill(0);
   private mode: QualityMode = 'auto';
+  /** 用户选择的帧率上限，0 表示跟随屏幕。自动档按这个节奏判断源生卡顿，而不是把低帧上限当成卡顿。 */
+  private frameMs = 0;
 
   constructor(private readonly target: 'scene' | 'preview' = 'scene') {}
 
@@ -39,6 +41,10 @@ export class RenderQuality {
 
   get ultra(): boolean { return this.mode === 'ultra'; }
 
+  setFrameLimit(intervalMs: number): void {
+    this.frameMs = intervalMs > 0 ? intervalMs : 0;
+  }
+
   pixelRatio(dpr: number): number {
     const touch = touchScreen();
     if (this.ultra) {
@@ -48,18 +54,18 @@ export class RenderQuality {
     if (touch) {
       if (this.mode === 'high') return Math.min(dpr, 3);
       if (this.mode === 'low') return Math.min(dpr, 1.5);
-      return Math.min(dpr, TOUCH_AUTO[Math.min(this.level, TOUCH_AUTO.length - 1)]);
+      return Math.min(dpr, TOUCH_AUTO[Math.min(this.level, TOUCH_AUTO.length - 1)]!);
     }
     if (this.target === 'preview') {
       return this.lowDetail ? Math.min(dpr, 1.25) : Math.max(1.5, Math.min(dpr, 2));
     }
     if (this.mode === 'low') return Math.min(dpr, 1.25) * .76;
-    return Math.min(dpr, DESKTOP_AUTO[this.level]);
+    return Math.min(dpr, DESKTOP_AUTO[this.level]!);
   }
 
   /** 触屏自动档控制贴图显存，手动精细或超清可以开启。 */
   detailedSurfaces(touch = touchScreen()): boolean {
-    return !this.lowDetail && (!touch || this.mode === 'high' || this.ultra);
+    return !this.lowDetail && (!touch || this.mode === 'high' || this.mode === 'ultra');
   }
 
   /** 仅切换模式时重置采样，调整音量等设置不能重置自动档。 */
@@ -76,11 +82,11 @@ export class RenderQuality {
     if (!touch && this.target === 'preview') return direction > 0 ? 1 : 0;
     const caps = touch ? TOUCH_AUTO : DESKTOP_AUTO;
     const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
-    const current = Math.min(dpr, caps[Math.min(this.level, caps.length - 1)]);
+    const current = Math.min(dpr, caps[Math.min(this.level, caps.length - 1)]!);
     for (let next = this.level + direction; next >= 0 && next < caps.length; next += direction) {
-      const ratio = Math.min(dpr, caps[next]);
+      const ratio = Math.min(dpr, caps[next]!);
       // 设备上限可能使好几档等效。升降都只用其中第一档，让失败重试始终对应同一预算。
-      if (next > (this.target === 'scene' ? 1 : 0) && ratio === Math.min(dpr, caps[next - 1])) continue;
+      if (next > (this.target === 'scene' ? 1 : 0) && ratio === Math.min(dpr, caps[next - 1]!)) continue;
       const effectsChanged = this.target === 'scene' && (next === 0 || this.level === 0);
       if (!effectsChanged && current === ratio) continue;
       return next;
@@ -109,8 +115,15 @@ export class RenderQuality {
     const average = elapsed / this.frames;
     const touch = touchScreen();
     const desktopScene = !touch && this.target === 'scene';
-    this.slow = average > (desktopScene ? DESKTOP_SLOW_FRAME_MS : SLOW_FRAME_MS) ? this.slow + 1 : 0;
-    this.fast = this.level > 0 && average < (desktopScene ? DESKTOP_FAST_FRAME_MS : FAST_FRAME_MS) ? this.fast + 1 : 0;
+    let slowLimit = desktopScene ? DESKTOP_SLOW_FRAME_MS : SLOW_FRAME_MS;
+    let fastLimit = desktopScene ? DESKTOP_FAST_FRAME_MS : FAST_FRAME_MS;
+    if (this.frameMs > 0) {
+      // 帧率上限本身会让帧间隔变长；超过目标节奏约四分之一才算卡顿，稳定在目标附近即可尝试升档。
+      slowLimit = Math.max(slowLimit, this.frameMs * 1.25);
+      fastLimit = Math.max(fastLimit, this.frameMs * 1.08);
+    }
+    this.slow = average > slowLimit ? this.slow + 1 : 0;
+    this.fast = this.level > 0 && average < fastLimit ? this.fast + 1 : 0;
     this.frames = 0;
     this.windowStart = now;
     if (this.slow < SLOW_WINDOWS && this.fast < FAST_WINDOWS) return false;
@@ -118,7 +131,7 @@ export class RenderQuality {
     this.slow = this.fast = 0;
     if (next === this.level) return false;
     if (next < this.level) {
-      if (now < this.retryAfter[next]) return false;
+      if (now < this.retryAfter[next]!) return false;
       this.upgradedAt = now;
     } else {
       // 降档后帧率变好不代表能承受上一档。短时间内退回时，只延后重试刚才的档位。

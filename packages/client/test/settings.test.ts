@@ -80,6 +80,19 @@ describe('本机游戏设置', () => {
     expect(loadSettings(local)).toMatchObject({ movementKeys: 'arrows', mouseMoveButton: 'left' });
   });
 
+  it('帧率默认跟随屏幕，只接受屏幕或 120／60／30 上限，并能独立保存', () => {
+    const local = storage();
+    expect(loadSettings(local).frameRate).toBe('display');
+    local.setItem('mmo25d.settings.frameRate', '"60"');
+    expect(loadSettings(local).frameRate).toBe('60');
+    local.setItem('mmo25d.settings.frameRate', '"144"');
+    expect(loadSettings(local).frameRate).toBe('display');
+    saveSettings({ frameRate: '30' }, local);
+    expect(loadSettings(local).frameRate).toBe('30');
+    saveSettings({ frameRate: 'display' }, local);
+    expect(loadSettings(local).frameRate).toBe('display');
+  });
+
   it('空格键默认闪避，只接受闪避或跳跃，并能从旧设置读取跳跃偏好', () => {
     const local = storage();
     expect(loadSettings(local).spaceAction).toBe('dodge');

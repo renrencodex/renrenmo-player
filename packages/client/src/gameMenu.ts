@@ -4,7 +4,7 @@ import type { CharacterProfile, FrameId, MountId, TitleId } from '@mmo/shared';
 import type { CameraRig } from './camera';
 import { DEFAULT_SETTINGS, VOLUME_KEYS, VOLUME_LABELS } from './settings';
 import { controlPreset, matchingControlPreset } from './controlPresets';
-import type { GameSettings, HudScale, QualityMode, SpaceAction } from './settings';
+import type { FrameRate, GameSettings, HudScale, QualityMode, SpaceAction } from './settings';
 import { factionCrest, uiIcon } from './ui';
 import { setPortraitImage } from './portraits';
 import { PasswordForm } from './passwordForm';
@@ -52,6 +52,7 @@ export class GameMenu {
   private readonly autoAttack: HTMLInputElement;
   private readonly autoPickup: HTMLInputElement;
   private readonly quality: NodeListOf<HTMLInputElement>;
+  private readonly frameRates: NodeListOf<HTMLInputElement>;
   private readonly scales: NodeListOf<HTMLInputElement>;
   private readonly spaceActions: NodeListOf<HTMLInputElement>;
   private readonly controlPresets: NodeListOf<HTMLInputElement>;
@@ -123,6 +124,7 @@ export class GameMenu {
     element.querySelector('#menu-pvp-note')!.textContent =
       `PvP 交战后退出，角色最多仍会在场上停留 ${PVP_DISCONNECT_MS / 1000} 秒。`;
 
+    element.addEventListener('change', () => this.syncRadioLabels());
     this.sfxEnabled = element.querySelector('input[name="sfxEnabled"]')!;
     this.musicEnabled = element.querySelector('input[name="musicEnabled"]')!;
     this.sfxEnabled.onchange = () => this.onChange?.({ sfxEnabled: this.sfxEnabled.checked });
@@ -159,6 +161,7 @@ export class GameMenu {
     this.autoAttack = element.querySelector('input[name="autoAttack"]')!;
     this.autoPickup = element.querySelector('input[name="autoPickup"]')!;
     this.quality = element.querySelectorAll('input[name="quality"]');
+    this.frameRates = element.querySelectorAll('input[name="frameRate"]');
     this.scales = element.querySelectorAll('input[name="hudScale"]');
     this.spaceActions = element.querySelectorAll('input[name="spaceAction"]');
     this.controlPresets = element.querySelectorAll('input[name="controlPreset"]');
@@ -168,6 +171,7 @@ export class GameMenu {
     this.autoAttack.onchange = () => this.onChange?.({ autoAttack: this.autoAttack.checked });
     this.autoPickup.onchange = () => this.onChange?.({ autoPickup: this.autoPickup.checked });
     for (const radio of this.quality) radio.onchange = () => this.onChange?.({ quality: radio.value as QualityMode });
+    for (const radio of this.frameRates) radio.onchange = () => this.onChange?.({ frameRate: radio.value as FrameRate });
     for (const radio of this.scales) radio.onchange = () => this.onChange?.({ hudScale: Number(radio.value) as HudScale });
     for (const radio of this.spaceActions) radio.onchange = () => this.onChange?.({ spaceAction: radio.value as SpaceAction });
     for (const radio of this.controlPresets) radio.onchange = () => {
@@ -392,6 +396,13 @@ export class GameMenu {
     }
   }
 
+  /** 旧版 WebView 不支持 :has()，用类名同步分段选项的选中样式。 */
+  private syncRadioLabels(): void {
+    for (const radio of this.element.querySelectorAll<HTMLInputElement>('.menu-segments input[type="radio"]')) {
+      radio.closest('label')?.classList.toggle('checked', radio.checked);
+    }
+  }
+
   setSettings(settings: GameSettings): void {
     this.sfxEnabled.checked = settings.sfxEnabled;
     this.soundToggle.classList.toggle('off', !settings.sfxEnabled);
@@ -405,6 +416,7 @@ export class GameMenu {
     this.autoAttack.checked = settings.autoAttack;
     this.autoPickup.checked = settings.autoPickup;
     for (const radio of this.quality) radio.checked = radio.value === settings.quality;
+    for (const radio of this.frameRates) radio.checked = radio.value === settings.frameRate;
     for (const radio of this.scales) radio.checked = Number(radio.value) === settings.hudScale;
     for (const radio of this.spaceActions) radio.checked = radio.value === settings.spaceAction;
     const matched = matchingControlPreset(settings);
@@ -421,6 +433,7 @@ export class GameMenu {
         : `${settings.mouseMoveButton === 'left' ? '左键走位 · 右键攻击' : '右键走位 · 左键攻击'} · 数字键 1–9 放技能和喝药 · F 交互 · 空格${spaceAction} · ${auto}`;
     this.controlHint.textContent = summary;
     this.guideControl.textContent = `当前操作方式：${summary}`;
+    this.syncRadioLabels();
   }
 
   show(): void {

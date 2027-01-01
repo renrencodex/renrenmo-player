@@ -374,3 +374,33 @@ describe('冒险日志里的怪物寻路', () => {
     expect(view['navigationNotice'].textContent).toBe('暂时找不到前往该地点的路线，请靠近后重试。');
   });
 });
+
+it('触屏默认收起冒险日志为摘要条，点开与收起会记住选择', () => {
+  const listeners = new Map<string, ((event: unknown) => void)[]>();
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => new FakeElement(tag),
+    addEventListener: (type: string, fn: (event: unknown) => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), fn]);
+    },
+  });
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value); },
+  });
+  const { view } = setup(makeState());
+  const hud = (view as unknown as { hud: { quest: FakeElement } }).hud;
+  const content = view['content'] as unknown as FakeElement;
+  expect(content.hidden).toBe(true);
+  expect(hud.quest.className).toContain('collapsed');
+  expect(view['summary'].textContent).toMatch(/^第2章 \d+\/\d+$/);
+  expect(listeners.get('pointerdown')).toHaveLength(1);
+  (view['toggle'].onclick as unknown as (() => void) | null)?.();
+  expect(content.hidden).toBe(false);
+  expect(hud.quest.className).not.toContain('collapsed');
+  expect(store.get('mmo25d.questCollapsed')).toBe('0');
+  (view['toggle'].onclick as unknown as (() => void) | null)?.();
+  expect(content.hidden).toBe(true);
+  expect(store.get('mmo25d.questCollapsed')).toBe('1');
+});

@@ -47,6 +47,7 @@ export class AuthScreen {
   private readonly title: HTMLElement;
   private readonly description: HTMLElement;
   private readonly confirmField: HTMLElement;
+  private readonly actions: HTMLElement;
   private readonly passwordHint: HTMLElement;
   private readonly caps: HTMLElement;
   private readonly slow: HTMLElement;
@@ -65,6 +66,7 @@ export class AuthScreen {
     this.reveals = [...overlay.querySelectorAll<HTMLButtonElement>('.auth-reveal')];
     this.primary = find('#primary-button');
     this.secondary = find('#secondary-button');
+    this.actions = this.secondary.closest<HTMLElement>('.auth-actions')!;
     this.reload = find('#auth-reload');
     this.message = find('#overlay-message');
     this.welcome = find('#welcome-back');
@@ -139,6 +141,8 @@ export class AuthScreen {
     const credentialView = view === 'login' || view === 'register';
     this.fields.hidden = this.modes.hidden = !credentialView;
     this.confirmField.hidden = this.passwordHint.hidden = view !== 'register';
+    this.form.classList.toggle('has-modes', !this.modes.hidden);
+    this.form.classList.toggle('has-confirm', !this.confirmField.hidden);
     this.inputs.password.autocomplete = view === 'register' ? 'new-password' : 'current-password';
     this.welcome.hidden = view !== 'resume';
     this.welcome.textContent = options.name ?? '';
@@ -147,6 +151,7 @@ export class AuthScreen {
     this.primary.hidden = view === 'reconnect';
     this.guide.open = false;
     this.secondary.hidden = credentialView;
+    this.actions.classList.toggle('single', this.secondary.hidden);
     this.secondary.textContent = view === 'reconnect' ? '取消重连' : view === 'creation' ? '换个账号' : '切换账号';
     const [title, description] = HEADINGS[view];
     this.title.textContent = title;

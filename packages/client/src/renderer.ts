@@ -255,10 +255,17 @@ export class WebGLContextError extends Error {
   }
 }
 
-export function getGameContext(canvas: HTMLCanvasElement, alpha: boolean): WebGL2RenderingContext {
-  const preferred: WebGLContextAttributes = { alpha, antialias: true, powerPreference: alpha ? 'default' : 'high-performance' };
+const coarsePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+export function getGameContext(canvas: HTMLCanvasElement, alpha: boolean, coarse = coarsePointer()): WebGL2RenderingContext {
+  // 触屏和预览不主动请求高性能 GPU，保留原有抗锯齿与画面效果；主场景桌面端维持高性能偏好。
+  const preferred: WebGLContextAttributes = {
+    alpha, antialias: true, stencil: false, powerPreference: coarse || alpha ? 'default' : 'high-performance',
+  };
+  // 场景不使用模板缓冲，省掉深度附件的模板位与带宽；拒绝时退回完整默认属性。
+  const fallback: WebGLContextAttributes = { alpha, antialias: false, powerPreference: 'default' };
   // 有些手机只接受默认 GPU 和不带多重采样的画布。直接取上下文，避免 Three.js 探测成功后仍抛错。
-  for (const attributes of [preferred, { alpha, antialias: false, powerPreference: 'default' } as const]) {
+  for (const attributes of [preferred, fallback]) {
     try {
       const context = canvas.getContext('webgl2', attributes) as WebGL2RenderingContext | null;
       if (context && !context.isContextLost()) return context;

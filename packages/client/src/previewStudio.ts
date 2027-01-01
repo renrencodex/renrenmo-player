@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WorldReflections } from './daylight';
 import { RenderQuality } from './renderQuality';
+import { currentFrameIntervalMs } from './framePacing';
 import { loadSettings } from './settings';
 
 // 预览子场景的第 1 层只供接触阴影使用。换装会异步挂载网格，每次采样前同步投影资格。
@@ -145,6 +146,7 @@ export class PreviewStudio {
   }
 
   update(stage: THREE.Scene, now: number): void {
+    this.quality.setFrameLimit(currentFrameIntervalMs());
     if (this.quality.update(now, document.visibilityState === 'visible')) this.configure();
     // 低开销档待机时降低接触阴影刷新率。手动旋转仍逐帧跟随。
     if (this.key.castShadow || this.lastYaw !== stage.rotation.y || now - this.lastFootprint >= 100) {

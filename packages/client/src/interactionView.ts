@@ -195,6 +195,7 @@ export class InteractionView {
       if (!this.forgeEligible || this.attempt) return;
       this.returningFromBag = true;
       this.forgePanel.hide();
+      this.hud.setForgeOpen(false);
       this.hud.setExternalPanel(false);
       this.hud.openForgeBag(undefined, () => {
         if (!this.forgeEligible || this.selected?.kind !== 'forge') return;
@@ -734,6 +735,7 @@ export class InteractionView {
   }
   close(): void {
     this.forgePanel.hide();
+    this.hud.setForgeOpen(false);
     this.prompt.hidden = true;
     if (this.teleportFrom && this.hud.mapOpen) this.hud.closeMap();
     this.teleportFrom = null;
@@ -758,6 +760,7 @@ export class InteractionView {
     this.noticeUntil = 0;
     this.hud.setExternalPanel(true);
     this.forgePanel.show(this.hud.characterClass);
+    this.hud.setForgeOpen(true);
   }
   private syncForge(): void {
     this.forgePanel.activity(this.forgePhase, !!this.smithPending || this.runePending || !!this.state || !this.forgeEligible);
@@ -1075,6 +1078,7 @@ export class InteractionView {
     if (!this.forgeEligible && o.kind === 'forge') {
       if (this.forgePanel.open) {
         this.forgePanel.hide();
+        this.hud.setForgeOpen(false);
         this.hud.setExternalPanel(false);
       }
       this.hud.clearForgeReturn();

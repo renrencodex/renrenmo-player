@@ -103,8 +103,11 @@ export class QuestView {
   private readonly officerPoint: Point;
   private readonly sites: ReturnType<typeof patrolSites>;
   private readonly title = document.createElement('strong');
+  private readonly summary = document.createElement('span');
   private readonly toggle = document.createElement('button');
   private readonly toggleLabel = document.createElement('span');
+  /** 触屏上点开日志后，点外部世界或 HUD 自动收起，避免一直遮挡右侧。 */
+  private readonly coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   private readonly content = document.createElement('div');
   private readonly story = document.createElement('div');
   private readonly storyButton = document.createElement('button');
@@ -239,15 +242,21 @@ export class QuestView {
     }).catch((error: unknown) => console.warn('载入任务告示牌素材失败', error));
 
     this.title.textContent = '冒险日志';
+    this.summary.className = 'quest-summary';
     this.toggle.type = 'button';
     this.toggle.className = 'quest-toggle';
     this.toggle.setAttribute('aria-controls', 'quest-content');
-    this.toggle.append(this.title, this.toggleLabel);
+    this.toggle.append(this.title, this.summary, this.toggleLabel);
     this.toggle.onclick = () => {
       this.setCollapsed(!this.content.hidden);
-      try { localStorage.setItem(COLLAPSED_KEY, this.content.hidden ? '1' : '0'); }
-      catch { /* 浏览器禁用存储时，本次游戏仍可折叠。 */ }
+      this.saveCollapsed();
     };
+    if (this.coarse) document.addEventListener('pointerdown', event => {
+      if (!this.content.hidden && event.target instanceof Node && !this.hud.quest.contains(event.target)) {
+        this.setCollapsed(true);
+        this.saveCollapsed();
+      }
+    }, true);
     this.content.id = 'quest-content';
     this.content.className = 'quest-content';
     this.story.className = 'quest-story';
@@ -284,9 +293,13 @@ export class QuestView {
     this.content.append(this.story, storyActions, this.navigationNotice, this.clueDetails,
       this.weekly, this.weeklyNotice, this.active, offerDetails, this.hint);
     this.hud.quest.replaceChildren(this.toggle, this.content);
-    let collapsed = false;
-    try { collapsed = localStorage.getItem(COLLAPSED_KEY) === '1'; }
-    catch { /* 没有本机偏好时默认展开。 */ }
+    // 触屏默认收起成摘要条；玩家手动展开后会记住选择。
+    let collapsed = this.coarse;
+    try {
+      const saved = localStorage.getItem(COLLAPSED_KEY);
+      if (saved !== null) collapsed = saved === '1';
+    }
+    catch { /* 没有本机偏好时沿用设备默认。 */ }
     this.setCollapsed(collapsed);
     this.hud.quest.hidden = false;
     this.render();
@@ -400,8 +413,19 @@ export class QuestView {
     this.navigationNotice.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
+  private saveCollapsed(): void {
+    try { localStorage.setItem(COLLAPSED_KEY, this.content.hidden ? '1' : '0'); }
+    catch { /* 浏览器禁用存储时，本次游戏仍可折叠。 */ }
+  }
+
   private setCollapsed(collapsed: boolean): void {
     this.content.hidden = collapsed;
+    if (this.hud.quest.classList) this.hud.quest.classList.toggle('collapsed', collapsed);
+    else {
+      const classes = new Set((this.hud.quest.className ?? '').split(/\s+/).filter(Boolean));
+      if (collapsed) classes.add('collapsed'); else classes.delete('collapsed');
+      this.hud.quest.className = [...classes].join(' ');
+    }
     this.toggle.setAttribute('aria-expanded', String(!collapsed));
     this.toggle.setAttribute('aria-label', `${collapsed ? '展开' : '收起'}冒险日志`);
     this.toggleLabel.textContent = collapsed ? '展开' : '收起';
@@ -545,7 +569,11 @@ export class QuestView {
         : state.storyClues.includes(clue.id) ? '调查已完成' : '待调查：' + clue.name);
       progress.append(uiText('', rest));
       this.story.replaceChildren(uiText('quest-title', title), progress);
-    } else this.story.textContent = '主线已完成 · 远古威胁暂时平息';
+      this.summary.textContent = `第${state.storyChapter + 1}章 ${state.storyCount}/${chapter.count}`;
+    } else {
+      this.story.textContent = '主线已完成 · 远古威胁暂时平息';
+      this.summary.textContent = '主线已完成';
+    }
     this.clueDetails.hidden = !clue || !state.storyClues.includes(clue.id);
     this.clueText.textContent = this.clueDetails.hidden ? '' : clue!.discovery;
     this.reviewButton.hidden = false;

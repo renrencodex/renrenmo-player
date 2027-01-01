@@ -222,6 +222,8 @@ export class Hud {
     const label = locked ? `终极技能 ${ULTIMATE_LEVEL} 级解锁` : state.ready ? `${name} 已就绪` : `${name} 充能 ${this.ultimateCharge}%`;
     if (!this.ultimateButton) return;
     this.ultimateButton.textContent = locked ? `终极 ${ULTIMATE_LEVEL}级` : `${name} ${state.ready ? '就绪' : `${this.ultimateCharge}%`}`;
+    // 30 级前不占底栏位置；解锁后才显示，横屏触屏按小圆键呈现。
+    this.ultimateButton.hidden = locked;
     this.ultimateButton.disabled = locked || !state.ready || this.currentHp <= 0;
     this.ultimateButton.classList.toggle('ready', !locked && state.ready && this.currentHp > 0);
     this.ultimateButton.style.setProperty('--ultimate-charge', `${this.ultimateCharge}%`);
@@ -243,6 +245,20 @@ export class Hud {
     this.castBar.hidden = !this.mageCast && this.reviveUntil <= 0;
     const cancel = this.castBar.querySelector<HTMLButtonElement>('button');
     if (cancel) cancel.hidden = !!this.mageCast;
+    this.syncDockClasses();
+  }
+
+  /** 旧版浏览器不支持 :has()，由脚本同步动作栏和 HUD 的状态类。 */
+  private syncDockClasses(): void {
+    const firearm = !this.firearmPanel.hidden;
+    const cast = !this.castBar.hidden;
+    this.el.classList.toggle('has-firearm', firearm);
+    this.el.classList.toggle('has-cast', cast);
+    const dock = this.dock;
+    if (!dock) return;
+    dock.classList.toggle('has-firearm', firearm);
+    dock.classList.toggle('has-overlay', firearm || cast);
+    this.touch.syncMoreLayout();
   }
   setCast(cast: MageCast | null): void { this.mageCast = cast; this.syncCastBar(); }
   updateCast(now: number, force = false): void {
@@ -360,6 +376,7 @@ export class Hud {
   private readonly festivalButton = document.createElement('button');
   private readonly pvpButton = document.createElement('button');
   private readonly pvpTitle = uiText('hud-pvp-title', '裂隙前线');
+  private readonly pvpCompact = uiText('hud-pvp-compact', '裂隙前线');
   private readonly pvpDetail = uiText('hud-pvp-detail', '');
   private readonly pvpHeat = uiText('hud-pvp-heat', '');
   private readonly pvpWeekly = uiText('hud-pvp-weekly', '');
@@ -370,6 +387,8 @@ export class Hud {
   private pvpWanted?: boolean;
   private pvpTitleAttr = '';
   private pvpAriaLabel = '';
+  private lastFrontKey = '';
+  private frontRevealTimer: ReturnType<typeof setTimeout> | null = null;
   private festivalReady = false;
   private dailyNotice = false;
   private festivalPhase: NewyearPhase = 'before';
@@ -402,6 +421,10 @@ export class Hud {
   private hasIdleWeapon = false;
   private potionReadyAt = 0;
   private externalPanel = false;
+  private layoutBottom: HTMLElement | null = null;
+  private panelLayer: HTMLElement | null = null;
+  private panels: HTMLElement | null = null;
+  private dock: HTMLElement | null = null;
 
   constructor(
     private readonly el: HTMLElement,
@@ -434,6 +457,7 @@ export class Hud {
     this.classBar.append(this.classFill, this.classText);
     this.ultimateButton.type = 'button';
     this.ultimateButton.className = 'hud-button hud-ultimate';
+    this.ultimateButton.hidden = true;
     this.ultimateButton.onclick = () => this.onUltimate?.();
     this.ultimateButton.setAttribute('aria-keyshortcuts', 'T');
     this.player.details.append(this.classBar, this.manaBar, gold);
@@ -486,6 +510,7 @@ export class Hud {
 
     const dock = document.createElement('div');
     dock.className = 'hud-dock';
+    this.dock = dock;
     this.comboHint.className = 'combo-tracker';
     this.comboHint.hidden = true;
     this.comboHint.setAttribute('role', 'status');
@@ -576,7 +601,7 @@ export class Hud {
     const pvpMeta = document.createElement('span');
     pvpMeta.className = 'hud-pvp-meta';
     pvpMeta.append(this.pvpWeekly, this.pvpHeat);
-    this.pvpButton.append(this.pvpTitle, this.pvpDetail, pvpMeta);
+    this.pvpButton.append(this.pvpCompact, this.pvpTitle, this.pvpDetail, pvpMeta);
     this.pvpButton.addEventListener('click', () => {
       if (this.onPvpPanel) this.onPvpPanel();
       else this.toggleMap();
@@ -683,6 +708,8 @@ export class Hud {
     panelLayer.className = 'hud-panel-layer';
     const panels = document.createElement('div');
     panels.className = 'hud-panels';
+    this.panelLayer = panelLayer;
+    this.panels = panels;
     panels.append(this.shop.element, this.bag.element, this.worldMap.element);
     panelLayer.append(panels);
 
@@ -693,6 +720,7 @@ export class Hud {
     this.quest.hidden = true;
     const bottom = document.createElement('div');
     bottom.className = 'hud-bottom';
+    this.layoutBottom = bottom;
     dock.append(this.castBar);
     this.touch.bindButtons(dock);
     this.touch.bindButtons(this.chat.element.querySelector<HTMLButtonElement>('.chat-open')!);
@@ -718,9 +746,42 @@ export class Hud {
       this.dailyButton, this.festivalButton, this.pvpButton, this.quest, panelLayer, bottom, this.actionBar.editor, this.mouseSkills.editor, this.interactionPrompt);
     new PartyLayout(el, this.party.element);
     new QuestTrackerLayout(el, this.quest, this.interactionPrompt);
+    new ResizeObserver(() => this.syncHudWidth()).observe(bottom);
+    window.addEventListener('resize', () => this.syncHudWidth());
+    const syncPrompt = (): void => {
+      const open = !this.interactionPrompt.hidden;
+      this.el.classList.toggle('has-interaction', open);
+      document.getElementById('app')?.classList.toggle('harvesting', open && this.interactionPrompt.classList.contains('harvest'));
+    };
+    new MutationObserver(syncPrompt).observe(this.interactionPrompt, { attributes: true, attributeFilter: ['hidden', 'class'] });
+    syncPrompt();
+    const syncDuel = (): void => { this.el.classList.toggle('has-duel', !this.duel.element.hidden); };
+    new MutationObserver(syncDuel).observe(this.duel.element, { attributes: true, attributeFilter: ['hidden'] });
+    syncDuel();
+    this.el.classList.toggle('has-status', !this.status.hidden);
     this.setPlayer('冒险者', 'male');
     this.setHp(0, PLAYER_MAX_HP);
     this.setInventory({ gold: 0, slots: [] }, {});
+    this.syncHudWidth();
+    this.syncDockClasses();
+  }
+
+  private syncHudWidth(): void {
+    const bottom = this.layoutBottom;
+    if (!bottom) return;
+    const width = bottom.clientWidth;
+    bottom.classList.toggle('w-lt1668', width < 1668);
+    bottom.classList.toggle('w-lt1004', width < 1004);
+    bottom.classList.toggle('w-lt840', width < 840);
+    bottom.classList.toggle('w-lt752', width < 752);
+    bottom.classList.toggle('w-lt704', width < 704);
+    bottom.classList.toggle('w-lt620', width < 620);
+    bottom.classList.toggle('w-ge620', width >= 620);
+    bottom.classList.toggle('w-lt600', width < 600);
+    bottom.classList.toggle('w-lt480', width < 480);
+    bottom.classList.toggle('w-lt327', width < 327);
+    bottom.classList.toggle('w-ge805', width >= 805);
+    this.touch.syncMoreLayout();
   }
 
   /** 窗口开着时由 HUD 拦住点偏的触摸，避免角色跑开。 */
@@ -731,6 +792,14 @@ export class Hud {
     this.chat.setHudVisible(!open && !this.el.hidden);
     this.party.setVisible(!open && !this.el.hidden);
     this.el.classList.toggle('panel-open', open);
+    this.el.classList.toggle('world-map-open', this.worldMap.open);
+    this.el.classList.toggle('bag-open', this.bag.open);
+    this.el.classList.toggle('shop-open', this.shop.open);
+    this.panels?.classList.toggle('shop-hidden', !this.shop.open);
+    this.panels?.classList.toggle('has-shop', this.shop.open);
+    this.panels?.classList.toggle('has-armory', this.bag.open);
+    this.panels?.classList.toggle('has-world-map', this.worldMap.open);
+    this.panelLayer?.classList.toggle('shop-only', this.shop.open && !this.bag.open);
     this.menuButton.classList.toggle('open', this.menuOpen);
     this.minimap.element.setAttribute('aria-expanded', String(this.worldMap.open));
     this.menuButton.setAttribute('aria-expanded', String(this.menuOpen));
@@ -755,6 +824,10 @@ export class Hud {
     this.menu.setCamera(camera);
   }
 
+  setForgeOpen(open: boolean): void {
+    this.el.classList.toggle('has-forge', open);
+  }
+
   // 独立弹窗和快捷菜单挂在 body 下。只取消浏览器默认行为，保留各控件的右键处理和输入框的复制粘贴。
   private readonly onContextMenu = (event: MouseEvent): void => {
     if (event.target instanceof Element && event.target.matches(':read-write')) return;
@@ -766,11 +839,15 @@ export class Hud {
     this.el.ownerDocument.addEventListener('contextmenu', this.onContextMenu, true);
     this.chat.setHudVisible(!this.panelOpen);
     this.party.setVisible(!this.panelOpen);
+    this.syncHudWidth();
+    this.syncDockClasses();
   }
 
   hide(): void {
     this.touch.cancel();
     this.touch.changePage(false);
+    this.collapseFrontline();
+    this.lastFrontKey = '';
     this.el.ownerDocument.removeEventListener('contextmenu', this.onContextMenu, true);
     // 下一次登录的等级可能先于本人入场到达，不能用来校验本次的绑定。
     this.mouseSkills.clearCharacter();
@@ -856,10 +933,26 @@ export class Hud {
     this.worldMap.setPvp(state);
     if (!state) {
       updateHidden(this.pvpButton, true);
+      this.collapseFrontline();
       return;
     }
     updateHidden(this.pvpButton, false);
     this.pvpDetail.textContent = `${state.nextSite.name} · ${state.nextModifier.name} 即将开启`;
+  }
+
+  /** 触屏的顶部前线卡片只在事件变化时展开约 4 秒，随后缩成右上角小条；桌面样式始终展开。 */
+  private revealFrontline(): void {
+    this.pvpButton.classList.add('expanded');
+    if (this.frontRevealTimer !== null) clearTimeout(this.frontRevealTimer);
+    this.frontRevealTimer = setTimeout(() => {
+      this.frontRevealTimer = null;
+      this.pvpButton.classList.remove('expanded');
+    }, 4000);
+  }
+
+  private collapseFrontline(): void {
+    if (this.frontRevealTimer !== null) { clearTimeout(this.frontRevealTimer); this.frontRevealTimer = null; }
+    this.pvpButton.classList.remove('expanded');
   }
 
   private updatePvpPanel(serverNow: number, force = false): void {
@@ -872,6 +965,7 @@ export class Hud {
     let title = '裂隙前线';
     let detail = '';
     let desc = '';
+    let compact = '裂隙前线';
     if (front) {
       title = `${FRONTLINE.name} · ${front.site.name} · ${front.modifier.name}${front.phase === 'frenzy' ? ' · 余烬狂潮' : ''}`;
       desc = front.modifier.desc;
@@ -882,33 +976,47 @@ export class Hud {
         : `核心重生 ${Math.max(0, Math.ceil((front.core.until - serverNow) / 1000))} 秒`;
       const supplies = front.supplies.length ? ` · 补给 ${front.supplies.length}` : '';
       detail = `石溪 ${front.score.stonewatch} : ${front.score.tidebound} 晨潮 · ${clock} · ${core}${supplies}`;
+      compact = `前线 ${front.score.stonewatch}:${front.score.tidebound} · ${clock}`;
     } else if (!(state.nextFrontlineAt > 0)) {
       detail = `${state.nextSite.name} · ${state.nextModifier.name} · 每半小时整点开启`;
       desc = state.nextModifier.desc;
+      compact = `前线 · 每半小时`;
     } else {
       const left = Math.max(0, Math.ceil((state.nextFrontlineAt - serverNow) / 1000));
+      const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       detail = left > 0
-        ? `${state.nextSite.name} · ${state.nextModifier.name} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} 后开启`
+        ? `${state.nextSite.name} · ${state.nextModifier.name} · ${clock} 后开启`
         : `${state.nextSite.name} · ${state.nextModifier.name} 即将开启`;
       desc = state.nextModifier.desc;
+      compact = `前线 · ${left > 0 ? `${clock} 后` : '即将开启'}`;
     }
     const heat = state.heat > 0
       ? `热度 ${state.heat}/${PVP_HEAT.max}${isWantedHeat(state.heat) ? ' · 悬赏中' : ''}` : '';
     const weekText = state.weekly
       ? `本周战功 ${state.weekly.points}${state.weekly.next ? ` / ${state.weekly.next}` : ''}` : '';
+    const wanted = isWantedHeat(state.heat);
+    if (wanted) compact += ' · 悬赏中';
+    const frontKey = front
+      ? `front|${front.site.id}|${front.modifier.id}|${front.phase}|${front.core.state}|${front.core.state === 'carried' ? front.core.carrierId : ''}|${wanted}`
+      : `next|${state.nextSite.id}|${state.nextModifier.id}|${state.nextFrontlineAt > 0 ? 1 : 0}|${wanted}`;
+    if (frontKey !== this.lastFrontKey) {
+      this.lastFrontKey = frontKey;
+      this.revealFrontline();
+    }
     if (this.pvpTitle.textContent !== title) this.pvpTitle.textContent = title;
     if (this.pvpDetail.textContent !== detail) this.pvpDetail.textContent = detail;
+    if (this.pvpCompact.textContent !== compact) this.pvpCompact.textContent = compact;
     if (this.pvpHeat.textContent !== heat) this.pvpHeat.textContent = heat;
     if (this.pvpWeekly.textContent !== weekText) this.pvpWeekly.textContent = weekText;
     updateHidden(this.pvpHeat, !heat);
     updateHidden(this.pvpWeekly, !weekText);
-    const active = !!front, frenzy = front?.phase === 'frenzy', wanted = isWantedHeat(state.heat);
+    const active = !!front, frenzy = front?.phase === 'frenzy';
     if (this.pvpActive !== active) { this.pvpActive = active; this.pvpButton.classList.toggle('active', active); }
     if (this.pvpFrenzy !== frenzy) { this.pvpFrenzy = frenzy; this.pvpButton.classList.toggle('frenzy', frenzy); }
     if (this.pvpWanted !== wanted) { this.pvpWanted = wanted; this.pvpButton.classList.toggle('wanted', wanted); }
     const titleAttr = desc ? `${title}：${desc}` : title;
     if (this.pvpTitleAttr !== titleAttr) { this.pvpTitleAttr = titleAttr; this.pvpButton.title = titleAttr; }
-    const aria = `${title}，${detail}${desc ? '，' + desc : ''}${heat ? '，' + heat : ''}${weekText ? '，' + weekText : ''}。点击打开世界地图。`;
+    const aria = `${title}，${detail}${desc ? '，' + desc : ''}${heat ? '，' + heat : ''}${weekText ? '，' + weekText : ''}。点击打开对战面板。`;
     if (this.pvpAriaLabel !== aria) { this.pvpAriaLabel = aria; this.pvpButton.setAttribute('aria-label', aria); }
   }
 
@@ -1010,6 +1118,7 @@ export class Hud {
       `${player.duelling ? '单挑' : player.hostile ? '敌对' : '友方'} · ${FACTION_NAMES[player.faction]}`);
     this.setTargetHp(hp, maxHp);
     this.target.element.hidden = false;
+    this.el.classList.add('has-target');
   }
 
   setTargetHp(hp: number, maxHp: number): void {
@@ -1072,6 +1181,7 @@ export class Hud {
   hideTarget(): void {
     this.targetMenu.setTarget(null);
     this.target.element.hidden = true;
+    this.el.classList.remove('has-target');
     this.targetAutoAttack.hidden = true;
     this.setTargetAttacker(null);
     this.setThreat(null);
@@ -1152,6 +1262,7 @@ export class Hud {
     this.weaponName.textContent = weapon ? `${ITEMS[weapon].name}${enhances.mainHand ? ` +${enhances.mainHand}` : ''}` : '空手';
     this.updateWeaponPower();
     this.firearmPanel.hidden = !pistol;
+    this.syncDockClasses();
     this.sparkLabel.hidden = this.chargePips.hidden = !weapon || !ITEMS[weapon].sparkBonus;
     this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem);
     this.shop.setInventory(items, bag.slots);
@@ -1301,8 +1412,10 @@ export class Hud {
     this.menu.setSettings(settings);
     this.mouseSkills.setControlMode(settings.controlMode);
     this.status.hidden = !settings.showStats;
+    this.el.classList.toggle('has-status', settings.showStats);
     this.el.style.setProperty('--hud-scale', String(settings.hudScale / 100));
     this.el.dataset.hudScale = String(settings.hudScale);
+    this.syncHudWidth();
   }
 
   setPotionCooldown(readyAt: number): void {
@@ -1442,6 +1555,7 @@ export class Hud {
     if (this.bossText.textContent !== (text ?? '')) this.bossText.textContent = text ?? '';
     const hidden = !text;
     if (this.boss.hidden !== hidden) this.boss.hidden = hidden;
+    this.el.classList.toggle('has-boss', !hidden);
     this.boss.classList.toggle('alive', alive);
     this.boss.classList.toggle('enraged', enraged);
   }

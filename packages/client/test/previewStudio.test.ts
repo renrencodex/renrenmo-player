@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { PreviewStudio } from '../src/previewStudio';
+import { applyFrameRate } from '../src/framePacing';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  applyFrameRate('display');
+  vi.unstubAllGlobals();
+});
 
 it.each([['high', 3, 1024], ['ultra', 4, 2048]] as const)('触屏手选 %s 预览锁定像素比和阴影', (mode, ratio, size) => {
   vi.stubGlobal('devicePixelRatio', 4);

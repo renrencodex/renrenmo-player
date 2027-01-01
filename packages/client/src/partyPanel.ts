@@ -227,6 +227,7 @@ export class PartyPanel {
     this.toggleButton.setAttribute('aria-label', this.toggleButton.title);
     this.toggleButton.setAttribute('aria-expanded', String(this.open));
     this.element.classList.toggle('expanded', this.open);
+    this.element.classList.toggle('solo', !this.state);
     this.partyTab.textContent = this.invitation ? '我的队伍 · 邀请' : '我的队伍';
     this.recruitTab.textContent = applications ? `招募板 · ${applications}` : '招募板';
   }

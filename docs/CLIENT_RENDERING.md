@@ -51,7 +51,7 @@ MMO_WEBGPU_TEST_CHROMIUM=/path/to/chrome pnpm exec vitest run packages/client/te
 
 ## 一帧怎样完成
 
-Three.js 的 `setAnimationLoop` 调度 `Game.frame`。客户端在主线程处理输入、本地预测、其他角色的插值与动画、镜头、特效和界面，并向当前后端提交绘制命令。GPU 可以在提交后继续执行。测量 JavaScript 回调的耗时只能说明主线程占用，实际流畅度还要看帧间隔。
+Three.js 的 `setAnimationLoop` 调度 `Game.frame`，`FramePacer` 只在玩家选择了帧率上限时按目标间隔跳过刷新回调，默认「不限」按浏览器刷新逐帧执行。客户端在主线程处理输入、本地预测、其他角色的插值与动画、镜头、特效和界面，并向当前后端提交绘制命令。GPU 可以在提交后继续执行。测量 JavaScript 回调的耗时只能说明主线程占用，实际流畅度还要看帧间隔。
 
 服务器按 20 Hz 推进世界，每两步生成一次快照。浏览器收到消息后解码，随后每帧从缓冲区取样。本人保留本地预测。其他玩家和怪物分别共用一条显示时间线，目标延迟分别为固定 150 毫秒和按收包情况调整的 150～250 毫秒。两者均随有效快照更新，没有实体增量也可校准时钟。
 
@@ -605,3 +605,31 @@ pnpm render:profile --scene travel --device landscape --quality high --cpu-only 
 `pnpm exec vitest run packages/client/test/mobileFrameBudget.test.ts packages/client/test/questWeekly.test.ts packages/client/test/renderQuality.test.ts packages/client/test/creatureMaterials.test.ts packages/client/test/entityAnimation.test.ts packages/client/test/worldLabels.test.ts` 覆盖怪物画质切换、飘字复用、任务面板和既有渲染回归。真实手机帧率、功耗和长时间运行表现仍需真机验证。
 
 同一天继续减少逐帧矩阵和 DOM 写入：静态场景子树改用容器缓存与局部冻结，交互目标独立成静止容器，倒木、柴段、矿面、掉落物和新年装饰只在变换或镜头朝向变化时更新矩阵；交互路牌与掉落实例缓存上次可见状态和文本，重复帧不读 DOM；飘雪、烟花与孔明灯只上传活动实例区间。844×390 触屏页面（设备像素比 2、固定流畅档、4 倍 CPU 限速、跳过实际绘制、12 只怪物与新年主城加载完成后）的本机场景矩阵更新包装计时由约 1.4 毫秒/帧降到约 1.0 毫秒/帧（含测量包装本身）。`pnpm exec vitest run packages/client/test/mobileFrameBudget.test.ts packages/client/test/landscape.test.ts packages/client/test/drops.test.ts packages/client/test/newyearCity.test.ts packages/client/test/worldLabels.test.ts packages/client/test/interactionPanel.test.ts`、`pnpm typecheck` 和 `pnpm build` 均通过。以上仍只测主线程同步耗时，硬件 GPU 帧率、发热与真机触控手感待真机复验。
+
+
+## 2027-01-01 移动端耗电排查
+
+### 原因
+
+移动端耗电主要来自持续高负载的 GPU 光栅化、合成和屏幕刷新，而不是主线程脚本：
+
+- 触屏「自动」档起始像素比为 2.5 倍，精细档最高 3 倍，超清档 4 倍。以 390×844 CSS 像素为例，2.5 倍画布约 975×2110（206 万像素），1.5 倍约 585×1266（74 万像素）。
+- 主循环按显示器刷新率提交，120 Hz 设备可每秒提交 120 帧；自动画质只按帧时间判断是否降档，能稳定跑满的设备会一直维持高分辨率与高帧率。
+- 每帧重画 2048×2048 的 PCF 阴影图；性能记录中阴影绘制占全部绘制调用的三成以上。
+- 打开面板时世界继续渲染，背包人物预览同时运行第二个 WebGL 循环；人物预览本身也按高像素比和刷新率渲染。
+- 技能联动和终极技能的就绪提示循环动画 `box-shadow`，会让浏览器每帧重画模糊阴影。
+
+### 处理
+
+保留原有画面效果与自动画质策略，把选择权交给玩家，不用隐藏上限代替选择：
+
+- 系统设置新增「帧率上限」：默认「不限」按屏幕刷新率运行，可选 120、60、30 帧；游戏世界与人物预览共用该设置，`FramePacer` 只按所选上限跳帧并在长停顿后不补帧。自动档按所选上限换算慢帧阈值，30 帧下正常 33 毫秒帧不会误触发降档。
+- 场景画质仍为自动／流畅／精细／超清四级，恢复原有像素比上限、降档顺序、增强贴图、阴影尺寸和人物 LOD 行为；触屏自动档不再强制轻量特效或低分辨率。
+- 触屏和预览的 WebGL 上下文保留抗锯齿与完整画面，只把 GPU 偏好从 `high-performance` 改为 `default`，并关闭未使用的模板缓冲减少深度带宽；拒绝时回退原属性。WebGPU 实验入口在触屏使用 `low-power`，仍保留抗锯齿。
+- 页面切到后台时显式停止渲染循环，回到前台重新启动；浏览器本就会暂停 rAF，此处再避免后台残留 WebGL 提交与排程。
+- 阴影仍逐帧更新、CSS 动画保持原样，动画和视觉效果未作替换或降级。
+
+### 验证
+
+- `pnpm exec vitest run packages/client/test/renderQuality.test.ts packages/client/test/framePacing.test.ts packages/client/test/previewStudio.test.ts packages/client/test/renderer.test.ts packages/client/test/settings.test.ts` 覆盖原有画质升降档、帧率上限与慢帧判断、上下文属性、预览像素比和设置校验。
+- 真实安卓与 iOS 设备的功耗、温升和持续帧率仍待真机测量；模拟触控和软件渲染不能代替真机电量数据。系统设置提供 30/60/120 帧上限供实机按需取舍流畅度与耗电。

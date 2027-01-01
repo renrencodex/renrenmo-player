@@ -65,17 +65,19 @@ describe.skipIf(!chromium)('手机横屏多点触摸', () => {
     } finally { await page.close(); }
   }, 15_000);
 
-  it('摇杆按住时右指翻页、跳跃、翻滚、释放快捷格、交互均只触发一次', async () => {
+  it('摇杆按住时右指释放十格技能、跳跃、翻滚、交互均只触发一次', async () => {
     const { page, handle, touch, point, read, left } = await open();
     try {
       await touch('Start', left);
-      for (const selector of ['.touch-page', '.action-slot[data-slot="8"]', '.touch-dodge', '.touch-jump', '.touch-interact']) {
+      for (const selector of ['.action-slot[data-slot="8"]', '.touch-dodge', '.touch-jump', '.touch-interact']) {
         const right = await point(selector, 2);
         await touch('Start', left, right);
         await touch('End', right);
       }
       await touch('End');
       expect(await read()).toEqual(['walk', 'jump', 'dodge', 'jump', 'interact', 'stop']);
+      expect(await page.locator('.action-slots .action-slot:visible').count()).toBe(10);
+      expect(await page.locator('.touch-page').isVisible()).toBe(false);
       await handle.evaluate((hud: Hud) => hud.setSkillState({ cooldowns: { jump: performance.now() + 8000 }, effects: [] }));
       expect(await page.locator('.touch-jump').isDisabled()).toBe(true);
       expect(await page.locator('.touch-jump .hud-skill-seconds').textContent()).toBe('8');
@@ -145,34 +147,41 @@ describe.skipIf(!chromium)('手机横屏多点触摸', () => {
     } finally { await page.close(); }
   }, 15_000);
 
-  it('翻页保留角色自定义绑定，固定动作不占格，关闭编辑器和切换角色后状态正确', async () => {
+  it('十格全部显示，交换快捷格与关闭编辑器、切换角色后的状态正确', async () => {
     const { page, handle, read } = await open();
     try {
       await handle.evaluate((hud: Hud) => {
         const old = Array(10).fill(null);
-        old[4] = { kind: 'skill', id: 'jump' };
-        old[8] = { kind: 'skill', id: 'dodge' };
+        old[0] = { kind: 'skill', id: 'jump' };
+        old[4] = { kind: 'skill', id: 'dodge' };
         Object.defineProperty(window, 'localStorage', { value: {
           getItem: (key: string) => key.endsWith(':archer:小弓') ? JSON.stringify(old) : null,
-          setItem: () => { document.body.dataset.written = '1'; },
+          setItem: (_key: string, value: string) => { (window as unknown as { saved?: string }).saved = value; },
         } });
         hud.enterPlayer({ name: '小弓', level: 30, classId: 'archer' }, 'male');
       });
+      expect(await page.locator('.action-slots .action-slot:visible').count()).toBe(10);
+      await page.locator('.action-slot[data-slot="0"]').tap();
       await page.locator('.action-slot[data-slot="4"]').tap();
-      await page.locator('.touch-dodge').tap();
-      await page.locator('.touch-page').tap();
-      await page.locator('.action-slot[data-slot="8"]').tap();
-      await page.locator('.touch-jump').tap();
-      expect(await read()).toEqual(['jump', 'dodge', 'dodge', 'jump']);
+      expect(await read()).toEqual(['jump', 'dodge']);
       await page.locator('.touch-more').tap();
       await page.locator('.hud-menu').tap();
       await page.locator('#menu-system-tab').tap();
       await page.locator('#menu-action-bar').tap();
-      await page.keyboard.press('Escape');
-      expect(await page.locator('.touch-page').textContent()).toBe('2/2');
+      await page.locator('.action-editor-swap').tap();
+      expect(await page.locator('.action-editor-swap').getAttribute('aria-pressed')).toBe('true');
+      await page.locator('.action-editor-slot').nth(0).tap();
+      expect(await page.locator('.action-editor-slot').nth(0).getAttribute('aria-pressed')).toBe('true');
+      await page.locator('.action-editor-slot').nth(4).tap();
+      await page.locator('.action-editor-tools button', { hasText: '完成' }).tap();
+      const saved = await page.evaluate(() => JSON.parse((window as unknown as { saved?: string }).saved ?? 'null'));
+      expect(saved[0]).toEqual({ kind: 'skill', id: 'dodge' });
+      expect(saved[4]).toEqual({ kind: 'skill', id: 'jump' });
+      await page.locator('.action-slot[data-slot="0"]').tap();
+      await page.locator('.action-slot[data-slot="4"]').tap();
+      expect(await read()).toEqual(['dodge', 'jump']);
       await handle.evaluate((hud: Hud) => hud.enterPlayer({name: '小法', level: 30, classId: 'mage'}, 'male'));
-      expect(await page.locator('.touch-page').textContent()).toBe('1/2');
-      expect(await page.locator('body').getAttribute('data-written')).toBeNull();
+      expect(await page.locator('.action-slot[data-slot="0"] .hud-action-label').textContent()).toBe('设置');
     } finally { await page.close(); }
   }, 15_000);
 

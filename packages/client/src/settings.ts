@@ -1,4 +1,6 @@
 export type QualityMode = 'auto' | 'low' | 'high' | 'ultra';
+/** 帧率上限；跟随屏幕按浏览器刷新率执行，不人为压缩流畅度。 */
+export type FrameRate = 'display' | '120' | '60' | '30';
 export type HudScale = 85 | 100 | 115;
 export type SpaceAction = 'dodge' | 'jump';
 export type ControlMode = 'mouse' | 'wasd';
@@ -17,6 +19,7 @@ export interface GameSettings extends Record<VolumeKey, number> {
   sfxEnabled: boolean;
   musicEnabled: boolean;
   quality: QualityMode;
+  frameRate: FrameRate;
   hudScale: HudScale;
   showStats: boolean;
   autoAttack: boolean;
@@ -31,7 +34,7 @@ export interface GameSettings extends Record<VolumeKey, number> {
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = {
   sfxEnabled: true, musicEnabled: true,
   volume: 100, musicVolume: 35, combatVolume: 80, ambientVolume: 40, uiVolume: 60,
-  quality: 'auto', hudScale: 100, showStats: false, autoAttack: true, autoPickup: true, combatFeedback: true,
+  quality: 'auto', frameRate: 'display', hudScale: 100, showStats: false, autoAttack: true, autoPickup: true, combatFeedback: true,
   spaceAction: 'dodge', controlMode: 'wasd', movementKeys: 'wasd', mouseMoveButton: 'right',
 };
 export const SETTINGS_KEY = 'mmo25d.settings';
@@ -65,6 +68,7 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): GameSettings {
       if (typeof volume === 'number' && Number.isFinite(volume)) settings[key] = Math.min(100, Math.max(0, Math.round(volume)));
     }
     if (saved.quality === 'auto' || saved.quality === 'low' || saved.quality === 'high' || saved.quality === 'ultra') settings.quality = saved.quality;
+    if (saved.frameRate === 'display' || saved.frameRate === '120' || saved.frameRate === '60' || saved.frameRate === '30') settings.frameRate = saved.frameRate;
     if (saved.hudScale === 85 || saved.hudScale === 100 || saved.hudScale === 115) settings.hudScale = saved.hudScale;
     if (saved.spaceAction === 'dodge' || saved.spaceAction === 'jump') settings.spaceAction = saved.spaceAction;
     if (saved.controlMode === 'mouse' || saved.controlMode === 'wasd') settings.controlMode = saved.controlMode;

@@ -18,7 +18,7 @@ function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply')
   const prompt = { hidden: true }, action = { disabled: false }, progress = { hidden: true };
   const send = vi.fn(), move = vi.fn((_x: number, _z: number) => true), cue = vi.fn();
   const local = new LocalPlayer(emptyMap());
-  const hud = { setExternalPanel: vi.fn(), clearForgeReturn: vi.fn(), panelOpen: false };
+  const hud = { setExternalPanel: vi.fn(), setForgeOpen: vi.fn(), clearForgeReturn: vi.fn(), panelOpen: false };
   const view: InteractionView = Object.create(InteractionView.prototype);
   Object.assign(view, {
     selected: null, arrived: false, pending: false, state: null, attempt: null, forgePhase: 'idle',

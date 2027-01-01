@@ -108,7 +108,7 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
             const units = rect('.hud-units'), boss = rect('.boss-status');
             const gap = Math.max(boss.top - units.bottom, boss.left - units.right);
             const mapGap = rect('.minimap').left - boss.right;
-            const fits = ['.unit-xp-value', '.mage-mana-text', '.target-threat-value', '.target-auto-attack']
+            const fits = ['.unit-xp-value', '.mage-mana:not(.class-resource) .mage-mana-text', '.target-threat-value', '.target-auto-attack']
               .every(s => el(s).scrollWidth <= el(s).clientWidth && el(s).scrollHeight < 1.5 * el(s).clientHeight)
               && rect('.target-threat').top >= rect('.unit-target .unit-portrait').bottom;
             hud.setBossStatus(null);
@@ -401,73 +401,71 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
       await page.close();
     }, 20_000);
 
-  it('手机竖屏与平板每行五格，四字技能完整，十格与六个功能按钮都能点中', async () => {
-    const { page, handle } = await open(true);
-    for (const [width, height] of [[320, 568], [360, 800], [375, 812], [390, 844], [768, 540]]) {
-      await page.setViewportSize({ width, height });
-      await page.evaluate((zoom: string) => document.documentElement.style.setProperty('-webkit-text-size-adjust', zoom),
-        width === 390 ? '130%' : '100%');
-      for (const hudScale of [85, 100, 115] as const) {
-        const result = await handle.evaluate((hud: Hud, settings: GameSettings) => {
-          hud.setSettings(settings);
-          const slots = [...document.querySelectorAll('.action-slots .action-slot')];
-          const actions = [...document.querySelectorAll('.action-utilities button:not(.touch-more)')];
-          const touchOnly = [...document.querySelectorAll('.touch-page, .touch-stick, .touch-actions, .touch-more')];
-          const labels = [...document.querySelectorAll<HTMLElement>('.action-slots .hud-action-label')];
-          const dock = document.querySelector('.hud-dock')!.getBoundingClientRect();
-          const blocked = [...slots, ...actions].filter(button => {
-            const r = button.getBoundingClientRect();
-            return r.left < Math.max(0, dock.left) || r.right > Math.min(innerWidth, dock.right)
-              || r.top < 0 || r.bottom > innerHeight
-              || !button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-          });
-          return {
-            firstRow: slots.filter(s => s.getBoundingClientRect().top === slots[0].getBoundingClientRect().top).length,
-            slots: slots.length, actions: actions.length, blocked: blocked.map(b => b.textContent),
-            phone: touchOnly.some(el => el.getBoundingClientRect().width > 0),
-            fourChars: labels.some(l => l.textContent?.length === 4),
-            clipped: labels.filter(l => l.scrollWidth > l.clientWidth).map(l => l.textContent),
-          };
-        }, { ...DEFAULT_SETTINGS, hudScale });
-        expect(result, width + '×' + height + ' ' + hudScale + '%').toEqual({
-          firstRow: 5, slots: 10, actions: 6, blocked: [], fourChars: true, clipped: [], phone: false,
-        });
-      }
-    }
-    await page.close();
-  }, 20_000);
-
-  it('同宽横屏的摇杆、普攻、技能格和小地图随可用高度与 HUD 档位调整', async () => {
+  it('手机竖屏和平板十格全显示，背包与更多可点，更多内五个入口独立可点', async () => {
     const { page, handle } = await open(true);
     try {
-      await handle.evaluate((hud: Hud) => hud.setHp(97, 100));
-      const sizes = async (height: number, hudScale: GameSettings['hudScale'], bottom = 11) => {
-        await page.setViewportSize({ width: 761, height });
-        return handle.evaluate(async (hud: Hud, { settings, bottom }: { settings: GameSettings; bottom: number }) => {
-          hud.setSettings(settings);
-          document.querySelector<HTMLElement>('#hud')!.style.setProperty('--hud-bottom', bottom + 'px');
-          await new Promise(requestAnimationFrame);
-          return ['.touch-stick', '.touch-attack', '.action-slots .action-slot', '.minimap']
-            .map(selector => document.querySelector(selector)!.getBoundingClientRect().width);
-        }, { settings: { ...DEFAULT_SETTINGS, hudScale }, bottom });
-      };
-      const large = await sizes(465, 100), compact = await sizes(362, 100), inset = await sizes(362, 100, 32);
-      const small = await sizes(362, 85), enlarged = await sizes(362, 115);
-      for (let i = 0; i < compact.length; i++) {
-        expect(large[i]).toBeGreaterThan(compact[i]);
-        expect(inset[i]).toBeLessThan(compact[i]);
-        expect(small[i]).toBeLessThan(compact[i]);
-        expect(enlarged[i]).toBeGreaterThan(compact[i]);
+      for (const [width, height] of [[320, 568], [360, 800], [375, 812], [390, 844], [768, 1024]]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate((zoom: string) => document.documentElement.style.setProperty('-webkit-text-size-adjust', zoom),
+          width === 390 ? '130%' : '100%');
+        for (const hudScale of [85, 100, 115] as const) {
+          const result = await handle.evaluate(async (hud: Hud, settings: GameSettings) => {
+            hud.setSettings(settings);
+            await document.fonts.ready;
+            for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+            const el = (s: string) => document.querySelector<HTMLElement>(s)!;
+            const slots = [...document.querySelectorAll<HTMLElement>('.action-slots .action-slot')];
+            const direct = [...document.querySelectorAll<HTMLElement>('.action-utilities > .hud-button, .action-utilities > .touch-more')];
+            const labels = [...document.querySelectorAll<HTMLElement>('.action-slots .hud-action-label')];
+            const dock = el('.hud-dock').getBoundingClientRect();
+            const blocked = [...slots, ...direct].filter(button => {
+              const r = button.getBoundingClientRect();
+              return r.left < Math.max(0, dock.left) - .5 || r.right > Math.min(innerWidth, dock.right) + .5
+                || r.top < 0 || r.bottom > innerHeight
+                || !button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }).map(b => b.textContent);
+            const touchHidden = ['.touch-page', '.touch-stick', '.touch-actions']
+              .every(s => el(s).getBoundingClientRect().width === 0);
+            const more = el('.touch-more');
+            more.click();
+            await new Promise(requestAnimationFrame);
+            const extras = el('.touch-extras');
+            const extraButtons = [...extras.querySelectorAll<HTMLElement>('.hud-button')];
+            const extraBlocked = extras.classList.contains('open') ? extraButtons.filter(button => {
+              const r = button.getBoundingClientRect();
+              return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight
+                || !button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }).map(b => b.textContent) : ['未打开'];
+            const skillsStillClickable = slots.every(button => {
+              const r = button.getBoundingClientRect();
+              return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+            more.click();
+            await new Promise(requestAnimationFrame);
+            return {
+              firstRow: slots.filter(s => s.getBoundingClientRect().top === slots[0].getBoundingClientRect().top).length,
+              slots: slots.length, actions: direct.length, blocked,
+              touchHidden, moreVisible: more.getBoundingClientRect().width > 0,
+              fourChars: labels.some(l => l.textContent?.length === 4),
+              clipped: labels.filter(l => l.scrollWidth > l.clientWidth).map(l => l.textContent),
+              extraCount: extraButtons.length, extraBlocked, skillsStillClickable,
+            };
+          }, { ...DEFAULT_SETTINGS, hudScale });
+          expect(result, width + '×' + height + ' ' + hudScale + '%').toEqual({
+            firstRow: 5, slots: 10, actions: 2, blocked: [], touchHidden: true, moreVisible: true,
+            fourChars: true, clipped: [], extraCount: 5, extraBlocked: [], skillsStillClickable: true,
+          });
+        }
       }
     } finally { await page.close(); }
-  });
+  }, 30_000);
 
-  it('手机横屏分两页，真实字库与安全区内每个按钮都能独立点击', async () => {
+  it('手机和平板横屏十格单页全展开，真实字库与安全区内每个按钮都能独立点击', async () => {
     const { page, handle } = await open(true);
     try {
       for (const [width, height, inset, right = inset] of [[480,320,0], [568,320,0], [600,320,0],
         [568,320,44], [568,320,0,44], [568,320,34], [622,320,0], [714,320,47], [667,375,0], [761,362,0], [761,362,42],
-        [761,362,42,0], [761,362,0,42], [790,376,0], [827,390,0], [844,390,47], [844,390,0], [932,430,59]]) {
+        [761,362,42,0], [761,362,0,42], [790,376,0], [827,390,0], [844,390,47], [844,390,0], [932,430,59], [768,540,0]]) {
         await page.setViewportSize({ width, height });
         await page.evaluate((zoom: string) => document.documentElement.style.setProperty('-webkit-text-size-adjust', zoom),
           width === 761 || (width === 568 && right === 44) ? '130%' : '100%');
@@ -495,38 +493,43 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
                 errors.push('不可点 ' + button.className + ' ' + JSON.stringify(r));
             };
             const safe = box('.hud-bottom'), stick = box('.touch-stick');
-            const attack = box('.touch-attack'), bag = box('.hud-bag');
-            if (box('.unit-target').right > box('.minimap').left || stick.right > box('.action-slots').left ||
-                box('.action-slots').right > box('.touch-actions').left || stick.width < 96)
+            const actionsBox = box('.touch-actions'), dockBox = box('.hud-dock');
+            const slotsBox = box('.action-slots'), utilitiesBox = box('.action-utilities');
+            if (box('.unit-target').right > box('.minimap').left || stick.right > slotsBox.left ||
+                slotsBox.right > actionsBox.left || stick.width < 96)
               errors.push('区域重叠');
+            if (dockBox.right > actionsBox.left - 3 || utilitiesBox.right > slotsBox.left - 1)
+              errors.push('底栏、背包与战斗键重叠');
             if (stick.left - safe.left < (safe.width >= 800 ? 40 : 8) || safe.bottom - stick.bottom < (innerHeight >= 390 ? 28 : 4))
               errors.push('摇杆过于贴近左下角');
-            if (Math.abs(attack.left + attack.width / 2 - bag.left - bag.width / 2) > .1 || bag.top - attack.bottom < 8)
-              errors.push('普攻没有对齐背包上方或间距不足');
-            if (innerHeight >= 390 && Math.abs(stick.top + stick.height / 2 - attack.top - attack.height / 2) > 8)
-              errors.push('左右拇指落点高度差过大');
-            for (const selector of ['.touch-attack','.touch-jump','.touch-dodge','.touch-interact','.hud-reload-button','.touch-page',
+            if (dockBox.bottom > safe.bottom + .5 || actionsBox.bottom > safe.bottom + .5)
+              errors.push('底栏超出安全区');
+            const attack = box('.touch-attack');
+            if (attack.right > actionsBox.right || attack.bottom > actionsBox.bottom
+              || attack.left < actionsBox.left || attack.top < actionsBox.top)
+              errors.push('普攻超出战斗键区');
+            for (const selector of ['.touch-attack','.touch-jump','.touch-dodge','.touch-interact','.hud-reload-button',
               '.hud-bag','.touch-more','.chat-open','.target-avatar-action']) {
-              check(el(selector), selector === '.touch-attack' ? 60 : ['.hud-bag','.touch-more','.chat-open'].includes(selector) ? 36
-                : selector === '.touch-page' ? 40 : 44);
+              check(el(selector), selector === '.touch-attack' ? 60 : ['.hud-bag','.touch-more','.chat-open'].includes(selector) ? 36 : 44);
             }
-            const seen: string[] = [];
-            for (let i = 0; i < 2; i++) {
-              const buttons = [...document.querySelectorAll<HTMLButtonElement>('.action-slot')].filter(b => b.offsetWidth);
-              if (buttons.length !== 5 || new Set(buttons.map(b => b.offsetTop)).size !== 1) errors.push('分页异常');
-              for (const b of buttons) {
-                check(b, 40);
-                seen.push(b.dataset.slot!);
-                const label = b.querySelector<HTMLElement>('.hud-action-label')!;
-                if (label.scrollWidth > label.clientWidth) errors.push('文字被裁剪 ' + label.textContent);
-              }
-              el('.touch-page').click();
+            const buttons = [...document.querySelectorAll<HTMLButtonElement>('.action-slots .action-slot')];
+            if (buttons.length !== 10 || new Set(buttons.map(b => b.dataset.slot)).size !== 10) errors.push('十格未全部显示');
+            const expectedColumns = innerWidth < 540 ? 4 : 5;
+            if (buttons.filter(b => b.offsetTop === buttons[0]!.offsetTop).length !== expectedColumns) errors.push('技能格列数异常');
+            for (const b of buttons) {
+              check(b, 40);
+              const label = b.querySelector<HTMLElement>('.hud-action-label')!;
+              if (label.scrollWidth > label.clientWidth) errors.push('文字被裁剪 ' + label.textContent);
             }
-            if (seen.join('') !== '0123456789') errors.push('格子编号错误');
+            if (el('.touch-page').getBoundingClientRect().width > 0) errors.push('翻页按钮仍显示');
             el('.touch-more').click();
-            for (const selector of ['.hud-menu', '.hud-mail', '.hud-bounty', '.hud-market', '.hud-alliance', '.touch-page', '.touch-attack', '.hud-reload-button'])
+            await new Promise(requestAnimationFrame);
+            if (!el('.touch-extras').classList.contains('open')) errors.push('更多未打开');
+            for (const selector of ['.hud-menu', '.hud-mail', '.hud-bounty', '.hud-market', '.hud-alliance'])
               check(el(selector), 36);
+            if (buttons.some(b => getComputedStyle(b).visibility === 'hidden')) errors.push('更多遮挡技能');
             el('.touch-more').click();
+            await new Promise(requestAnimationFrame);
             // 同时回看聊天、收到私聊和队伍消息，未读入口不能上移遮住营火按钮。
             const prompt = hud.interactionPrompt;
             prompt.innerHTML = '<h2>野外营火</h2><p>原木 ×1 可劈成木柴 ×2，点火持续 10 分钟。</p>' +
@@ -536,13 +539,13 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
             for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
             if (box('.set-status').bottom > stick.top || box('.touch-stick').top !== stick.top)
               errors.push('护盾遮挡或挪动摇杆');
-            const actions = [...prompt.querySelectorAll('button')];
-            if (new Set(actions.map(b => b.offsetTop)).size !== 1) errors.push('营火按钮换行');
-            for (const action of actions) check(action, 32);
+            const promptButtons = [...prompt.querySelectorAll('button')];
+            if (new Set(promptButtons.map(b => b.offsetTop)).size !== 1) errors.push('营火按钮换行');
+            for (const action of promptButtons) check(action, 32);
             const unread = el('.chat-unread'), latest = el('.chat-latest');
             unread.hidden = latest.hidden = false;
             unread.textContent = '私聊 100 · 队伍 100 条未读';
-            for (const button of [unread, latest, el('.chat-open'), el('.hud-bag'), el('.touch-more'), el('.touch-page'), el('.touch-attack')]) {
+            for (const button of [unread, latest, el('.chat-open'), el('.hud-bag'), el('.touch-more'), el('.touch-attack')]) {
               check(button, 36);
               const a = button.getBoundingClientRect(), b = prompt.getBoundingClientRect();
               if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top)
@@ -556,22 +559,155 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
         }
       }
     } finally { await page.close(); }
-  }, 30_000);
+  }, 60_000);
 
-  it('窄窗口的背包、菜单、快捷栏和鼠标键各有独立图标，背包和齿轮保持清晰尺寸', async () => {
+  it('同宽横屏的摇杆、普攻、技能格和小地图随可用高度与 HUD 档位调整', async () => {
+    const { page, handle } = await open(true);
+    try {
+      await handle.evaluate((hud: Hud) => hud.setHp(97, 100));
+      const sizes = async (height: number, hudScale: GameSettings['hudScale'], bottom = 11) => {
+        await page.setViewportSize({ width: 761, height });
+        return handle.evaluate(async (hud: Hud, { settings, bottom }: { settings: GameSettings; bottom: number }) => {
+          hud.setSettings(settings);
+          document.querySelector<HTMLElement>('#hud')!.style.setProperty('--hud-bottom', bottom + 'px');
+          await new Promise(requestAnimationFrame);
+          return ['.touch-stick', '.touch-attack', '.action-slots .action-slot', '.minimap']
+            .map(selector => document.querySelector(selector)!.getBoundingClientRect().width);
+        }, { settings: { ...DEFAULT_SETTINGS, hudScale }, bottom });
+      };
+      const large = await sizes(465, 100), compact = await sizes(362, 100), inset = await sizes(362, 100, 32);
+      const small = await sizes(362, 85), enlarged = await sizes(362, 115);
+      for (let i = 0; i < compact.length; i++) {
+        expect(large[i]).toBeGreaterThan(compact[i]);
+        expect(inset[i]).toBeLessThan(compact[i]);
+        expect(small[i]).toBeLessThan(compact[i]);
+        expect(enlarged[i]).toBeGreaterThan(compact[i]);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('触屏顶部前线卡片 4 秒后缩成侧边小条，事件变化再次展开，单人队伍收成小按钮', async () => {
+    const { page, handle } = await open(true);
+    try {
+      const modifier = { id: 'swift', name: '疾风周', desc: '疾风说明', carrySpeed: .95, frenzyMs: 240000,
+        frenzyMultiplier: 2, scoreMultiplier: 1, respawnMs: 2000, frenzyRespawnMs: 1000, coreRespawnMs: 3000 };
+      const nextState = {
+        heat: 0, wanted: [], weekly: { week: '1', points: 0, next: 30, balance: 0 },
+        nextSite: { id: 'north2', name: '北二桥', x: 1, z: 2 }, nextModifier: modifier,
+        nextFrontlineAt: 1700000540000, frontline: null, arena: null, arenaRecord: { wins: 0, losses: 0, draws: 0 },
+      };
+      const activeState = {
+        ...nextState, heat: 2,
+        frontline: {
+          site: { id: 'north2', name: '北二桥', x: 1, z: 2 }, modifier, phase: 'active',
+          startsAt: 1700000000000, endsAt: 1700000600000, score: { stonewatch: 3, tidebound: 2 }, multiplier: 1,
+          core: { state: 'ground', x: 2, z: 3 }, supplies: [], camps: { stonewatch: { x: 0, z: 0 }, tidebound: { x: 9, z: 9 } },
+          radius: 56, campRadius: 5,
+        },
+      };
+      type FrameData = { rtt: number; players: number; monsters: number; x: number; z: number; yaw: number; corrections: number; serverNow: number };
+      const data: FrameData = { rtt: 20, players: 1, monsters: 0, x: 0, z: 0, yaw: 0, corrections: 0, serverNow: 1700000000000 };
+      const first = await handle.evaluate(async (hud: Hud, { state, data }: { state: typeof nextState; data: FrameData }) => {
+        hud.setPartyState(null);
+        hud.setPvpState(state as never);
+        hud.frame(performance.now(), data);
+        await new Promise(requestAnimationFrame);
+        const button = document.querySelector<HTMLElement>('.hud-frontline')!;
+        return {
+          expanded: button.classList.contains('expanded'),
+          compact: getComputedStyle(document.querySelector('.hud-pvp-compact')!).display,
+          title: getComputedStyle(document.querySelector('.hud-pvp-title')!).display,
+          text: document.querySelector('.hud-pvp-compact')!.textContent,
+          solo: document.querySelector('.party-panel')!.classList.contains('solo'),
+          partyRecruit: getComputedStyle(document.querySelector('.party-recruit-shortcut')!).display,
+        };
+      }, { state: nextState, data });
+      expect(first).toMatchObject({ expanded: true, text: '前线 · 9:00 后', solo: true, partyRecruit: 'none' });
+      expect(first.compact).toBe('none');
+      expect(first.title).toBe('block');
+      await page.waitForFunction(() => !document.querySelector('.hud-frontline')!.classList.contains('expanded'), undefined, { timeout: 6000 });
+      const collapsed = await handle.evaluate(() => {
+        const button = document.querySelector<HTMLElement>('.hud-frontline')!;
+        return {
+          expanded: button.classList.contains('expanded'),
+          compact: getComputedStyle(document.querySelector('.hud-pvp-compact')!).display,
+          title: getComputedStyle(document.querySelector('.hud-pvp-title')!).display,
+          width: button.getBoundingClientRect().width,
+        };
+      });
+      expect(collapsed).toMatchObject({ expanded: false, compact: 'block', title: 'none' });
+      expect(collapsed.width).toBeLessThan(200);
+      const tracker = await handle.evaluate(async () => {
+        const quest = document.querySelector<HTMLElement>('.quest-tracker')!;
+        quest.innerHTML = '<button type="button" class="quest-toggle"><strong>冒险日志</strong><span class="quest-summary">第8章 0/1</span><span>展开</span></button>' +
+          '<div class="quest-content" hidden>任务</div>';
+        quest.classList.add('collapsed');
+        quest.hidden = false;
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const collapse = quest.getBoundingClientRect(), chip = document.querySelector<HTMLElement>('.hud-frontline')!.getBoundingClientRect();
+        const overlap = collapse.top < chip.bottom && collapse.bottom > chip.top && collapse.left < chip.right && collapse.right > chip.left;
+        quest.classList.remove('collapsed');
+        quest.querySelector<HTMLElement>('.quest-content')!.hidden = false;
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const expanded = quest.getBoundingClientRect();
+        return { overlap, compactWidth: collapse.width, compactHeight: collapse.height, expandedWidth: expanded.width, expandedTop: expanded.top };
+      });
+      expect(tracker.overlap).toBe(false);
+      expect(tracker.compactWidth).toBeLessThan(230);
+      expect(tracker.compactHeight).toBeLessThanOrEqual(36);
+      expect(tracker.expandedWidth).toBeGreaterThan(190);
+      expect(tracker.expandedTop).toBeGreaterThan(collapsed.width > 0 ? 0 : 0);
+      await handle.evaluate(() => {
+        const quest = document.querySelector<HTMLElement>('.quest-tracker')!;
+        quest.hidden = true;
+      });
+      const changed = await handle.evaluate(async (hud: Hud, { state, data }: { state: typeof nextState; data: FrameData }) => {
+        hud.setPvpState(state as never);
+        hud.frame(performance.now(), { ...data, serverNow: data.serverNow + 1000 });
+        await new Promise(requestAnimationFrame);
+        return {
+          expanded: document.querySelector<HTMLElement>('.hud-frontline')!.classList.contains('expanded'),
+          text: document.querySelector('.hud-pvp-compact')!.textContent,
+        };
+      }, { state: activeState, data });
+      expect(changed).toMatchObject({ expanded: true, text: '前线 3:2 · 9:59' });
+    } finally { await page.close(); }
+    const desktop = await open(false);
+    try {
+      const result = await desktop.handle.evaluate(async (hud: Hud) => {
+        hud.setPvpState({
+          heat: 0, wanted: [], weekly: { week: '1', points: 0, next: 30, balance: 0 },
+          nextSite: { id: 'north2', name: '北二桥', x: 1, z: 2 },
+          nextModifier: { id: 'swift', name: '疾风周', desc: '', carrySpeed: .95, frenzyMs: 240000, frenzyMultiplier: 2,
+            scoreMultiplier: 1, respawnMs: 2000, frenzyRespawnMs: 1000, coreRespawnMs: 3000 },
+          nextFrontlineAt: 1700000540000, frontline: null, arena: null, arenaRecord: { wins: 0, losses: 0, draws: 0 },
+        } as never);
+        hud.frame(performance.now(), { rtt: 20, players: 1, monsters: 0, x: 0, z: 0, yaw: 0, corrections: 0, serverNow: 1700000000000 });
+        await new Promise(requestAnimationFrame);
+        return {
+          title: getComputedStyle(document.querySelector('.hud-pvp-title')!).display,
+          compact: getComputedStyle(document.querySelector('.hud-pvp-compact')!).display,
+        };
+      });
+      expect(result.compact).toBe('none');
+      expect(result.title).not.toBe('none');
+    } finally { await desktop.page.close(); }
+  }, 20_000);
+
+  it('窄窗口的背包、菜单和鼠标键各有独立图标，背包和齿轮保持清晰尺寸', async () => {
     const { page } = await open(false);
     try {
       await page.setViewportSize({ width: 780, height: 580 });
       const sprite = readFileSync(new URL('../public/ui/icons.svg', import.meta.url), 'utf8');
       const icons = await page.evaluate((svg: string) => {
         const symbols = new DOMParser().parseFromString(svg, 'image/svg+xml');
-        return ['.hud-bag', '.hud-menu', '.action-edit', '.mouse-edit'].map(selector => {
+        return ['.hud-bag', '.hud-menu', '.mouse-edit'].map(selector => {
           const icon = document.querySelector(selector + ' .ui-icon')!;
           const id = icon.querySelector('use')!.getAttribute('href')!.split('#')[1];
           return { name: symbols.getElementById(id)?.id, width: icon.getBoundingClientRect().width };
         });
       }, sprite);
-      expect(icons).toMatchObject([{ name: 'bag' }, { name: 'settings' }, { name: 'hotbar' }, { name: 'mouse' }]);
+      expect(icons).toMatchObject([{ name: 'bag' }, { name: 'settings' }, { name: 'mouse' }]);
       expect(icons[0].width).toBeGreaterThanOrEqual(15);
       expect(icons[1].width).toBeGreaterThanOrEqual(15);
     } finally { await page.close(); }

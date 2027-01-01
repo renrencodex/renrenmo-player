@@ -15,7 +15,8 @@ function control(name: string, label: string, icon?: Parameters<typeof uiIcon>[0
 
 /** 同一根手指从按下到释放只属于一个按钮，摇杆和画布各自捕获它们的触点。 */
 export class TouchControls {
-  readonly media = matchMedia('(pointer: coarse) and (orientation: landscape) and (max-height: 520px)');
+  // 手机和平板横屏共用双拇指布局；高度较大的平板把尺寸封顶，不再退回电脑式底栏。
+  readonly media = matchMedia('(pointer: coarse) and (orientation: landscape)');
   readonly stick = document.createElement('div');
   readonly actions = document.createElement('div');
   readonly page = control('page', '1/2');
@@ -113,8 +114,21 @@ export class TouchControls {
   private setMore(open: boolean): void {
     this.extras.classList.toggle('open', open);
     this.more.setAttribute('aria-expanded', String(open));
+    this.syncMoreLayout();
     if (open) document.addEventListener('pointerdown', this.outside, true);
     else document.removeEventListener('pointerdown', this.outside, true);
+  }
+
+  /** 旧版 WebView 没有 :has() 和容器查询，用类名切换快捷入口的展开位置。 */
+  syncMoreLayout(): void {
+    const dock = this.extras.closest<HTMLElement>('.hud-dock');
+    if (!dock) return;
+    const open = this.extras.classList.contains('open');
+    const bottom = this.extras.closest<HTMLElement>('.hud-bottom');
+    const raised = open && !!bottom && bottom.clientWidth >= 620
+      && !dock.querySelector('.hud-firearm:not([hidden]), .mage-cast:not([hidden])');
+    dock.classList.toggle('extras-open', open);
+    dock.classList.toggle('extras-raised', raised);
   }
 
   private readonly outside = (event: PointerEvent): void => {

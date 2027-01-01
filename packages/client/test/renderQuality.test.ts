@@ -149,6 +149,22 @@ describe('RenderQuality', () => {
     expect(play(new RenderQuality(), 0, 12000, 16)).toBe(0);
   });
 
+  it('用户选择 30 帧上限时不会把正常 33 毫秒帧当作卡顿，真的慢帧仍会降档并可恢复', () => {
+    vi.stubGlobal('window', { devicePixelRatio: 3 });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const quality = new RenderQuality();
+    quality.setFrameLimit(1000 / 30);
+    expect(play(quality, 0, 20000, 1000 / 30)).toBe(0);
+    expect(quality.lowDetail).toBe(false);
+    // 超过 30 帧目标约四分之一（约 42 毫秒）的持续慢帧仍需降档。
+    expect(play(quality, 20000, 10000, 50)).toBeGreaterThan(0);
+    expect(quality.lowDetail).toBe(true);
+    // 稳定回到 30 帧节奏后恢复原画质。
+    expect(play(quality, 30000, 20000, 1000 / 30)).toBeGreaterThan(0);
+    expect(quality.lowDetail).toBe(false);
+    expect(quality.pixelRatio(3)).toBe(2);
+  });
+
   it('电脑保留原分辨率上限，持续慢帧才降档，恢复要等满五个稳定窗口', () => {
     const quality = new RenderQuality();
     expect(quality.pixelRatio(3)).toBe(2);

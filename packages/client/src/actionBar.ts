@@ -109,6 +109,8 @@ export class ActionBar {
   private dragFrom: number | undefined;
   private selected = 0;
   private pending: ActionBinding | undefined;
+  private swapMode = false;
+  private swapFrom: number | undefined;
   private state: ActionAvailability = { hp: 0, maxHp: 1, level: 1, items: {}, cooldowns: {}, potionReadyAt: 0 };
   private readonly cells: {
     button: HTMLButtonElement; count: HTMLElement; seconds: HTMLElement;
@@ -125,7 +127,7 @@ export class ActionBar {
     this.edit.onclick = () => this.openEditor();
     this.editor.className = 'action-editor game-panel';
     this.editor.setAttribute('aria-label', '设置快捷栏');
-    this.editor.addEventListener('close', () => { this.pending = undefined; });
+    this.editor.addEventListener('close', () => { this.pending = undefined; this.swapMode = false; this.swapFrom = undefined; });
     this.editor.addEventListener('click', e => { if (e.target === this.editor) this.editor.close(); });
     for (let i = 0; i < ACTION_SLOT_COUNT; i++) {
       const button = document.createElement('button'); button.type = 'button';
@@ -333,27 +335,56 @@ export class ActionBar {
   openEditor(index = 0, keepPending = false): void {
     this.onPreviewSkill?.(null);
     if (!keepPending) this.pending = undefined;
+    this.swapMode = false; this.swapFrom = undefined;
     this.selected = index; this.renderEditor();
     if (!this.editor.open) this.editor.showModal();
   }
   private renderEditor(): void {
     const body = document.createElement('div'); body.className = 'action-editor-body';
-    const title = uiText('panel-title', this.pending ? `将${this.label(this.pending)}放到哪个快捷格？` : '设置快捷栏');
+    const title = uiText('panel-title', this.pending ? `将${this.label(this.pending)}放到哪个快捷格？`
+      : this.swapMode ? '交换快捷格位置' : '设置快捷栏');
+    const tools = document.createElement('div'); tools.className = 'action-editor-tools';
     const close = document.createElement('button'); close.type = 'button'; close.textContent = '完成'; close.onclick = () => this.editor.close();
-    const header = document.createElement('div'); header.className = 'action-editor-header'; header.append(title, close);
+    if (!this.pending) {
+      const swap = document.createElement('button'); swap.type = 'button'; swap.className = 'action-editor-swap';
+      swap.textContent = this.swapMode ? '取消' : '交换';
+      swap.setAttribute('aria-pressed', String(this.swapMode));
+      swap.title = '点两个快捷格交换位置，调整常用技能的位置';
+      swap.onclick = () => {
+        this.swapMode = !this.swapMode; this.swapFrom = undefined;
+        this.renderEditor();
+      };
+      tools.append(swap);
+    }
+    tools.append(close);
+    const header = document.createElement('div'); header.className = 'action-editor-header'; header.append(title, tools);
     const slots = document.createElement('div'); slots.className = 'action-editor-slots';
     this.bindings.forEach((binding, i) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'action-editor-slot';
+      const picked = this.swapMode ? this.swapFrom === i : i === this.selected;
       b.append(binding ? bindingIcon(binding) : uiText('action-editor-empty-icon', '+'),
         uiText('action-editor-slot-label', `${keyFor(i)} · ${binding ? this.label(binding) : '空'}`));
-      b.setAttribute('aria-pressed', String(i === this.selected));
+      b.setAttribute('aria-pressed', String(picked));
+      b.classList.toggle('swap-picked', this.swapMode && this.swapFrom === i);
       b.onclick = () => {
         if (this.pending) { this.bindings[i] = this.pending; this.save(); this.render(); this.editor.close(); }
-        else { this.selected = i; this.renderEditor(); }
+        else if (this.swapMode) {
+          if (this.swapFrom === undefined) { this.swapFrom = i; this.selected = i; this.renderEditor(); }
+          else if (this.swapFrom === i) { this.swapFrom = undefined; this.renderEditor(); }
+          else {
+            const from = this.swapFrom;
+            const moved = this.bindings[from] ?? null;
+            this.bindings[from] = this.bindings[i] ?? null;
+            this.bindings[i] = moved;
+            this.save(); this.render();
+            this.swapMode = false; this.swapFrom = undefined; this.selected = i;
+            this.renderEditor();
+          }
+        } else { this.selected = i; this.renderEditor(); }
       }; slots.append(b);
     });
     const choices = document.createElement('div'); choices.className = 'action-editor-choices';
-    if (!this.pending) {
+    if (!this.pending && !this.swapMode) {
       const options: (ActionBinding | null)[] = [...SKILL_IDS.filter(id => skillForClass(this.classId, id) && (this.learned === null || this.learned.has(id))).map(id => ({ kind: 'skill' as const, id })),
         ...ITEM_IDS.filter(id => ITEMS[id].usable && (this.classId === 'mage' || !ITEMS[id].manaRestore)).map(id => ({ kind: 'item' as const, id })), null];
       for (const option of options) {
@@ -369,13 +400,15 @@ export class ActionBar {
     const current = this.bindings[this.selected];
     const description = current?.kind === 'skill' ? `${this.label(current)}：${SKILLS[current.id].manaCost ? `消耗 ${SKILLS[current.id].manaCost} 法力。` : ''}${skillDescription(current.id, this.pistol)}${SKILLS[current.id].focusCost ? ` 消耗 ${SKILLS[current.id].focusCost} 专注。` : ''} ${SKILLS[current.id].cost ? `消耗 ${SKILLS[current.id].cost} 战技徽记。` : '不消耗物品。'}`
       : current ? `${ITEMS[current.id].name}：${ITEMS[current.id].heal ? `恢复 ${ITEMS[current.id].heal} 生命。` : ITEMS[current.id].description ?? ''}${current.id === 'bandage' ? '需要脱战并站定。' : ''}用完后保留快捷格，补充物品即可继续使用。` : '空快捷格，选择下方的技能或补给用品。';
-    const help = this.learned !== null && !SKILL_IDS.some(id => skillForClass(this.classId, id) && id !== 'dodge' && id !== 'jump' && this.learned!.has(id))
+    const help = this.pending ? '只添加使用入口，物品仍在背包中。'
+      : this.swapMode ? (this.swapFrom === undefined ? '点一个快捷格，再点另一个格子即可交换位置。' : `已选第 ${this.swapFrom + 1} 格，再点另一格交换。`)
+      : this.learned !== null && !SKILL_IDS.some(id => skillForClass(this.classId, id) && id !== 'dodge' && id !== 'jump' && this.learned!.has(id))
       ? '尚未解锁职业技能：继续升级角色即可自动解锁，解锁后可拖动或点击绑定。'
-      : '选中快捷格，再选择已学习的技能或补给用品。当前设置第 ' + (this.selected + 1) + ' 格。电脑可直接拖动换位。';
-    body.append(header, uiText('action-editor-help', this.pending ? '只添加使用入口，物品仍在背包中。' : help), slots);
-    if (!this.pending) body.append(uiText('action-binding-description', description));
-    body.append(choices);
-    if (!this.pending) body.append(uiText('action-editor-help', '天赋被动与成长路线请在背包「天赋」页查看。'));
+      : '选中快捷格，再选择已学习的技能或补给用品。当前设置第 ' + (this.selected + 1) + ' 格。手机端十格全部显示，可点「交换」调整位置；电脑可直接拖动换位。';
+    body.append(header, uiText('action-editor-help', help), slots);
+    if (!this.pending && !this.swapMode) body.append(uiText('action-binding-description', description));
+    if (!this.pending && !this.swapMode) body.append(choices);
+    if (!this.pending && !this.swapMode) body.append(uiText('action-editor-help', '天赋被动与成长路线请在背包「天赋」页查看。'));
     this.editor.replaceChildren(body);
   }
 }

@@ -39,6 +39,7 @@ export class ChatPanel {
   private readonly dismiss = this.failure.querySelector<HTMLButtonElement>('.chat-dismiss')!;
   private readonly latest = this.element.querySelector<HTMLButtonElement>('.chat-latest')!;
   private readonly unread = this.element.querySelector<HTMLButtonElement>('.chat-unread')!;
+  private readonly notices = this.element.querySelector<HTMLElement>('.chat-notices')!;
   private readonly history = new ChatLog(this.log);
   private session: ChatSession | null = null;
   private hudVisible = false;
@@ -54,6 +55,8 @@ export class ChatPanel {
     this.element.querySelector('.chat-contacts-slot')!.replaceWith(this.contacts.element);
     this.channel.setOptions((Object.keys(labels) as ChatChannel[]).map(value => ({ value, label: labels[value] })));
     this.contacts.hidden = true;
+    this.syncEditorClasses(!this.editor.hidden);
+    this.notices.classList.toggle('empty', !!this.latest.hidden && !!this.unread.hidden);
     this.launcher.prepend(uiIcon('chat'));
     this.launcher.onclick = () => this.openEditor();
     this.editor.querySelector<HTMLButtonElement>('.chat-close')!.onclick = () => this.collapse();
@@ -248,9 +251,11 @@ export class ChatPanel {
     const resized = this.focusViewport?.width === window.innerWidth && this.focusViewport.height - window.innerHeight > 80;
     const keyboard = editing && this.touchInput && (inset > 80 || resized);
     // 横屏键盘会改变聊天栏宽度。先记住正在看的消息，避免换行减少后滚动位置被夹到末尾。
+    const root = this.element.closest<HTMLElement>('#hud');
     if (parent.classList.contains('chat-keyboard') !== keyboard) {
       this.history.preservePosition(() => {
         parent.classList.toggle('chat-keyboard', keyboard);
+        root?.classList.toggle('chat-keyboard', keyboard);
         this.sizeHistory();
       });
     }
@@ -283,8 +288,16 @@ export class ChatPanel {
       this.editor.hidden = !open;
       this.launcher.hidden = open;
       this.launcher.setAttribute('aria-expanded', String(open));
+      this.syncEditorClasses(open);
       this.sizeHistory();
     });
+  }
+
+  /** 旧版 WebView 不支持 :has()，用类名同步收起和编辑状态。 */
+  private syncEditorClasses(open: boolean): void {
+    this.element.classList.toggle('collapsed', !open);
+    this.element.classList.toggle('editing', open);
+    this.element.closest('.hud-bottom')?.classList.toggle('chat-editing', open);
   }
 
   private openEditor(): void {
@@ -336,6 +349,8 @@ export class ChatPanel {
     const failures = this.session?.failures;
     const count = failures?.size ? `发送失败 ${failures.size} 条` : '';
     if (this.failureCount.textContent !== count) this.failureCount.textContent = count;
+    this.launcher.classList.toggle('has-failure-count', !!failures?.size);
+    this.element.classList.toggle('has-failure', !!failures?.size);
     if (!failures?.size) {
       if (this.failure.hidden) return;
       this.failure.hidden = true;
@@ -397,6 +412,7 @@ export class ChatPanel {
     }
     this.latest.hidden = this.history.following;
     this.unread.hidden = !s.unreadIds.size;
+    this.notices.classList.toggle('empty', !!this.latest.hidden && !!this.unread.hidden);
     if (!this.unread.hidden) {
       const party = sessionUnreadCount(s, 'party');
       const whisper = s.unreadIds.size - party;

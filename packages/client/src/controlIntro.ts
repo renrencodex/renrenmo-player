@@ -48,6 +48,7 @@ export class ControlIntro {
   private updateLabel(): void {
     const preset = controlPreset(this.selectedId());
     this.accept.textContent = `确认使用 ${preset?.name ?? '魔兽世界'} 操作`;
+    for (const choice of this.choices) if (typeof choice.closest === 'function') choice.closest('label')?.classList.toggle('checked', choice.checked);
   }
 
   markNew(name: string): void {

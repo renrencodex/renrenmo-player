@@ -5,7 +5,8 @@ import { installParticles } from './particles';
 
 /** 显式使用 WebGPU 后端。失败交给游戏既有的 WebGLRenderer，避免先创建一次 Three.js 内置的 WebGL 回退画布。 */
 export async function createWebGPU(lost: (error: unknown) => void): Promise<Renderer> {
-  const options = { alpha: false, antialias: true, powerPreference: 'high-performance' } as const;
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const options = { alpha: false, antialias: true, powerPreference: coarse ? 'low-power' : 'high-performance' } as const;
   const backend = new WebGPUBackend(options);
   const renderer = new Renderer(backend, options);
   renderer.library = new WorldNodeLibrary();

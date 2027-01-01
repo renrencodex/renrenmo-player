@@ -105,10 +105,11 @@ import type { Net } from './net';
 import { pickDropLabel, pickEntity, screenPickCandidate } from './picking';
 import type { PickCandidate } from './picking';
 import { RenderQuality } from './renderQuality';
+import { FramePacer, frameIntervalMs } from './framePacing';
 import type { RenderProfile } from './renderProfile';
 import { foregroundPlayers, installPlayerModels } from './crowd';
 import type { CrowdMember } from './crowd';
-import type { MouseMoveButton, MovementKeys, QualityMode, SpaceAction } from './settings';
+import type { FrameRate, MouseMoveButton, MovementKeys, QualityMode, SpaceAction } from './settings';
 import type { MouseSlot } from './mouseSkills';
 import { WorldScene } from './scene';
 import type { SceneModels } from './entryModels';
@@ -245,6 +246,9 @@ export class Game {
   private readonly pathfinder: Pathfinder;
   private readonly villages: Village[];
   private readonly quality = new RenderQuality();
+  private readonly pacer = new FramePacer();
+  private frameRate: FrameRate = 'display';
+  private looping = false;
   private readonly rig: CameraRig;
   private readonly input: Input;
   private readonly local: LocalPlayer;
@@ -645,6 +649,7 @@ export class Game {
     this.resize();
     // 场景容器位于 HUD 下方。调试面板独立挂载，避免窄屏上的读数被头像和小地图盖住。
     profile?.attach(document.body);
+    this.looping = true;
     this.renderer.setAnimationLoop(this.frame);
     this.modelFrames = beginModelFrames();
   }
@@ -1337,6 +1342,7 @@ export class Game {
     this.cancelKeyboard();
     this.autoAttack.reset();
     this.autoPickupMove = null;
+    this.looping = false;
     this.renderer.setAnimationLoop(null);
     this.modelFrames.dispose();
     this.profile?.dispose();
@@ -2268,9 +2274,14 @@ export class Game {
 
   private readonly onVisibilityChange = (): void => {
     this.profile?.reset();
+    this.pacer.reset();
     if (document.visibilityState === 'hidden') {
       this.quality.update(performance.now(), false);
       this.onBlur();
+      // 浏览器本身会暂停 rAF；显式停掉循环避免后台仍持有 WebGL 提交与定时排程。
+      if (this.looping) this.renderer.setAnimationLoop(null);
+    } else if (this.looping) {
+      this.renderer.setAnimationLoop(this.frame);
     }
   };
 
@@ -3376,6 +3387,14 @@ export class Game {
     if (this.quality.setMode(mode)) this.applyQuality(wasReduced, wasUltra);
   }
 
+  /** 帧率上限由玩家在系统设置中选择；跟随屏幕时按浏览器刷新回调执行。 */
+  setFrameRate(rate: FrameRate): void {
+    if (this.frameRate === rate) return;
+    this.frameRate = rate;
+    this.quality.setFrameLimit(frameIntervalMs(rate));
+    this.pacer.reset();
+  }
+
   private applyResolution(): void {
     const ratio = this.quality.pixelRatio(window.devicePixelRatio);
     // Three.js 重设相同像素比也会清空画布。单独调整特效或贴图时保留原缓冲区。
@@ -3407,6 +3426,7 @@ export class Game {
 
   private readonly frame = (): void => {
     const now = performance.now();
+    if (!this.pacer.due(now, frameIntervalMs(this.frameRate))) return;
     // 切到后台再回来时 dt 会很大，限制一下避免一步跨太远。
     const dt = Math.min(0.1, (now - this.lastFrameAt) / 1000);
     this.lastFrameAt = now;
