@@ -51,6 +51,7 @@ import { createHttpHandler } from './http';
 import { loadChestStates, loadLootStacks } from './pvpLoot';
 import { connectRedis, KEY_PREFIX } from './redis';
 import { loadStaticFiles } from './static';
+import { loadWorldBuildings } from './buildingStore';
 import { World } from './world';
 import type { Connection, PlayerState } from './world';
 
@@ -171,6 +172,7 @@ async function main(): Promise<void> {
     },
   }, compute);
   world.platforms.restore(await loadPlatformState(pool));
+  world.restoreBuildings(await loadWorldBuildings(pool, map.seed));
   world.military.ledger.restore(await loadMilitary(pool));
   const personalNodes = (map.sites?.objects ?? []).filter(o => o.mine && !MINES[o.mine].shared).map(o => o.id);
   const sharedMines = await loadChestStates(pool, mineWorldKey(map.seed), [...world.interactions.sharedMines.keys()]);
@@ -682,6 +684,21 @@ async function main(): Promise<void> {
           break;
         case 'interact':
           if (client.player) world.interact(client.player.playerId, msg.id, now);
+          break;
+        case 'buildingPlace':
+          if (client.player) world.buildingPlace(client.player.playerId, msg, now);
+          break;
+        case 'buildingRemove':
+          if (client.player) world.buildingRemove(client.player.playerId, msg, now);
+          break;
+        case 'buildingInterior':
+          if (client.player) world.buildingInterior(client.player.playerId, msg, now);
+          break;
+        case 'buildingClear':
+          if (client.player) world.buildingClear(client.player.playerId, msg, now);
+          break;
+        case 'buildingSync':
+          if (client.player) world.buildingSync(client.player.playerId, msg);
           break;
         case 'teleport':
           if (client.player) world.teleport(client.player.playerId, msg.to, msg.requestId, now);

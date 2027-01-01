@@ -3,7 +3,7 @@ import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { CharacterClass, BagStack, VillageAssets, TalentState, TalentSpecId } from '@mmo/shared';
 import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readBonusList, readBonusMap, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
-import type { Affix, BonusAffix, ChestState, ItemId } from '@mmo/shared';
+import type { Affix, BonusAffix, BuildingBlueprint, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
 import { DragonConflictError } from './dragonStore';
 
@@ -47,6 +47,12 @@ export interface SavedLootStack extends LootStack {
   reservedFor?: { characterId: number; until: number };
 }
 
+export type BuildingChange =
+  | { op: 'create'; id: string; mapSeed: number; originX: number; originZ: number; revision: number; blueprint: BuildingBlueprint }
+  | { op: 'update'; id: string; mapSeed: number; expectedRevision: number; revision: number; originX: number; originZ: number; blueprint: BuildingBlueprint }
+  | { op: 'remove'; id: string; mapSeed: number; expectedRevision: number }
+  | { op: 'clear'; mapSeed: number; cells: readonly { x: number; z: number }[] };
+
 export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
   | { kind: 'dragon'; worldKey: string; encounter: number; stacks: readonly LootStack[] }
   | { kind: 'chest'; worldKey: string; objectId: string; generation: number; cooldownMs: number; stacks: readonly LootStack[] }
@@ -57,7 +63,8 @@ export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
   | { kind: 'relic'; change: RelicChange; assets?: VillageAssets }
   | { kind: 'discard'; stacks: readonly LootStack[] }
   | { kind: 'death'; stacks: readonly LootStack[] }
-  | { kind: 'pickup'; key: string; before: number; count: number });
+  | { kind: 'pickup'; key: string; before: number; count: number }
+  | { kind: 'building'; change: BuildingChange });
 
 /** 只有普通背包快照不依赖其他角色、世界状态或退装待领区。 */
 export function isPlainInventory(transfer: LootTransfer): boolean {
@@ -109,6 +116,39 @@ export async function writeLootTransfer(
   // 只有天赋事务触碰天赋列。先锁定预览版本，再写入本次路线与加点、经验快照和幂等凭据。
   const talents = transfer.kind === 'talents' ? transfer : undefined;
   const skills = transfer.kind === 'skills' ? transfer : undefined;
+  const building = transfer.kind === 'building' ? transfer.change : undefined;
+  const buildingGuard = building ? 'AND NOT EXISTS (SELECT 1 FROM pvp_loot_transfers WHERE id = $1::uuid)' : '';
+  const buildingOperation = !building ? '' : building.op === 'create'
+    ? `INSERT INTO world_buildings (id, map_seed, character_id, origin_x, origin_z, blueprint, revision)
+       SELECT $42::uuid, $43::int, $2::int, $44::int, $45::int, $46::jsonb, $47::int
+       WHERE $41::text = 'create' AND $48::int = 0 ${buildingGuard}
+       ON CONFLICT (id) DO NOTHING RETURNING id`
+    : building.op === 'update'
+    ? `UPDATE world_buildings SET origin_x = $44, origin_z = $45, blueprint = $46::jsonb, revision = $47, updated_at = now()
+       WHERE id = $42::uuid AND character_id = $2 AND map_seed = $43 AND revision = $48
+         AND $41::text = 'update' ${buildingGuard} RETURNING id`
+    : building.op === 'remove'
+    ? `DELETE FROM world_buildings WHERE id = $42::uuid AND character_id = $2 AND map_seed = $43
+         AND revision = $48 AND $41::text = 'remove' AND $44::int = 0 AND $45::int = 0 AND $46::jsonb IS NULL
+         AND $47::int = 0 ${buildingGuard} RETURNING id`
+    : `INSERT INTO world_cleared_nature (map_seed, x, z, cleared_by)
+       SELECT $43::int, c.x, c.z, $2::int
+       FROM jsonb_to_recordset($46::jsonb) AS c(x int, z int)
+       WHERE $41::text = 'clear' AND $42::uuid IS NULL AND $44::int = 0 AND $45::int = 0
+         AND $47::int = 0 AND $48::int = 0 ${buildingGuard}
+       ON CONFLICT (map_seed, x, z) DO UPDATE SET cleared_by = EXCLUDED.cleared_by, cleared_at = now()
+       RETURNING x`;
+  const buildingSql = building ? `, building_result AS MATERIALIZED (${buildingOperation})` : '';
+  const buildingCondition = building ? 'AND EXISTS (SELECT 1 FROM building_result)' : '';
+  const buildingParams = !building ? [] : building.op === 'clear'
+    ? ['clear', null, building.mapSeed, 0, 0, JSON.stringify(building.cells), 0, 0]
+    : building.op === 'remove'
+    ? ['remove', building.id, building.mapSeed, 0, 0, null, 0, building.expectedRevision]
+    : building.op === 'create'
+    ? ['create', building.id, building.mapSeed, building.originX, building.originZ,
+      JSON.stringify(building.blueprint), building.revision, 0]
+    : ['update', building.id, building.mapSeed, building.originX, building.originZ,
+      JSON.stringify(building.blueprint), building.revision, building.expectedRevision];
   const reserveAttributes = talents ? `AND EXISTS (
     SELECT 1 FROM characters WHERE id = $2 AND talent_revision = $41 AND class_id = $42
       AND NOT profession_pending FOR UPDATE)`
@@ -153,12 +193,13 @@ export async function writeLootTransfer(
          AND character_id = $2 AND claimed_by IS NULL FOR UPDATE
      ), relic_applied AS MATERIALIZED (
        SELECT apply_relic_change($1::uuid, $23::jsonb) AS ok WHERE $23::jsonb IS NOT NULL
-     ), applied AS (
+     )${buildingSql}, applied AS (
        INSERT INTO pvp_loot_transfers (id, character_id, settled_at)
        SELECT $1::uuid, $2::int, CASE WHEN $23::jsonb IS NULL THEN clock_timestamp() ELSE now() END WHERE ($8 IS NULL OR EXISTS (SELECT 1 FROM reserved))
          AND ($17 IS NULL OR EXISTS (SELECT 1 FROM chest_reserved))
          AND ($23::jsonb IS NULL OR (SELECT ok FROM relic_applied))
          AND ($21 IS NULL OR EXISTS (SELECT 1 FROM dragon_reserved))
+         ${buildingCondition}
          ${reserveAttributes}
        ON CONFLICT (id) DO NOTHING RETURNING settled_at
      ), saved AS (
@@ -217,6 +258,7 @@ export async function writeLootTransfer(
       JSON.stringify(readBonusMap(state.equipmentBonus, gear)),
       ...(talents ? [talents.revision, talents.classId, talents.spec, JSON.stringify(talents.investment)]
         : skills ? [null, null, null, null, skills.revision, skills.classId, JSON.stringify(skills.ranks)] : []),
+      ...buildingParams,
     ],
   );
   const settledAt = result.rows[0]?.settled_at;
@@ -239,6 +281,12 @@ export async function writeLootTransfer(
       const prior = await db.query('SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM relic_operations WHERE id = $1', [id]);
       const at = prior.rows[0]?.settled_at;
       if (typeof at === 'number') return { id, settledAt: at };
+    }
+    if (building) {
+      const prior = await db.query('SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM pvp_loot_transfers WHERE id = $1', [id]);
+      const at = prior.rows[0]?.settled_at;
+      if (typeof at === 'number') return { id, settledAt: at };
+      throw new Error('营建记录已变化，未能保存');
     }
     if (chest) throw new ChestConflictError();
     if (dragon) {

@@ -58,6 +58,8 @@ import { THREAT_STATE_TOP } from './threat';
 import type { RuneErrorReason, RunePouch, RuneTarget } from './runes';
 import type { SetFxKind, SetId } from './sets';
 import { FESTIVAL_OPS } from './festival';
+import { readBuildingClear, readBuildingInterior, readBuildingPlace, readBuildingRemove, readBuildingSync } from './buildingProtocol';
+import type { BuildingChunkMessage, BuildingClearedMessage, BuildingRemovedMessage, BuildingResultMessage, BuildingUpdatedMessage, BuildingPlaceRequest, BuildingRemoveRequest, BuildingInteriorRequest, BuildingClearRequest, BuildingSyncRequest } from './buildingProtocol';
 import type { FestivalErrorReason, FestivalOp, FrameId, MountId, TitleId } from './festival';
 import {
   ALLIANCE_APPLY_NOTE_MAX, ALLIANCE_CHAT_MAX, ALLIANCE_JOIN_MODES, ALLIANCE_MOTTO_MAX,
@@ -362,6 +364,11 @@ export type ClientMsg =
   | { t: 'teleport'; to: string; requestId: number }
   | { t: 'interact'; id: string }
   | { t: 'cancelInteraction' }
+  | BuildingPlaceRequest
+  | BuildingRemoveRequest
+  | BuildingInteriorRequest
+  | BuildingClearRequest
+  | BuildingSyncRequest
   /** 铁匠强化：只能逐级强化背包里单独一格的装备，失败最多降 1 级。 */
   | { t: 'enhance'; id: string; index: number; item: ItemId; target: number; mode: 'gold' | 'ingot'; requestId: number; gem?: GemId }
   /** 铁匠刻符文：按配方付一次材料，换三个候选符文。重刻会作废当前候选，材料不退。 */
@@ -525,7 +532,12 @@ export type ServerMsg =
   | { t: 'enhanceError'; reason: EnhanceProblem; requestId: number }
   | { t: 'teleported'; x: number; z: number; portal: string; requestId: number }
   | { t: 'teleportError'; reason: TeleportError; requestId: number }
-  | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION; monsterSpawns?: MonsterSpawn[] }
+  | BuildingResultMessage
+  | BuildingChunkMessage
+  | BuildingUpdatedMessage
+  | BuildingRemovedMessage
+  | BuildingClearedMessage
+  | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION; monsterSpawns?: MonsterSpawn[]; characterId?: number }
   /** 世界地图打开期间的怪物标记快照；只含该玩家可见的常驻怪物和稀有/梗怪冷却。 */
   | { t: 'mapMonsters'; now: number; marks: MapMonsterMark[] }
   | ChatMessage | ChatError
@@ -798,6 +810,11 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       if (Object.keys(m).length !== 4 || typeof m.id !== 'string' || !/^hearth_[a-z_]{1,33}$/.test(m.id) ||
           !isPositiveId(m.requestId) || (m.action !== 'split' && m.action !== 'light')) return null;
       return { t:'campAction', id:m.id, action:m.action, requestId:m.requestId };
+    case 'buildingPlace': return readBuildingPlace(m);
+    case 'buildingRemove': return readBuildingRemove(m);
+    case 'buildingInterior': return readBuildingInterior(m);
+    case 'buildingClear': return readBuildingClear(m);
+    case 'buildingSync': return readBuildingSync(m);
     case 'interact':
       return typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) ? { t: 'interact', id: m.id } : null;
     case 'teleport':

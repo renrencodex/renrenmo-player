@@ -19,6 +19,7 @@
 | [`MAGE_EQUIPMENT_SETS_PLAN.md`](plans/MAGE_EQUIPMENT_SETS_PLAN.md) | 法师阶级套装 | [装备、套装与九部位](../features/progression/equipment-and-sets.md) |
 | [`MAGE_WEAPONS_PLAN.md`](plans/MAGE_WEAPONS_PLAN.md) | 法师/游侠远程武器历史设计与验收 | [武器与枪械法杖](../features/progression/weapons-and-firearms.md) |
 | [`MONSTER_REWORK_PLAN.md`](plans/MONSTER_REWORK_PLAN.md) | 怪物全面重做方案（v1.63 已实现） | [怪物系统](../features/combat/monsters.md) |
+| [`PLAYER_BUILDING_PLAN.md`](plans/PLAYER_BUILDING_PLAN.md) | 玩家自建建筑阶段 0 规则与离线原型记录 | [玩家营建](../features/world/player-buildings.md) |
 | [`THREAT_SYSTEM_PLAN.md`](plans/THREAT_SYSTEM_PLAN.md) | 仇恨与承伤旧说明 | [仇恨、贡献与掉落分配](../features/combat/threat-and-loot.md) |
 | [`LOOT_DISTRIBUTION_PLAN.md`](plans/LOOT_DISTRIBUTION_PLAN.md) | 掉落归属规格 | [仇恨、贡献与掉落分配](../features/combat/threat-and-loot.md) |
 | [`WEEKLY_BOUNTY_PLAN.md`](plans/WEEKLY_BOUNTY_PLAN.md) | 每周悬赏方案 | [每周悬赏](../features/quests/weekly-bounty.md) |

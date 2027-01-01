@@ -100,6 +100,14 @@ export class LandscapeChunks {
     next.scenery.update(frustum, sun);
   }
 
+  /** 清树石后丢弃对应区块，让下一次更新按新的已清除集合重新装配。 */
+  invalidateAt(x: number, z: number): void {
+    const cx = Math.floor(x / OUTER_CHUNK_SIZE), cz = Math.floor(z / OUTER_CHUNK_SIZE);
+    const chunk = this.chunks.find(item => item.x === cx && item.z === cz);
+    if (!chunk) return;
+    this.release(chunk);
+  }
+
   private release(chunk: Chunk): void {
     chunk.preparing?.return(undefined);
     chunk.preparing = undefined;

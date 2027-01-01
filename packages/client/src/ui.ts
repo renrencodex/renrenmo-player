@@ -50,6 +50,11 @@ const ADVANCED_ITEM_ICONS: readonly ItemId[] = [
   'refined_iron', 'guard_bone', 'rift_crystal', 'dragon_ember',
 ];
 
+const BUILDING_MATERIAL_ICONS: Partial<Record<ItemId, ItemId>> = {
+  mat_plank: 'wooden_bucket', mat_plaster: 'pouch', mat_stone: 'whetstone', mat_brick: 'iron_pot',
+  mat_tile: 'old_book', mat_iron: 'chain', mat_glass: 'bottle',
+};
+
 export function itemIcon(item: ItemId): HTMLElement {
   const icon = document.createElement('span');
   icon.className = `item-icon ${item}`;
@@ -93,7 +98,7 @@ export function itemIcon(item: ItemId): HTMLElement {
     return icon;
   }
   // 绷带复用同一 Quaternius 卷轴模型的图标，不再保留旧程序化图集。
-  const visual = item === 'bandage' ? 'scroll' : item;
+  const visual = item === 'bandage' ? 'scroll' : BUILDING_MATERIAL_ICONS[item] ?? item;
   const quaternius = QUATERNIUS_ATLAS_ITEMS.indexOf(visual);
   if (quaternius >= 0) {
     const art = document.createElement('span');

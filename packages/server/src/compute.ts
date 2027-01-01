@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads';
-import type { GameMap, Point } from '@mmo/shared';
+import type { GameMap, PathOverlayCell, Point } from '@mmo/shared';
 import { errorText } from './errors';
 import { Durations } from './metrics';
 import { FrameBuffer, type PackedFrame } from './syncFrame';
@@ -14,6 +14,7 @@ type SyncResult = { batch: SyncBatch; elapsed: number };
 interface SyncChannel { readonly status: Status; run(input: SyncInput, done: SyncDone): void }
 type Status = 'idle' | 'busy' | 'offline';
 export interface WorldCompute {
+  updateBuildingOverlay?(cells: readonly PathOverlayCell[]): void;
   readonly pathCapacity: number;
   readonly hasPaths: boolean;
   readonly sync?: SyncChannel;
@@ -30,7 +31,8 @@ class Lane<I, O> {
   private retry?: NodeJS.Timeout;
 
   constructor(private readonly role: 'path' | 'sync', private readonly map?: GameMap,
-    private readonly shard = 0, private readonly count = 1, private readonly stride = 1) { this.start(); }
+    private readonly shard = 0, private readonly count = 1, private readonly stride = 1,
+    private readonly initialOverlay?: () => readonly PathOverlayCell[]) { this.start(); }
 
   get status(): Status { return !this.worker ? 'offline' : this.done ? 'busy' : 'idle'; }
   get activeMs(): number { return this.worker?.performance.eventLoopUtilization().active ?? 0; }
@@ -40,6 +42,9 @@ class Lane<I, O> {
       workerData: { role: this.role, map: this.map, shard: this.shard, count: this.count, stride: this.stride },
     });
     this.worker = worker;
+    if (this.role === 'path' && this.initialOverlay) {
+      worker.postMessage({ type: 'overlayFull', cells: this.initialOverlay() });
+    }
     worker.on('message', (result: O) => {
       if (this.stopped) return;
       const done = this.done;
@@ -60,7 +65,11 @@ class Lane<I, O> {
 
   run(input: I, done: (value: O | null) => void): void {
     this.done = done;
-    this.worker!.postMessage(input);
+    this.worker!.postMessage(this.role === 'path' ? { type: 'paths', jobs: input } : input);
+  }
+
+  postOverlay(cells: readonly PathOverlayCell[]): void {
+    if (this.role === 'path') this.worker?.postMessage({ type: 'overlayPatch', cells });
   }
 
   close(): void {
@@ -187,14 +196,28 @@ export class ComputePool implements WorldCompute {
   readonly deliveries = new Deliveries();
   readonly sync?: SyncPool;
   readonly syncAlt?: SyncPool;
+  private readonly overlay = new Map<number, { movement: 0 | 1 | 2; sight: 0 | 1 | 2 }>();
   constructor(map: GameMap, pathCount: number, syncCount: number, private readonly batchSize = PATH_BATCH,
     stagger = false, readonly workerViews = false) {
-    this.paths = Array.from({ length: pathCount }, () => new Lane('path', map));
+    this.paths = Array.from({ length: pathCount }, () => new Lane('path', map, 0, 1, 1, () => this.overlaySnapshot()));
     if (stagger && syncCount >= 2) {
       this.sync = new SyncPool(Math.ceil(syncCount / 2), this.deliveries, 2);
       this.syncAlt = new SyncPool(Math.floor(syncCount / 2), this.deliveries, 2);
     } else if (syncCount) this.sync = new SyncPool(syncCount, this.deliveries, 1);
   }
+  private overlaySnapshot(): PathOverlayCell[] {
+    return [...this.overlay.entries()].sort((a, b) => a[0] - b[0]).map(([index, value]) => ({ index, ...value }));
+  }
+
+  updateBuildingOverlay(cells: readonly PathOverlayCell[]): void {
+    if (!cells.length) return;
+    for (const cell of cells) {
+      if (cell.movement === 0 && cell.sight === 0) this.overlay.delete(cell.index);
+      else this.overlay.set(cell.index, { movement: cell.movement, sight: cell.sight });
+    }
+    for (const lane of this.paths) lane.postOverlay(cells);
+  }
+
   get pathCapacity(): number {
     // 每个在线线程至多预留两批，避免快线程算完还要等下一个 50ms 模拟步。
     const slots = this.paths.reduce((n, lane) => n + (lane.status === 'idle' ? 3 : lane.status === 'busy' ? 2 : 0), 0);

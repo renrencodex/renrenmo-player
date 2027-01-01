@@ -101,6 +101,12 @@ export function itemModelRef(id: ItemId): ItemModelRef {
   if (id === 'bandage') return { file: 'item_scroll.glb' };
   // 回城卷没有单独的落地模型，复用寻宝卷轴同款的卷轴模型并加紫色古朴光晕。
   if (id === 'return_scroll_capital') return { file: 'item_treasure_scroll.glb' };
+  const buildingMaterialModel: Partial<Record<ItemId, string>> = {
+    mat_plank: 'item_wood_log.glb', mat_plaster: 'item_pouch.glb', mat_stone: 'item_whetstone.glb',
+    mat_brick: 'item_refined_iron.glb', mat_tile: 'item_old_book.glb', mat_iron: 'item_refined_iron.glb',
+    mat_glass: 'item_bottle.glb',
+  };
+  if (buildingMaterialModel[id]) return { file: buildingMaterialModel[id]! };
   return { file: `item_${id}.glb` };
 }
 

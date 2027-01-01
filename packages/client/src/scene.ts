@@ -137,6 +137,11 @@ export class WorldScene {
     this.footprints.setQuality(this.reduced, high);
   }
 
+  /** 主世界清树石同步到地貌层，对应区块会按已清除集合重新装配。 */
+  clearNature(cells: readonly { x: number; z: number }[]): void {
+    this.landscape.clearNature(cells);
+  }
+
   setReducedDetail(reduced: boolean, ultra = false): void {
     this.reduced = reduced;
     this.landscape.setReducedDetail(reduced, this.high);

@@ -6,6 +6,12 @@ export interface Point {
   z: number;
 }
 
+/** 动态覆盖层：true 强制阻挡，false 强制清除，undefined 沿用静态地图。 */
+export interface PathObstacleOverlay {
+  movement(cx: number, cz: number): boolean | undefined;
+  sight(cx: number, cz: number): boolean | undefined;
+}
+
 /** 做视线检查时把角色当成这个半径的圆，避免平滑后的路径紧贴墙角。 */
 const AGENT_RADIUS = 0.3;
 const SQRT2 = Math.SQRT2;
@@ -38,7 +44,7 @@ export class Pathfinder {
   private readonly heapNode: number[] = [];
   private readonly heapF: number[] = [];
 
-  constructor(map: GameMap) {
+  constructor(map: GameMap, private readonly overlay?: PathObstacleOverlay) {
     this.size = map.size;
     this.blocked = map.blocked;
     this.pagesPerRow = Math.ceil(map.size / PAGE_SIZE);
@@ -74,7 +80,7 @@ export class Pathfinder {
 
     const start: Point = { x: sx, z: sz };
     const target: Point = { x: tx, z: tz };
-    if ((scx === tcx && scz === tcz) || this.lineOfSight(sx, sz, tx, tz)) return [start, target];
+    if ((scx === tcx && scz === tcz) || this.movementLineOfSight(sx, sz, tx, tz)) return [start, target];
 
     const cells = this.search(scz * size + scx, tcz * size + tcx, maxExpansions);
     if (!cells) return null;
@@ -88,30 +94,51 @@ export class Pathfinder {
     return this.smooth(points);
   }
 
-  /** 两点之间能否直线通行（按角色半径留出余量）。 */
+  /** 视线检查：建筑墙体、树石等按视野覆盖层判断，采光板等只挡路不挡视线。 */
   lineOfSight(x0: number, z0: number, x1: number, z1: number): boolean {
+    return this.clearLine(x0, z0, x1, z1, (cx, cz) => this.rayBlocked(cx, cz));
+  }
+
+  /** 寻路使用的直线可走检查：必须走移动阻挡，否则会从窗户这类只挡移动的体块穿过。 */
+  private movementLineOfSight(x0: number, z0: number, x1: number, z1: number): boolean {
+    return this.clearLine(x0, z0, x1, z1, (cx, cz) => this.cellBlocked(cx, cz));
+  }
+
+  private clearLine(x0: number, z0: number, x1: number, z1: number,
+    blocked: (cx: number, cz: number) => boolean): boolean {
     const dx = x1 - x0;
     const dz = z1 - z0;
     const len = Math.hypot(dx, dz);
-    if (len < 1e-9) return !this.cellBlocked(Math.floor(x0), Math.floor(z0));
+    if (len < 1e-9) return !blocked(Math.floor(x0), Math.floor(z0));
     const ox = (-dz / len) * AGENT_RADIUS;
     const oz = (dx / len) * AGENT_RADIUS;
     return (
-      this.rayClear(x0, z0, x1, z1) &&
-      this.rayClear(x0 + ox, z0 + oz, x1 + ox, z1 + oz) &&
-      this.rayClear(x0 - ox, z0 - oz, x1 - ox, z1 - oz)
+      this.rayClear(x0, z0, x1, z1, blocked) &&
+      this.rayClear(x0 + ox, z0 + oz, x1 + ox, z1 + oz, blocked) &&
+      this.rayClear(x0 - ox, z0 - oz, x1 - ox, z1 - oz, blocked)
     );
   }
 
   private cellBlocked(cx: number, cz: number): boolean {
-    return cx < 0 || cz < 0 || cx >= this.size || cz >= this.size || this.blocked[cz * this.size + cx] === 1;
+    if (cx < 0 || cz < 0 || cx >= this.size || cz >= this.size) return true;
+    const override = this.overlay?.movement(cx, cz);
+    if (override !== undefined) return override;
+    return this.blocked[cz * this.size + cx] === 1;
+  }
+
+  private rayBlocked(cx: number, cz: number): boolean {
+    if (cx < 0 || cz < 0 || cx >= this.size || cz >= this.size) return true;
+    const override = this.overlay?.sight(cx, cz);
+    if (override !== undefined) return override;
+    return this.blocked[cz * this.size + cx] === 1;
   }
 
   /** 沿线段逐格检查（Amanatides-Woo 网格遍历），线段经过的格子都可行走时返回 true。 */
-  private rayClear(x0: number, z0: number, x1: number, z1: number): boolean {
+  private rayClear(x0: number, z0: number, x1: number, z1: number,
+    blocked: (cx: number, cz: number) => boolean): boolean {
     let cx = Math.floor(x0);
     let cz = Math.floor(z0);
-    if (this.cellBlocked(cx, cz)) return false;
+    if (blocked(cx, cz)) return false;
 
     const dx = x1 - x0;
     const dz = z1 - z0;
@@ -131,20 +158,20 @@ export class Pathfinder {
         tMaxZ += tDeltaZ;
       } else {
         // 正好穿过格子的角：两侧的格子都要可行走。
-        if (this.cellBlocked(cx + stepX, cz) || this.cellBlocked(cx, cz + stepZ)) return false;
+        if (blocked(cx + stepX, cz) || blocked(cx, cz + stepZ)) return false;
         cx += stepX;
         cz += stepZ;
         tMaxX += tDeltaX;
         tMaxZ += tDeltaZ;
       }
-      if (this.cellBlocked(cx, cz)) return false;
+      if (blocked(cx, cz)) return false;
     }
     return true;
   }
 
   /** 八方向 A*，不允许斜着擦过障碍物的角。返回从起点到终点的格子下标。 */
   private search(startIdx: number, goalIdx: number, maxExpansions: number): number[] | null {
-    const { size, blocked } = this;
+    const { size } = this;
     const id = ++this.searchId;
     const goalX = goalIdx % size;
     const goalZ = Math.floor(goalIdx / size);
@@ -175,9 +202,9 @@ export class Pathfinder {
         const nz = cz + NEIGHBOR_Z[i];
         if (nx < 0 || nz < 0 || nx >= size || nz >= size) continue;
         const n = nz * size + nx;
-        if (blocked[n] === 1) continue;
+        if (this.cellBlocked(nx, nz)) continue;
         const diagonal = i >= 4;
-        if (diagonal && (blocked[cz * size + nx] === 1 || blocked[nz * size + cx] === 1)) continue;
+        if (diagonal && (this.cellBlocked(nx, cz) || this.cellBlocked(cx, nz))) continue;
         const page = this.page(nx, nz), offset = this.offset(nx, nz);
         if (page.closed[offset] === id) continue;
         const ng = gCur + (diagonal ? SQRT2 : 1);
@@ -208,7 +235,7 @@ export class Pathfinder {
     let anchor = points[0];
     for (let i = 2; i < points.length; i++) {
       const p = points[i];
-      if (!this.lineOfSight(anchor.x, anchor.z, p.x, p.z)) {
+      if (!this.movementLineOfSight(anchor.x, anchor.z, p.x, p.z)) {
         anchor = points[i - 1];
         out.push(anchor);
       }

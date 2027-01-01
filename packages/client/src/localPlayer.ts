@@ -16,7 +16,7 @@ import {
   TICK_MS,
   WORK_STANCE_RANGE,
 } from '@mmo/shared';
-import type { CombatMotion, GameMap, Mover, Point } from '@mmo/shared';
+import type { CombatMotion, GameMap, Mover, Point , PathObstacleOverlay} from '@mmo/shared';
 import { LocalMotionDisplay } from './localMotionDisplay';
 
 interface TrailPoint extends Point {
@@ -152,8 +152,8 @@ export class LocalPlayer implements Mover {
       Math.hypot(this.serverX - at.x, this.serverZ - at.z) <= serverRange;
   }
 
-  constructor(private readonly map: GameMap) {
-    this.pathfinder = new Pathfinder(map);
+  constructor(private readonly map: GameMap, overlay?: PathObstacleOverlay) {
+    this.pathfinder = new Pathfinder(map, overlay);
     this.display = new LocalMotionDisplay(this.pathfinder);
   }
 

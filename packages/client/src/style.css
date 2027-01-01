@@ -7080,3 +7080,65 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   }
   .combo-tracker { left: 50%; bottom: calc(100% + 4px); }
 }
+
+/* 玩家营建面板、屋内布置与触屏布局：沿用橄榄墨绿主题与固定 HUD 定位。 */
+.building-ui { position: fixed; right: 12px; bottom: calc(var(--dock-height, 140px) + 12px); z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.building-ui > * { pointer-events: auto; }
+.building-toggle { min-height: 32px; padding: 5px 10px; border: 1px solid #8a7a4b; border-radius: 3px; background: linear-gradient(160deg, #34372d, #1c221e); color: var(--cream); font-family: var(--font-ui); font-size: 12px; box-shadow: var(--hud-shadow); }
+.building-toggle.active { border-color: var(--gold); color: var(--gold); }
+.building-panel { width: min(268px, calc(100vw - 24px)); max-height: min(70vh, 420px); overflow: auto; padding: 10px; border: 1px solid #7d6a3c; background: linear-gradient(160deg, #252b21, #141914); box-shadow: var(--hud-shadow); color: var(--cream); font-family: var(--font-ui); font-size: 12px; }
+.building-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--gold); }
+.building-panel-head button, .building-panel-modes button { min-height: 28px; padding: 3px 8px; border: 1px solid #6d6245; border-radius: 2px; background: #222a1e; color: var(--cream); font: inherit; cursor: pointer; }
+.building-panel-modes { display: flex; gap: 6px; margin-bottom: 8px; }
+.building-panel-modes button { flex: 1; }
+.building-panel-modes button.active { border-color: var(--gold); background: #394329; color: #fff1c2; }
+.building-interior-open { width: 100%; min-height: 28px; margin: 0 0 8px; border: 1px solid #6d6245; border-radius: 2px; background: #222a1e; color: var(--cream); font: inherit; cursor: pointer; }
+.building-panel-field { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); }
+.building-panel-field select { width: 100%; min-height: 28px; border: 1px solid #5f5d43; border-radius: 2px; background: #1b2318; color: var(--cream); font: inherit; }
+.building-panel-cost { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 4px; color: var(--muted); }
+.building-panel-cost span.missing { color: #ff8b7a; }
+.building-panel-hint { margin: 8px 0; color: var(--muted); line-height: 1.5; }
+.building-panel-status, .building-interior-status { min-height: 18px; color: #ffcf8a; line-height: 1.5; }
+
+.building-interior-dialog { width: min(900px, 94vw); max-height: 92vh; overflow: auto; padding: 12px; border: 1px solid #7d6a3c; background: linear-gradient(160deg, #252b21, #141914); color: var(--cream); font-family: var(--font-ui); font-size: 12px; box-shadow: var(--hud-shadow); }
+.building-interior-dialog::backdrop { background: #070c09b0; }
+.building-interior-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; color: var(--gold); }
+.building-interior-head button, .building-interior-modes button { min-height: 30px; padding: 4px 10px; border: 1px solid #6d6245; border-radius: 2px; background: #222a1e; color: var(--cream); font: inherit; cursor: pointer; }
+.building-interior-modes { display: flex; gap: 6px; margin-bottom: 10px; }
+.building-interior-modes button { flex: 1; }
+.building-interior-modes button.active { border-color: var(--gold); background: #394329; color: #fff1c2; }
+.building-interior-body { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 12px; align-items: start; }
+.building-interior-stage { position: relative; width: 100%; height: min(54vh, 460px); min-height: 240px; border: 1px solid #5f5d43; background: #1b1d17; overflow: hidden; }
+.building-interior-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.building-interior-controls { min-width: 0; }
+
+@media (pointer: coarse) {
+  .building-toggle { min-height: 40px; padding: 6px 12px; font-size: 13px; }
+  .building-panel { width: min(300px, calc(100vw - 20px)); max-height: 62vh; padding: 12px; }
+  .building-panel-head button, .building-panel-modes button, .building-interior-open { min-height: 36px; }
+  .building-panel-field select { min-height: 38px; font-size: 14px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .building-ui { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); align-items: stretch; }
+  .building-toggle { align-self: flex-end; }
+  .building-panel { width: 100%; max-height: 36vh; padding: 10px 12px; }
+  .building-panel-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .building-panel-controls .building-interior-open { grid-column: 1 / -1; }
+  .building-panel-hint { display: none; }
+  .building-interior-dialog { width: min(96vw, 420px); padding: 10px; }
+  .building-interior-body { grid-template-columns: 1fr; }
+  .building-interior-stage { height: 38vh; min-height: 220px; }
+  .building-interior-head button, .building-interior-modes button { min-height: 40px; }
+  .building-interior-dialog .building-panel-field select { min-height: 38px; font-size: 14px; }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  .building-ui { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); bottom: auto; align-items: flex-end; }
+  .building-panel { width: min(270px, calc(100vw - 20px)); max-height: calc(var(--viewport-height, 100vh) - 64px); padding: 10px 12px; }
+  .building-interior-dialog { width: min(96vw, 900px); max-height: 96vh; overflow: auto; padding: 8px 10px; }
+  .building-interior-head { margin-bottom: 6px; }
+  .building-interior-body { grid-template-columns: minmax(0, 1.45fr) minmax(190px, 1fr); gap: 10px; }
+  .building-interior-stage { height: 58vh; min-height: 180px; }
+  .building-interior-head button, .building-interior-modes button { min-height: 36px; }
+  .building-interior-dialog .building-panel-field select { min-height: 34px; }
+  .building-interior-controls .building-panel-hint { display: none; }
+}

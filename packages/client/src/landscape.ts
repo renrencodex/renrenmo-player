@@ -133,16 +133,26 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   const expansion = map.expansion;
   const harvestable = new Set(map.sites?.objects.filter(o=>o.kind==='timber')
     .map(o=>Math.floor(o.z)*map.size+Math.floor(o.x)));
+  const clearedNature = new Set<number>();
+  const obstacleCleared = (obstacle: Obstacle) => {
+    for (let z = obstacle.z; z < obstacle.z + obstacle.d; z++)
+      for (let x = obstacle.x; x < obstacle.x + obstacle.w; x++)
+        if (clearedNature.has(z * map.size + x)) return true;
+    return false;
+  };
   const outer = expansion && new LandscapeChunks(map.size, () => new Scenery(nature, surfaces?.programs), expansion.elevation, function* (chunk, cx, cz) {
     const key = chunkKey(cx, cz);
     const rand = mulberry32(map.seed ^ Math.imul(cx + 1, 0x17a445) ^ Math.imul(cz + 1, 0x9e3779b9));
     let count = 0;
+    let discarded: Scenery | undefined;
     for (const obstacle of outerObstacles.get(key) ?? []) {
+      const cleared = obstacleCleared(obstacle);
+      const target = cleared ? discarded ??= new Scenery(nature, surfaces?.programs) : chunk;
       if (obstacle.kind === 'tree') {
         const i=obstacle.z*map.size+obstacle.x;
-        addTree(chunk,obstacle,rand,expansion.biomes[i],map.seed,harvestable.has(i));
+        addTree(target,obstacle,rand,expansion.biomes[i],map.seed,harvestable.has(i));
       }
-      else if (obstacle.kind === 'rock') addRock(chunk, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, rand, bedAt(obstacle));
+      else if (obstacle.kind === 'rock') addRock(target, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, rand, bedAt(obstacle));
       else if (obstacle.kind === 'wall') { if (!obstacle.cityWall) addWall(chunk, obstacle, rand); }
       else if (obstacle.kind === 'fence') addFence(chunk, obstacle);
       else if (obstacle.kind === 'stall' && !map.sites) addStall(chunk, obstacle, rand);
@@ -169,6 +179,19 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
 
   return {
     group, reserved, layers: surface.layers, frustum,
+    /** 清除普通树石后立刻重建所在区块；随机序列保持一致，邻近物件不改变外观。 */
+    clearNature(cells: readonly { x: number; z: number }[]) {
+      const chunks = new Set<string>();
+      for (const cell of cells) {
+        if (cell.x < 0 || cell.z < 0 || cell.x >= map.size || cell.z >= map.size) continue;
+        clearedNature.add(cell.z * map.size + cell.x);
+        chunks.add(`${Math.floor(cell.x / chunkSize)}:${Math.floor(cell.z / chunkSize)}`);
+      }
+      for (const key of chunks) {
+        const [x, z] = key.split(':').map(Number);
+        outer?.invalidateAt(x * chunkSize, z * chunkSize);
+      }
+    },
     dispose() {
       surface.dispose();
       outer?.dispose();

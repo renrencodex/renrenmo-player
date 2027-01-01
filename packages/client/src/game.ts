@@ -8,6 +8,10 @@ import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { SkillRangePreview } from './skillRangePreview';
 import { FrontlineFx } from './frontlineFx';
+import { BuildingWorld } from '@mmo/shared';
+import { BuildingView } from './buildingView';
+import { BuildingPanel } from './buildingPanel';
+import { BuildingInteriorPanel } from './buildingInteriorPanel';
 import type { BowImpact } from './bowEffects';
 import { isBowShot } from './professionPose';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
@@ -384,6 +388,12 @@ export class Game {
   private footfall?: { cue: Cue; landing: boolean };
   private lastFrameAt = performance.now();
   private mapWasOpen = false;
+  private characterId?: number;
+  private lastBuildingSync?: { cx: number; cz: number };
+  private readonly buildingWorld: BuildingWorld;
+  private readonly buildingView: BuildingView;
+  private readonly buildingPanel: BuildingPanel;
+  private readonly buildingInterior: BuildingInteriorPanel;
   private nextMinimapMonstersAt = 0;
 
   constructor(
@@ -412,8 +422,9 @@ export class Game {
     this.map = map;
     this.dragonPoint = map.expansion?.dragon ?? patrolSites(map).middleBridge;
     this.villages = villagePositions(map.size);
-    this.local = new LocalPlayer(map);
-    const pathfinder = this.pathfinder = new Pathfinder(map);
+    this.buildingWorld = new BuildingWorld(map);
+    this.local = new LocalPlayer(map, this.buildingWorld);
+    const pathfinder = this.pathfinder = new Pathfinder(map, this.buildingWorld);
     this.targeting = new Targeting((ax, az, bx, bz) => pathfinder.lineOfSight(ax, az, bx, bz));
     this.autoAttack = new AutoAttack(
       (ax, az, bx, bz) => pathfinder.lineOfSight(ax, az, bx, bz),
@@ -423,6 +434,8 @@ export class Game {
     this.renderer.domElement.dataset.renderer = isWebGPU(this.renderer) ? 'webgpu' : 'webgl';
     profile?.mark('setup');
     this.world = new WorldScene(map, landscape, this.renderer, nature, terrainData, sceneModels);
+    this.buildingView = new BuildingView(map, this.world.scene, this.buildingWorld);
+    this.buildingView.onClear = cells => this.world.clearNature(cells);
     // 击杀掉落常在首次出现时创建受环境光影响的材质副本；在开场预备好常用物品，避免死亡帧同步编译。
     for (const [item, model] of Object.entries(this.itemAssets)) {
       if (!model) continue;
@@ -568,6 +581,18 @@ export class Game {
       (slot) => this.onMouseHold(slot),
     );
     this.input.setTouchFallbackJoystick(this.joystick);
+    this.buildingInterior = new BuildingInteriorPanel({
+      view: this.buildingView, send: message => this.net.send(message),
+    });
+    this.buildingPanel = new BuildingPanel({
+      map, view: this.buildingView, camera: this.rig.camera, canvas: this.renderer.domElement,
+      send: message => this.net.send(message), getCharacterId: () => this.characterId,
+      getItems: () => this.inventory, openInterior: buildingId => this.buildingInterior.open(buildingId),
+    });
+    this.buildingView.onChange = () => {
+      this.buildingPanel.refreshTargets();
+      this.buildingInterior.sync();
+    };
     this.landscapeTouchQuery = window.matchMedia('(pointer: coarse) and (orientation: landscape)');
     this.landscapeTouchQuery.addEventListener('change', this.onLandscapeTouchChange);
     this.hud.touch.media.addEventListener('change', this.onLandscapeTouchChange);
@@ -1340,7 +1365,18 @@ export class Game {
           : '现在无法修改造型，请确认角色已回到己方新手村、存活并站定。');
         break;
       }
+      case 'buildingChunk': this.buildingView.receiveChunk(msg); break;
+      case 'buildingUpdated': this.buildingView.updated(msg); break;
+      case 'buildingRemoved': this.buildingView.removed(msg); break;
+      case 'buildingCleared': this.buildingView.cleared(msg); break;
+      case 'buildingResult':
+        if (!this.buildingInterior.handleResult(msg)) this.buildingPanel.result(msg);
+        break;
       case 'welcome':
+        this.characterId = msg.characterId;
+        this.lastBuildingSync = undefined;
+        this.buildingPanel.refreshTargets();
+        break;
       case 'pong':
       case 'createCharacter':
       case 'creationError':
@@ -1420,6 +1456,9 @@ export class Game {
     this.hud.setExternalPanel(false);
     this.appearanceEditor.dispose();
     this.hud.closePanels();
+    this.buildingPanel.dispose();
+    this.buildingInterior.dispose();
+    this.buildingView.dispose();
     this.hud.setBanner(null);
     this.bossStatus = null;
     this.hud.setBossStatus(null);
@@ -1528,6 +1567,7 @@ export class Game {
       this.selfView.place(info.x, info.z);
       this.rig.snapTo(info.x, info.z);
       this.hud.show();
+      this.syncBuildings(info.x, info.z, true);
       this.setSelfMaxHp(info.maxHp);
       this.onSelfState(info.x, info.z, info.state, info.hp, info.respawnAt);
       this.skillEffects.track(info.id, this.selfView, info.effects ?? [], this.net.serverNow());
@@ -2054,6 +2094,7 @@ export class Game {
     this.lastRunes = runes;
     this.runeCount = count;
     this.inventory = items;
+    this.buildingPanel?.refreshCost();
     this.equipment = gear;
     this.lastBag = bag;
     this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances, weaponGem);
@@ -2622,6 +2663,13 @@ export class Game {
     this.relics.interrupt();
     this.interactions.close();
     this.quest?.interrupt();
+  }
+
+  private syncBuildings(x: number, z: number, force = false): void {
+    const cx = Math.floor(x / 64), cz = Math.floor(z / 64);
+    if (!force && this.lastBuildingSync?.cx === cx && this.lastBuildingSync.cz === cz) return;
+    this.lastBuildingSync = { cx, cz };
+    this.net.send({ t: 'buildingSync', cx, cz });
   }
 
   /** 任务续行复用普通移动，但不能把自己的下一段当作手动取消导航。 */
@@ -3618,6 +3666,7 @@ export class Game {
     const keyboardTravel = ordinaryRun && this.directionalInput
       ? Math.hypot(this.local.x - fromX, this.local.z - fromZ) : 0;
     this.updateSteps(dt, keyboardTravel);
+    if (this.selfView) this.syncBuildings(this.local.x, this.local.z);
     if (this.selfName && !this.selfDead) {
       const scene = this.soundtrack.update(now,display,this.bossStatus,this.net.serverNow(),cue => this.sound.play(cue),this.interactions.burning,this.world.lamps >= .5);
       if (scene) this.sound.setScene(scene);

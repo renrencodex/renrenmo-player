@@ -33,12 +33,13 @@ import { ARMOR_BREAK_MS, ARMOR_BREAK_MULTIPLIER, ARMOR_BREAK_MONSTER_MULTIPLIER,
   VOLLEY_RANGE, VOLLEY_HALF_ANGLE, VOLLEY_TARGETS, PIERCING_RANGE, PIERCING_HALF_WIDTH, PIERCING_TARGETS } from '@mmo/shared';
 import type { CombatMotion, SkillBusyReason, SkillErrorReason, UseErrorReason } from '@mmo/shared';
 import {
-  BUILDING_BLUEPRINT_IDS, BUILDING_MATERIAL_IDS, BUILDING_MATERIAL_ITEMS, BUILDING_PART_DEFS, BUILDING_SCHEMA_VERSION,
-  BuildingWorld, blueprintProblem, buildingZoneProblem, buildingPartSize, buildingWorldProblem,
-  encodeBuildingBlueprint, pieceIndexAtCell, pieceMaterialCost, pieceRefund,
+  BUILDING_BLUEPRINT_IDS, BUILDING_BODY_HEIGHT, BUILDING_MATERIAL_IDS, BUILDING_MATERIAL_ITEMS, BUILDING_PART_DEFS, BUILDING_SCHEMA_VERSION,
+  BUILDING_MAX_DEPTH, BUILDING_MAX_INTERIOR_FURNITURE, BUILDING_MAX_WIDTH,
+  BuildingWorld, blueprintOccupancy, blueprintProblem, buildingFurnitureSize, buildingZoneProblem, buildingPartSize,
+  buildingWorldProblem, doorApproachCells, encodeBuildingBlueprint, pieceIndexAtCell, pieceMaterialCost, pieceRefund, placementRect,
 } from '@mmo/shared';
 import type {
-  BuildingBlueprint, BuildingClearRequest, BuildingPlaceRequest, BuildingRemoveRequest, BuildingSyncRequest,
+  BuildingBlueprint, BuildingClearRequest, BuildingInteriorRequest, BuildingPiece, BuildingPlaceRequest, BuildingRemoveRequest, BuildingSyncRequest,
   BuildingWire, BuildingErrorReason, PlacedBuilding,
 } from '@mmo/shared';
 import { GrowthStats } from './growthStats';
@@ -1328,6 +1329,7 @@ export class World {
       originZ: building.originZ,
       revision: building.revision,
       blueprint: Buffer.from(encodeBuildingBlueprint(building.blueprint)).toString('base64'),
+      ...(building.blueprint.interior ? { interior: building.blueprint.interior } : {}),
     };
   }
 
@@ -1368,6 +1370,45 @@ export class World {
     const cleared = [...this.buildings.clearedCells()].sort((a, b) => a - b);
     p.conn.send({ t: 'buildingChunk', cx: request.cx, cz: request.cz, version: this.buildings.version,
       buildings, cleared });
+  }
+
+  /** 新体块不能压住存活玩家或怪物，也不能堵住任何一扇门正前方的通道。 */
+  private buildingPlaceBlocked(piece: BuildingPiece, blueprint: BuildingBlueprint, originX: number, originZ: number): boolean {
+    const definition = BUILDING_PART_DEFS[piece.part];
+    const [width, , depth] = buildingPartSize(piece.part, piece.rotation);
+    if (definition.movement && piece.y < BUILDING_BODY_HEIGHT) {
+      const occupied = new Set<number>();
+      for (let z = originZ + piece.z; z < originZ + piece.z + depth; z++)
+        for (let x = originX + piece.x; x < originX + piece.x + width; x++)
+          if (x >= 0 && z >= 0 && x < this.map.size && z < this.map.size) occupied.add(z * this.map.size + x);
+      if (occupied.size) {
+        for (const p of this.players.values()) {
+          if (p.dead) continue;
+          const x = Math.floor(p.x), z = Math.floor(p.z);
+          if (x >= 0 && z >= 0 && x < this.map.size && z < this.map.size && occupied.has(z * this.map.size + x)) return true;
+        }
+        for (const m of this.monsters) {
+          if (m.dead) continue;
+          const x = Math.floor(m.x), z = Math.floor(m.z);
+          if (x >= 0 && z >= 0 && x < this.map.size && z < this.map.size && occupied.has(z * this.map.size + x)) return true;
+        }
+      }
+    }
+    const movement = new Set<number>();
+    for (const cell of blueprintOccupancy(blueprint).movement) {
+      const x = originX + cell.x, z = originZ + cell.z;
+      if (x < 0 || z < 0 || x >= this.map.size || z >= this.map.size) continue;
+      movement.add(z * this.map.size + x);
+    }
+    for (const nextPiece of blueprint.pieces) {
+      if (nextPiece.part !== 'door') continue;
+      for (const cell of doorApproachCells(nextPiece)) {
+        const x = originX + cell.x, z = originZ + cell.z;
+        if (x < 0 || z < 0 || x >= this.map.size || z >= this.map.size) return true;
+        if (movement.has(z * this.map.size + x)) return true;
+      }
+    }
+    return false;
   }
 
   buildingPlace(id: number, request: BuildingPlaceRequest, now: number): boolean {
@@ -1417,6 +1458,9 @@ export class World {
       const reason: BuildingErrorReason = placement.code === 'mapBounds' || placement.code === 'bounds' ||
         placement.code === 'zoneBounds' ? 'bounds' : placement.code === 'bufferOverlap' ? 'conflict' : 'invalid';
       return this.buildingReject(p, request.requestId, reason, placement.message);
+    }
+    if (this.buildingPlaceBlocked(piece, next, originX, originZ)) {
+      return this.buildingReject(p, request.requestId, 'conflict', '这里有人挡住或门正前方被阻挡');
     }
     const cost = pieceMaterialCost(piece);
     const bag = { ...p.bag, slots: cloneSlots(p.bag.slots) };
@@ -1494,6 +1538,86 @@ export class World {
     const next: BuildingBlueprint = { ...existing.blueprint, pieces };
     const problem = blueprintProblem(next, { unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false, allowEmpty: false });
     if (problem) return this.buildingReject(p, request.requestId, 'invalid', problem.message);
+    const record: PlacedBuilding = { ...existing, revision, blueprint: next };
+    this.buildings.replaceBuilding(record);
+    this.syncBuildingOverlay();
+    const change: BuildingChange = {
+      op: 'update', id: existing.id, mapSeed: this.map.seed, expectedRevision: existing.revision,
+      revision, originX: existing.originX, originZ: existing.originZ, blueprint: next,
+    };
+    this.transferLoot(p, { kind: 'building', change }, now, () => {
+      this.messages.broadcastAll({ t: 'buildingUpdated', building: this.buildingWire(record) });
+      p.conn.send({ t: 'buildingResult', requestId: request.requestId, ok: true, buildingId: existing.id });
+    });
+    return true;
+  }
+
+  buildingInterior(id: number, request: BuildingInteriorRequest, now: number): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    const busy = this.buildingBusy(p, now);
+    if (busy) return this.buildingReject(p, request.requestId, busy);
+    const existing = this.buildings.building(request.buildingId);
+    if (!existing) return this.buildingReject(p, request.requestId, 'missing');
+    if (existing.ownerCharacterId !== p.characterId) return this.buildingReject(p, request.requestId, 'notOwner');
+    if (!existing.blueprint.pieces.some(piece => piece.part === 'door')) {
+      return this.buildingReject(p, request.requestId, 'invalid', '先安装一扇门');
+    }
+    const rect = placementRect(existing);
+    if (!rect || !this.nearBuilding(p, rect.x, rect.z, rect.w, rect.d)) {
+      return this.buildingReject(p, request.requestId, 'range', '离营建位置太远');
+    }
+    const interior = existing.blueprint.interior
+      ? { floors: existing.blueprint.interior.floors.map(floor => ({
+        floor: floor.floor, furniture: floor.furniture.map(item => ({ ...item })),
+      })) }
+      : { floors: [] };
+    if (request.action === 'place') {
+      const item = request.item!;
+      const rotation = request.rotation!;
+      const tone = request.tone!;
+      const total = interior.floors.reduce((sum, floor) => sum + floor.furniture.length, 0);
+      if (total >= BUILDING_MAX_INTERIOR_FURNITURE) {
+        return this.buildingReject(p, request.requestId, 'invalid', `家具总数不能超过 ${BUILDING_MAX_INTERIOR_FURNITURE}`);
+      }
+      let floor = interior.floors.find(entry => entry.floor === request.floor);
+      if (!floor) {
+        floor = { floor: request.floor, furniture: [] };
+        interior.floors.push(floor);
+        interior.floors.sort((a, b) => a.floor - b.floor);
+      }
+      const [width, depth] = buildingFurnitureSize(item, rotation);
+      if (request.x + width > BUILDING_MAX_WIDTH || request.z + depth > BUILDING_MAX_DEPTH) {
+        return this.buildingReject(p, request.requestId, 'bounds', '家具超出屋内网格');
+      }
+      for (const other of floor.furniture) {
+        const [ow, od] = buildingFurnitureSize(other.item, other.rotation);
+        if (request.x < other.x + ow && request.x + width > other.x &&
+          request.z < other.z + od && request.z + depth > other.z) {
+          return this.buildingReject(p, request.requestId, 'conflict', '这里已有家具');
+        }
+      }
+      floor.furniture.push({ item, x: request.x, z: request.z, rotation, tone });
+    } else {
+      const floor = interior.floors.find(entry => entry.floor === request.floor);
+      if (!floor) return this.buildingReject(p, request.requestId, 'missing', '这里没有可移除的家具');
+      const index = floor.furniture.findIndex(other => {
+        const [width, depth] = buildingFurnitureSize(other.item, other.rotation);
+        return request.x >= other.x && request.x < other.x + width &&
+          request.z >= other.z && request.z < other.z + depth;
+      });
+      if (index < 0) return this.buildingReject(p, request.requestId, 'missing', '这里没有可移除的家具');
+      floor.furniture.splice(index, 1);
+      if (!floor.furniture.length) interior.floors = interior.floors.filter(entry => entry !== floor);
+    }
+    const next: BuildingBlueprint = {
+      ...existing.blueprint,
+      ...(interior.floors.length ? { interior } : { interior: undefined }),
+    };
+    const problem = blueprintProblem(next, { unlocked: BUILDING_BLUEPRINT_IDS, requireDoor: false });
+    if (problem) return this.buildingReject(p, request.requestId, 'invalid', problem.message);
+    if (!interior.floors.length) delete next.interior;
+    const revision = existing.revision + 1;
     const record: PlacedBuilding = { ...existing, revision, blueprint: next };
     this.buildings.replaceBuilding(record);
     this.syncBuildingOverlay();

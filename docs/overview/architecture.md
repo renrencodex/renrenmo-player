@@ -6,7 +6,7 @@
 浏览器 ──POST /api/register、/api/login──▶ 服务器 ──▶ PostgreSQL（账号）
         ◀────────── 会话令牌 ──────────             ──▶ Redis（会话）
 
-浏览器 ──WebSocket /ws：建角、改造型、任务意图、战技、移动、选目标、换弹、用药、装备、交易──▶ 服务器（每秒 20 次模拟）
+浏览器 ──WebSocket /ws：建角、改造型、任务意图、战技、移动、选目标、换弹、用药、装备、交易、营建──▶ 服务器（每秒 20 次模拟）
         ◀── 角色状态、造型、等级任务、背包、首领预警和视野内实体 ──
 ```
 
@@ -22,7 +22,8 @@
 - **客户端根据已有消息播放声音**。攻击、施法、换弹和倒下跟随服务器确认，背包差分排除存取与丢弃。其他角色的声音按屏幕位置左右分布，30 米外静音。首次操作后才开启 Web Audio。切到后台时暂停声音，回到前台时按最新的开关和音量恢复播放，跳过旧事件。浏览器按需加载配乐分段，直接合成原版近战声和金币声，其他短音加载失败时保留本地合成回退。网络中断后自动重试，恢复时无需手动切换声音开关。
 - **地图由共享代码生成**。连接时双方核对地图布局版本，客户端用服务端下发的种子生成与服务端一致的地形和障碍物。改动生成规则时递增 `MAP_LAYOUT_VERSION`。宝箱的存档键通过 `chestWorldKey` 使用独立的 `CHEST_LAYOUT_VERSION`，仅新增无阻挡剧情点不重置宝箱状态；调整宝箱布局时需单独评估存档兼容。
 - **预测和纠正**。客户端用和服务器相同的寻路、移动代码先走，服务器的位置偏离预测轨迹太远时改为跟随服务器。键盘移动按服务端收包时刻分段结算，迟到的续报只计算尚未走过的时间。
-- **单世界同步**。一个主线程按 20 Hz 推进整张地图。后台线程池计算玩家绕墙路线，空闲时立即接续仍有效的任务。快照以 10 Hz 为目标，线程共享一份只读世界数据，按观察者分片维护视野和增量基线。当前协议 60 新增 `market` 的 `sellSystemBatch` 批量系统回收消息，协议 59 的 `mapMonsters` 开关与地图怪物标记推送只在玩家打开世界地图时下发常驻怪物与稀有/梗怪倒计时；协议 58 的技能方案通过 `applySkillPlan` 一次提交整份草稿，服务端校验点数、解锁等级与是否降低已保存技能后统一收金币并落库；入场包带有全服昼夜相位，客户端用现有的时钟校正推进天色，并携带静态怪物刷新点供冒险日志点击怪物名寻路。通过 `workPose` 同步采集工具、目标和服务端起始时间，通过 `forest` 同步树木和营火。协议 57 新增技能大招与复活消息 `ultimate`、`skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`；协议 56 新增裂隙前线与悬赏热度的 `arena`、`pvpShop` 客户端消息与 `pvpState`、`pvpNotice` 服务端消息；协议 55 新增怪物技能预警 `monsterCast`、地面区域 `monsterZone` 与 `monsterState`，并保留 `festival`、`mount` 客户端操作和 `festivalWorld`、`festivalError`、`mountState`、`styleState` 服务端消息，每日任务与元旦活动进度随任务快照的 `meta` / `newyear` 下发；平台与邮箱状态由迁移 037 的 `platform_state` 单行 JSONB 保存，邮箱不设独立钱包，平台和玩家邮件统一经 `mailState` 同步。强化须指定费用方式，铁匠操作、强化和 `campAction` 共用递增请求号。通过 `learnTalent`、`autoLearnTalents`、`resetTalents` 提交天赋学习、推荐加点和重置，四条职业路线可自由混合投入，服务端核对等级、前置节点、点数与版本号并自动归纳主修展示；`talentState` 和 `talentError` 仅发本人，`attributeState` 保留装备与宝石变化时的属性同步，`maxHpChanged` 同步视野内生命上限变化；`talent_spec`、`talent_investment`、`talent_revision` 和 16 条路线枚举由迁移 039、040 保存。设置中的自动拾取由客户端选择 12 米内可拾取掉落物并走普通 `moveTo`，拾取资格、距离和背包空间仍由服务端判定。有目标的未命中在 `attackMiss` 上携带 `targetId`。继续向所有阵营角色同步军功进度，未授衔时省略军衔编号和徽章。保留军装制作与回执、周榜、军需领取、键盘移动标记、本人停步确认及射击技能表现。服务端逐段检查键盘走位，检查额度用完时保留剩余路段，结算完成后再确认停步，仍有待结算路段时拒绝学习或重置天赋等需要站定的操作。保留双手斧交战姿势同步，沿用第 3 版快照，每个实体占 13 字节，生命值使用 32 位无符号整数。地图与游戏协议版本分别校验，旧页面重连时会收到刷新提示。
+- **动态营建阻挡**。主世界建筑不修改静态地图，而由共享 `BuildingWorld` 维护移动/视线覆盖层；服务端寻路、怪物寻路、客户端本地预测和寻路 worker 都读取同一套格级覆盖。建筑和清树石只在背包扣返与数据库写入确认后广播；外墙挡移动与视线，采光板只挡移动不挡视线，屋顶和地板不挡地面。门后室内是独立布置数据，不参与主世界碰撞。详见[玩家营建](../features/world/player-buildings.md)。
+- **单世界同步**。一个主线程按 20 Hz 推进整张地图。后台线程池计算玩家绕墙路线，空闲时立即接续仍有效的任务。快照以 10 Hz 为目标，线程共享一份只读世界数据，按观察者分片维护视野和增量基线。当前协议 61 新增玩家营建消息（客户端 `buildingPlace`/`buildingRemove`/`buildingInterior`/`buildingClear`/`buildingSync`，服务端 `buildingResult`/`buildingChunk`/`buildingUpdated`/`buildingRemoved`/`buildingCleared`），建筑动态阻挡覆盖层同步到寻路 worker；协议 60 新增 `market` 的 `sellSystemBatch` 批量系统回收消息，协议 59 的 `mapMonsters` 开关与地图怪物标记推送只在玩家打开世界地图时下发常驻怪物与稀有/梗怪倒计时；协议 58 的技能方案通过 `applySkillPlan` 一次提交整份草稿，服务端校验点数、解锁等级与是否降低已保存技能后统一收金币并落库；入场包带有全服昼夜相位，客户端用现有的时钟校正推进天色，并携带静态怪物刷新点供冒险日志点击怪物名寻路。通过 `workPose` 同步采集工具、目标和服务端起始时间，通过 `forest` 同步树木和营火。协议 57 新增技能大招与复活消息 `ultimate`、`skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`；协议 56 新增裂隙前线与悬赏热度的 `arena`、`pvpShop` 客户端消息与 `pvpState`、`pvpNotice` 服务端消息；协议 55 新增怪物技能预警 `monsterCast`、地面区域 `monsterZone` 与 `monsterState`，并保留 `festival`、`mount` 客户端操作和 `festivalWorld`、`festivalError`、`mountState`、`styleState` 服务端消息，每日任务与元旦活动进度随任务快照的 `meta` / `newyear` 下发；平台与邮箱状态由迁移 037 的 `platform_state` 单行 JSONB 保存，邮箱不设独立钱包，平台和玩家邮件统一经 `mailState` 同步。强化须指定费用方式，铁匠操作、强化和 `campAction` 共用递增请求号。通过 `learnTalent`、`autoLearnTalents`、`resetTalents` 提交天赋学习、推荐加点和重置，四条职业路线可自由混合投入，服务端核对等级、前置节点、点数与版本号并自动归纳主修展示；`talentState` 和 `talentError` 仅发本人，`attributeState` 保留装备与宝石变化时的属性同步，`maxHpChanged` 同步视野内生命上限变化；`talent_spec`、`talent_investment`、`talent_revision` 和 16 条路线枚举由迁移 039、040 保存。设置中的自动拾取由客户端选择 12 米内可拾取掉落物并走普通 `moveTo`，拾取资格、距离和背包空间仍由服务端判定。有目标的未命中在 `attackMiss` 上携带 `targetId`。继续向所有阵营角色同步军功进度，未授衔时省略军衔编号和徽章。保留军装制作与回执、周榜、军需领取、键盘移动标记、本人停步确认及射击技能表现。服务端逐段检查键盘走位，检查额度用完时保留剩余路段，结算完成后再确认停步，仍有待结算路段时拒绝学习或重置天赋等需要站定的操作。保留双手斧交战姿势同步，沿用第 3 版快照，每个实体占 13 字节，生命值使用 32 位无符号整数。地图与游戏协议版本分别校验，旧页面重连时会收到刷新提示。
 - **快照分组**。开启双组时，上述只读数据在组内共享，组间缓冲独立。每组都能读取完整的附近实体，按观察者编号奇偶错开 50 ms 采样。忙时每组只保留最新一次同步需求，名单单向变化可局部修复。重连、复活和失效基线仍由关键帧恢复。
 - **人群视野**。每个玩家最多看到 96 名其他玩家，优先保留单挑对手、选中的目标和最近实际攻击自己的人。自己、附近怪物和掉落另行同步。拥挤区由近邻排名补位。静止邻居只在进入视野和关键帧中补齐状态，连接积压时独立重新建立基线。客户端为视野内的所有玩家显示真实造型和穿戴。身体可先于发型显示，换发型时保留原有装备和动作。其他角色每帧最多安装 2 个身体或发型，高画质另可挂载 4 个装备部位，低画质为 2 个。服装和武器下载失败会共享重试，恢复后自动补上当前仍在穿戴的部位。精细档和未降档的自动档优先为 36 米内最多 24 名玩家逐帧播放动画并显示名字和血条。超清档在相同范围内最多保留 32 名，流畅和自动降档时为 24 米内最多 12 名。选中目标和最近的攻击者优先，其余玩家按较低频率更新骨骼，位置和朝向仍逐帧更新。
 - **存档不阻塞游戏循环**。位置、血量和法力按角色错开，每 5 秒检查一轮。经验、任务、拾取、交易、使用物品和装备变动先在内存结算，再由批量写入或幂等交易交给 PostgreSQL。失败的交易沿用原凭据重试。数据库明确拒绝某行数据时，同一角色及关联对象的后续写入按序等待，其他角色可以继续保存。批量写入遇到这类错误时会拆分定位问题行。连接中断或提交结果不明时仍停止本轮写入。PvP 掉落和首领私有掉落的开放/失效时间与对应角色存档在同一语句提交。
@@ -50,6 +51,7 @@ packages/shared/src/     共享规则与协议（客户端/服务端直接引用
   monsters.ts / monsterSkills.ts / monsterSpawns.ts  怪物名册、抗性、等级技能与刷新
   map.ts / worldLayout.ts / worldObjects.ts / pathfinding.ts / movement.ts  地图、物件与移动寻路
   loot.ts / threat.ts / pvp.ts / duel.ts / teleport.ts / forestry.ts / mining.ts / relics.ts  各系统规则
+  buildingCatalog.ts / building.ts / buildingWorld.ts / buildingItems.ts / buildingProtocol.ts  玩家营建目录、蓝图、动态覆盖与协议
   story.ts / quests.ts / weekly.ts / festival.ts / platforms.ts / military*.ts  任务、活动、平台与军衔
   runes.ts / enhance.ts / items.ts / sets.ts  符文、强化、套装
 
@@ -60,13 +62,14 @@ packages/server/src/      权威游戏服务器
   aoi.ts / visibilityManager.ts / snapshotPublisher.ts / snapshots.ts / replicationService.ts  视野与快照
   connection.ts / messageDispatcher.ts / gateway*.ts  连接、广播与 WebSocket 网关
   characters.ts / accountEntries.ts / auth.ts / password.ts / redis.ts  账号与存档
-  platforms.ts / platformStore.ts / military*.ts / dragon*.ts / relic*.ts / worldInteractions.ts  各持久化系统
+  platforms.ts / platformStore.ts / military*.ts / dragon*.ts / relic*.ts / worldInteractions.ts / buildingStore.ts  各持久化系统
   migrations/*.sql        PostgreSQL 迁移（只增不改）
 
 packages/client/src/      浏览器客户端（Three.js + Vite）
   game.ts / localPlayer.ts / net.ts / interpolation.ts / input.ts / controls  主循环、预测、同步与输入
   entities.ts / scene.ts / renderer.ts / landscape*.ts / bodyBatch.ts / outfit*.ts  场景、人物与渲染
-  hud.ts / gameMenu.ts / bag.ts / platformPanel.ts / ...  界面与面板
+  hud.ts / gameMenu.ts / bag.ts / platformPanel.ts / buildingPanel.ts / buildingInteriorPanel.ts / ...  界面与面板
+  buildingMesh.ts / buildingInteriorMesh.ts / buildingView.ts  营建网格、屋内布置与区块同步
   style.css / index.html / assets / public/  样式、模板与资源
 
 deploy/                   发布脚本（只在用户明确要求时使用）

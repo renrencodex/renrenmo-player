@@ -112,6 +112,13 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (path === '/api/logout' || path === '/api/password') { res.writeHead(204); res.end(); return; }
+  if (path === '/stats') {
+    json(res, 200, {
+      players: world.playerCount, monsters: world.monsterCount, drops: world.dropCount,
+      skippedTicks: 0, world: world.stats,
+    });
+    return;
+  }
   if (path === '/debug/state') {
     const p = player(url.searchParams.get('id'));
     json(res, 200, p ? { id: p.id, name: p.name, characterId: p.characterId, level: p.level, hp: p.hp, maxHp: p.maxHp,
@@ -290,7 +297,8 @@ wss.on('connection', (ws, req) => {
         // 每个号自带测试用的战技徽记、药水、一把稀有武器、军用钢锭和刻符文材料。
         const joinedId = world.join('预览玩家' + joins, client.conn, now, { x: home.x + 1.5, z: home.z + 1.5 }, undefined,
           { gold: 3000, iron_ore: 20, military_steel: 5, battle_sigil: 6, potion: 6, blade_5: 1, whetstone: 12, chain: 8,
-            teleport_sigil: 3,
+            teleport_sigil: 3, mat_plank: 200, mat_plaster: 200, mat_stone: 200, mat_brick: 200,
+            mat_tile: 200, mat_iron: 200, mat_glass: 200,
             ...(options.classId === 'mage' ? { mage_staff_1: 1 } : options.classId === 'archer' ? { pistol_1: 1, apprentice_pistol: 1 } : {}) }, null, {
             characterId: 900000 + joins, faction: options.faction, appearance: defaultAppearance('male'),
             classId: role, equipment: { ...ARMOR_SERIES[CLASS_SERIES[role][0]].items, mainHand, offHand }, xp: totalXpForLevel(options.level), quests,
@@ -333,6 +341,11 @@ wss.on('connection', (ws, req) => {
       case 'buy': if (id !== null) world.buy(id, msg.item, msg.count); break;
       case 'sell': if (id !== null) world.sell(id, msg.item, msg.count, msg.index); break;
       case 'interact': if (id !== null) world.interact(id, msg.id, now); break;
+      case 'buildingPlace': if (id !== null) world.buildingPlace(id, msg, now); break;
+      case 'buildingRemove': if (id !== null) world.buildingRemove(id, msg, now); break;
+      case 'buildingInterior': if (id !== null) world.buildingInterior(id, msg, now); break;
+      case 'buildingClear': if (id !== null) world.buildingClear(id, msg, now); break;
+      case 'buildingSync': if (id !== null) world.buildingSync(id, msg); break;
       case 'teleport': if (id !== null) world.teleport(id, msg.to, msg.requestId, now); break;
       case 'cancelInteraction': if (id !== null) world.cancelInteraction(id); break;
       case 'smith': if (id !== null) world.smith(id, msg, now); break;

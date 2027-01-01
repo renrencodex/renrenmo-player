@@ -14,11 +14,12 @@
 - **短途绕障**：方向键与摇杆按输入方向选前方 4 米落点，阻挡时尝试横向 1–2 米落点，路径总长最多 8 米，允许侧向绕行但拒绝逆输入的段，无法绕过即停在障碍前。持续按键/摇杆/镜头转动/无路重试按 150ms 节流，每个候选最多扩展 256 格；多段路线保留拐点、每次提交一段。首段从实际站位校验，贴墙可向拐点侧平移 0.6 米；末段贴墙可改试终点格中心；同向重算仅剩墙前直线时保留可续走的绕行路线；距拐点 0.35 米内且下一段可直达时沿原路线续走，不再运行 A*，必要时沿来路回看最多 0.25 米。当前路段有效、方向与设备未变时不重发相同拐点。松键、改向、位置纠正、确认技能位移后不能续走过期拐点。
 - **客户端预测与纠正**：客户端与服务器共用 `shared/src/pathfinding.ts`、`movement.ts`、`map.ts`；预测偏差超过阈值时改为沿可走路线分段跟随，保持原朝向，不把回拉解释为转身/加速。站定后已显示位置与落点相距 2–20 厘米时可保留画面位置，再走时每米最多消除 25 厘米，消除偏差前核对直达；更大的校正按可走路线逐段跟随。客户端只把“是否可直达/目标点”交给服务器，服务器仍用共享寻路 `moveTo` 校验。
 - **镜头跟随**：普通跑动与寻路时镜头逐帧跟随位移，站定后同步停止；技能位移保留平滑过渡。镜头缩放/旋转/回正规则见[操作、触屏与镜头](controls-and-camera.md#调整镜头)。
+- **动态营建阻挡**：`Pathfinder` 接受可选的 `PathObstacleOverlay`，主世界由 `BuildingWorld` 提供动态体块与已清理树石覆盖：寻路与平滑只读移动阻挡，战斗/交互视线另读视线阻挡（采光板只挡移动不挡视线）。服务端玩家寻路、怪物寻路、客户端预测和寻路 worker 共用同一覆盖层；建筑或清理变化后，worker 接收增量覆盖，客户端按 64 米区块同步并立即用于后续预测。详见[玩家营建](../world/player-buildings.md)。
 - **其他约束**：角色之间没有碰撞，怪物仅软分离（`server/src/separation.ts`），不推玩家；技能位移走 `combatMotion`，期间拒绝新移动，忽略位移前的迟到快照，结束后沿用最新目标。任务/自动拾取导航走同一 `moveTo`，不能提高单次移动上限。
 
 ## 代码入口
 
-- 共享：`packages/shared/src/movement.ts`、`pathfinding.ts`、`map.ts`、`worldLayout.ts`、`constants.ts`（速度、攻击距离等常量）。
+- 共享：`packages/shared/src/movement.ts`、`pathfinding.ts`、`map.ts`、`worldLayout.ts`、`buildingWorld.ts`、`constants.ts`（速度、攻击距离等常量）。
 - 服务端：`packages/server/src/world.ts`（移动队列、结算、停步确认）、`compute.ts`、`workerTask.ts`、`pathfind` 相关、`separation.ts`、`combatMotion` 逻辑。
 - 客户端：`packages/client/src/localPlayer.ts`、`keyboardMovement.ts`、`gestures.ts`、`virtualJoystick.ts`、`pointer`/`input.ts`、`targeting.ts`、`autoAttack.ts`、`autoPickup.ts`、`questNavigation.ts`、`longRoute.ts`、`camera.ts`、`cameraRig` 相关。
 - 同步：`net.ts`、`interpolation.ts`（其他玩家/怪物显示时间线）。
@@ -39,5 +40,6 @@
 
 - [操作、触屏与镜头](controls-and-camera.md)
 - [自动战斗、自动拾取与导航](automation-and-navigation.md)
+- [玩家营建](../world/player-buildings.md)
 - [战斗规则](../combat/combat-rules.md)
 - [协议、快照与存档](../../overview/protocol-and-persistence.md)
