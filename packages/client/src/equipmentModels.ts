@@ -105,8 +105,14 @@ export function itemModelRef(id: ItemId): ItemModelRef {
     mat_plank: 'item_wood_log.glb', mat_plaster: 'item_pouch.glb', mat_stone: 'item_whetstone.glb',
     mat_brick: 'item_refined_iron.glb', mat_tile: 'item_old_book.glb', mat_iron: 'item_refined_iron.glb',
     mat_glass: 'item_bottle.glb', blueprint_ember: 'item_scroll.glb',
+    quench_sand: 'item_pouch.glb', unbind_voucher: 'item_scroll.glb', dragon_soul_crystal: 'item_rift_crystal.glb',
   };
   if (buildingMaterialModel[id]) return { file: buildingMaterialModel[id]! };
+  // 新增宝石与符文复用已有三色宝石和旧符文的落地模型，避免为换色新增重复构建产物。
+  const gem = /^gem_(purple|amber|cyan)_([123])$/.exec(id);
+  if (gem) return { file: `item_gem_${gem[1] === 'amber' ? 'red' : 'blue'}_${gem[2]}.glb` };
+  const rune = /^rune_(pierce|cooldown|bulwark|bloom|surge|execute|arcane)_([12])$/.exec(id);
+  if (rune) return { file: `item_rune_threat_${rune[2]}.glb` };
   return { file: `item_${id}.glb` };
 }
 

@@ -27,7 +27,13 @@ function setIconKey(item: ItemId): ItemId {
 }
 
 export function equipmentIcon(item: ItemId) {
-  if (isWolfGuard(item) || ITEMS[item].mining || ITEMS[item].forestry || ITEMS[item].runeDrop) return { file: item + '.webp' };
+  if (isWolfGuard(item) || ITEMS[item].mining || ITEMS[item].forestry || ITEMS[item].runeDrop) {
+    const gem = /^gem_(purple|amber|cyan)_([123])$/.exec(item);
+    if (gem) return { file: `gem_${gem[1] === 'amber' ? 'red' : gem[1] === 'cyan' ? 'green' : 'blue'}_${gem[2]}.webp` };
+    const rune = /^rune_(pierce|cooldown|bulwark|bloom|surge|execute|arcane)_([12])$/.exec(item);
+    if (rune) return { file: `rune_threat_${rune[2]}.webp` };
+    return { file: item + '.webp' };
+  }
   // 回城卷·归桥城使用绘制并裁到 64×64 的透明底 PNG 图标（紫色古朴符文）。
   if (item === 'return_scroll_capital') return { file: item + '.png' };
   const slot = ITEMS[item].slot;
