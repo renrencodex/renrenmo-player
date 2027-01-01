@@ -53,7 +53,8 @@ interface Action extends RestRecovery {
 
 function recoverAtRest(p: Player, rest: RestRecovery, now: number): void {
   if (now < rest.nextHeal) return;
-  const heal = Math.round(campHealPerSecond(p.maxHp, p.stats.campHealBonus) * 100) + (rest.healRemainder ?? 0);
+  const restBonus = 1 + (p.stats.bonus?.restEfficiency ?? 0);
+  const heal = Math.round(campHealPerSecond(p.maxHp, p.stats.campHealBonus) * restBonus * 100) + (rest.healRemainder ?? 0);
   p.hp = Math.min(p.maxHp, p.hp + Math.floor(heal / 100));
   rest.healRemainder = heal % 100;
   rest.nextHeal = now + 1000;

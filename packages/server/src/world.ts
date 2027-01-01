@@ -6535,6 +6535,11 @@ export class World {
     if (target.kind === 'player') {
       if ((target.curseUntil ?? 0) > now) amount = Math.max(1, Math.round(amount * 1.1));
       if ((target.vulnerableUntil ?? 0) > now) amount = Math.max(1, Math.round(amount * 1.2));
+      const lowGuard = target.stats.bonus?.lowHealthReduction ?? 0;
+      if (lowGuard > 0 && target.hp > 0 && target.hp <= target.maxHp * .4) {
+        const factor = attacker.kind === 'player' ? .5 : 1;
+        amount = Math.max(1, Math.round(amount * (1 - lowGuard * factor)));
+      }
     }
     // 绝绝子：濒死硬气的 1.5 秒内完全不吃伤害。
     if (target.kind === 'monster' && (target.laststandUntil ?? 0) > now) return 0;
