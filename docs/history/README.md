@@ -15,6 +15,7 @@
 | [`BALANCE_OVERVIEW.md`](plans/BALANCE_OVERVIEW.md) | v0.17.0 全量数值快照 | [玩家图鉴](../reference/player-catalog.md)、[成长测算](../reference/growth-balance.md) |
 | [`BLACKSMITH_ENHANCEMENT_PLAN.md`](plans/BLACKSMITH_ENHANCEMENT_PLAN.md) | 铁匠改为 +10 强化 | [铁匠强化与宝石](../features/progression/enhancement-and-gems.md) |
 | [`EQUIPMENT_SETS_PLAN.md`](plans/EQUIPMENT_SETS_PLAN.md) / [`EQUIPMENT_SETS_ACCEPTANCE.md`](plans/EQUIPMENT_SETS_ACCEPTANCE.md) / [`EQUIPMENT_SETS_INTEGRATION.md`](plans/EQUIPMENT_SETS_INTEGRATION.md) | 早期阶级套装设计与 PR 验收 | [装备、套装与九部位](../features/progression/equipment-and-sets.md)、[军衔套装](../features/progression/military-sets.md) |
+| [`EQUIPMENT_REWORK_PLAN.md`](plans/EQUIPMENT_REWORK_PLAN.md) | 装备系统全面升级（随机词条/符文/宝石/强化/套装/传奇觉醒，施工中） | 完成后迁入 `docs/features/progression/` |
 | [`MAGE_EQUIPMENT_SETS_PLAN.md`](plans/MAGE_EQUIPMENT_SETS_PLAN.md) | 法师阶级套装 | [装备、套装与九部位](../features/progression/equipment-and-sets.md) |
 | [`MAGE_WEAPONS_PLAN.md`](plans/MAGE_WEAPONS_PLAN.md) | 法师/游侠远程武器历史设计与验收 | [武器与枪械法杖](../features/progression/weapons-and-firearms.md) |
 | [`MONSTER_REWORK_PLAN.md`](plans/MONSTER_REWORK_PLAN.md) | 怪物全面重做方案（v1.63 已实现） | [怪物系统](../features/combat/monsters.md) |

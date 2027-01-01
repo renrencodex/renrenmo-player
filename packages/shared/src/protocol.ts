@@ -24,6 +24,7 @@ import type { CampRequest } from './forestry';
 import { readSmith } from './mining';
 import type { SmithRequest, WorkPose, Pickaxe } from './mining';
 import type { GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
+import type { BonusMap } from './bonusAffixes';
 import { ENHANCE_ERRORS } from './enhance';
 import type { EnhanceProblem } from './enhance';
 import type { Affix } from './affixes';
@@ -594,7 +595,7 @@ export type ServerMsg =
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;
-      equipmentEnhance?: EnhanceMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
+      equipmentBonus?: BonusMap; equipmentEnhance?: EnhanceMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
       equipRequestId?: number; discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }

@@ -2,7 +2,7 @@ import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { CharacterClass, BagStack, VillageAssets, TalentState, TalentSpecId } from '@mmo/shared';
-import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
+import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readBonusMap, readEnhanceMap, readEquipment, readRunePouch, readTalentState, sanitizeEnhance, sanitizeXp, MAX_LEVEL } from '@mmo/shared';
 import type { Affix, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
 import { DragonConflictError } from './dragonStore';
@@ -108,20 +108,20 @@ export async function writeLootTransfer(
   const talents = transfer.kind === 'talents' ? transfer : undefined;
   const skills = transfer.kind === 'skills' ? transfer : undefined;
   const reserveAttributes = talents ? `AND EXISTS (
-    SELECT 1 FROM characters WHERE id = $2 AND talent_revision = $40 AND class_id = $41
+    SELECT 1 FROM characters WHERE id = $2 AND talent_revision = $41 AND class_id = $42
       AND NOT profession_pending FOR UPDATE)`
     : skills ? `AND EXISTS (
-    SELECT 1 FROM characters WHERE id = $2 AND skill_revision = $44 AND class_id = $45
+    SELECT 1 FROM characters WHERE id = $2 AND skill_revision = $45 AND class_id = $46
       AND NOT profession_pending FOR UPDATE)` : '';
-  const addAttributes = talents ? `talent_spec = $42, talent_investment = $43::jsonb,
+  const addAttributes = talents ? `talent_spec = $43, talent_investment = $44::jsonb,
     talent_revision = talent_revision + 1,`
-    : skills ? `skill_ranks = $46::jsonb, skill_revision = skill_revision + 1,` : '';
+    : skills ? `skill_ranks = $47::jsonb, skill_revision = skill_revision + 1,` : '';
   const gear = readEquipment(state.equipment, state.weapon);
   // 两条路径共用快照列与参数编号，避免装备、任务等字段只在一种事务里保存。
   const snapshot = `x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
          weapon_gem = $36::text, pickaxe = COALESCE($37::text, pickaxe),
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
-         equipment_affixes = $28::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
+         equipment_affixes = $28::jsonb, equipment_bonus = $40::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
          xp = $15, quests = $16::jsonb, skill_ranks = $38::jsonb, skill_revision = $39,
          updated_at = now()`;
   const receipt = `SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM applied
@@ -212,6 +212,7 @@ export async function writeLootTransfer(
       transfer.kind === 'inventory' && transfer.returnedGear?.length ? JSON.stringify(transfer.returnedGear) : null,
       state.weaponGem ?? null, state.pickaxe ?? null,
       JSON.stringify(state.skillRanks ?? {}), state.skillRevision ?? 0,
+      JSON.stringify(readBonusMap(state.equipmentBonus, gear)),
       ...(talents ? [talents.revision, talents.classId, talents.spec, JSON.stringify(talents.investment)]
         : skills ? [null, null, null, null, skills.revision, skills.classId, JSON.stringify(skills.ranks)] : []),
     ],

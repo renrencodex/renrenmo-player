@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { defaultAppearance, emptyMap } from '@mmo/shared';
+import type { BonusAffix, ServerMsg } from '@mmo/shared';
+import { World } from '../src/world';
+import type { Connection } from '../src/world';
+
+class FakeConn implements Connection {
+  readonly messages: ServerMsg[] = [];
+  send(msg: ServerMsg): void { this.messages.push(msg); }
+  take(): ServerMsg[] { return this.messages.splice(0); }
+}
+
+describe('装备随机特殊属性的世界链路', () => {
+  it('进场下发、卸下回背包、再穿上都保留随机词条', () => {
+    const conn = new FakeConn();
+    const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1);
+    const bonus: BonusAffix[] = [{ family: 'lifePct', tier: 2 }, { family: 'attribute', tier: 1, attribute: 'strength' }];
+    const id = world.join('a', conn, 0, { x: 40.5, z: 40.5 }, undefined, {}, 'knight_blade_2', {
+      characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'knight',
+      equipment: { mainHand: 'knight_blade_2' }, equipmentBonus: { mainHand: bonus }, xp: 10000,
+    });
+    const inv = conn.messages.find((m): m is Extract<ServerMsg, { t: 'inv' }> => m.t === 'inv');
+    expect(inv?.equipmentBonus).toEqual({ mainHand: bonus });
+    expect(world.getPlayer(id)?.equipmentBonus).toEqual({ mainHand: bonus });
+
+    expect(world.unequip(id, 'mainHand', 'knight_blade_2')).toBe(true);
+    const afterUnequip = world.getPlayer(id)!;
+    expect(afterUnequip.equipmentBonus).toEqual({});
+    const index = afterUnequip.slots.findIndex((stack) => stack?.item === 'knight_blade_2');
+    expect(afterUnequip.slots[index]?.bonus).toEqual(bonus);
+
+    conn.take();
+    expect(world.equip(id, 'knight_blade_2', index, 1)).toBe(true);
+    expect(world.getPlayer(id)?.equipmentBonus).toEqual({ mainHand: bonus });
+    const newInv = conn.messages.find((m): m is Extract<ServerMsg, { t: 'inv' }> => m.t === 'inv');
+    expect(newInv?.equipmentBonus).toEqual({ mainHand: bonus });
+  });
+});

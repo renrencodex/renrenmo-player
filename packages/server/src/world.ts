@@ -54,7 +54,7 @@ import {
   armoredDamage, bagRoom, bagTotals, cloneSlots, combatStats, contractBoardPosition,
   lifestealHeal, thornsDamage, THORNS_ARMOR_BREAK_MS,
   equipFromBag, equipmentDrop, FIELD_LOOT,
-  putInBag, readAffixMap, readBag, readEquipment, sameAffixes, sortBag, swapBagSlots, takeFromBag, TREASURE_LOOT, unequipToBag,
+  putInBag, readAffixMap, readBag, readBonusMap, readEquipment, sameAffixes, sameBonusList, sortBag, swapBagSlots, takeFromBag, TREASURE_LOOT, unequipToBag,
   portalById, portals, teleportCost, TELEPORT_COOLDOWN_MS, TELEPORT_ITEM, TELEPORT_SIGIL_COST, CAPITAL_PORTAL_ID,
   buyProblem,
   DISCARD_COOLDOWN_MS, prepareDiscard, readDiscardRequestId,
@@ -186,7 +186,7 @@ import { applyTaunt, clearThreat, forgetThreat, isAttackedBy, threatSummary } fr
 import { BattleContributions } from './contributions';
 import type { Contribution } from './contributions';
 import type {
-  Appearance, CharacterProfile, ClientMsg, BagSlots, Equipment, EquipSlot, DiscardRequest, DiscardErrorReason, Affix, AffixMap,
+  Appearance, CharacterProfile, ClientMsg, BagSlots, Equipment, EquipSlot, DiscardRequest, DiscardErrorReason, Affix, AffixMap, BonusMap,
   EntityInfo,
   ContractOffer,
   ContractProgress,
@@ -285,6 +285,8 @@ export interface PlayerState {
   equipment: Equipment;
   /** 装备位词条必须和 equipment 一起交给存档，否则下线时会被写成空对象。 */
   equipmentAffixes: AffixMap;
+  /** 装备位随机特殊属性，与 equipment 一起存档。 */
+  equipmentBonus: BonusMap;
   /** 装备位强化等级和词条同理，必须随装备一起存档。 */
   equipmentEnhance: EnhanceMap;
   /** 符文袋；和背包一样只能由服务器改。 */
@@ -312,6 +314,7 @@ interface PlayerProfile extends CharacterProfile {
   slots?: BagSlots;
   equipment?: Equipment;
   equipmentAffixes?: AffixMap;
+  equipmentBonus?: BonusMap;
   equipmentEnhance?: EnhanceMap;
   runes?: RunePouch;
   characterId: number;
@@ -795,6 +798,7 @@ export class World {
           slots: cloneSlots(p.bag.slots),
           equipment: { ...p.equipment },
           equipmentAffixes: { ...p.equipmentAffixes },
+          equipmentBonus: { ...p.equipmentBonus },
           equipmentEnhance: { ...p.equipmentEnhance }, weaponGem: p.socket.gem, pickaxe: p.pickaxe,
           runes: { ...p.runes },
           weapon: p.equipment.mainHand ?? null,
@@ -895,6 +899,7 @@ export class World {
     const repairedBoard = refreshContractBoard(quests, characterId);
     refreshWeeklyBoard(quests.weekly, characterId, level);
     const equipmentAffixes = readAffixMap(profile?.equipmentAffixes, equipment);
+    const equipmentBonus = readBonusMap(profile?.equipmentBonus, equipment);
     const equipmentEnhance = readEnhanceMap(profile?.equipmentEnhance, equipment);
     const player: Player = {
       kind: 'player',
@@ -923,7 +928,7 @@ export class World {
       visiblePlayers: new Set(), observers: new Set(), viewRevision: 0, sentViewRevision: -1, monstersChanged: false,
       lastFrame: 0, nextKeyframe: 0,
       moveSeq: 0, requestedAt: now, publishedEquipment: { ...equipment }, publishedAffixes: { ...equipmentAffixes },
-      publishedEnhance: { ...equipmentEnhance }, socket: { gem }, publishedGem: gem,
+      publishedBonus: { ...equipmentBonus }, publishedEnhance: { ...equipmentEnhance }, socket: { gem }, publishedGem: gem,
       pickaxe, publishedPickaxe: pickaxe,
       mines: new Map(profile?.mines?.map(node => [node.id, { ...node }])),
 
@@ -986,6 +991,7 @@ export class World {
       runes: readRunePouch(profile?.runes),
       equipment,
       equipmentAffixes,
+      equipmentBonus,
       equipmentEnhance,
       setRuntime: {
         breakerSpreadReadyAt: 0, oathShield: 0, oathShieldUntil: 0, nextOathShieldAt: now,
@@ -1205,10 +1211,12 @@ export class World {
       const item = p.equipment[slot];
       if (!item || !ITEMS[item].set || canEquip(p.classId, p.publishedLevel, item, rank)) continue;
       removed++;
-      if (!unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, item, p.equipmentEnhance)) {
-        returnedGear.push({ item, count: 1, affixes: p.equipmentAffixes[slot], enhance: p.equipmentEnhance[slot] });
+      if (!unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, item, p.equipmentEnhance, p.socket, p.equipmentBonus)) {
+        returnedGear.push({ item, count: 1, affixes: p.equipmentAffixes[slot], bonus: p.equipmentBonus[slot],
+          enhance: p.equipmentEnhance[slot] });
         delete p.equipment[slot];
         delete p.equipmentAffixes[slot];
+        delete p.equipmentBonus[slot];
         delete p.equipmentEnhance[slot];
       }
       // 进入视野前排除无效部位，不发布其他尚未确认的变动。
@@ -1217,6 +1225,7 @@ export class World {
       p.publishedEquipment = published;
       delete p.publishedEnhance[slot];
       delete p.publishedAffixes[slot];
+      delete p.publishedBonus[slot];
     }
     if (!removed) return false;
     p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, talentEffects(p.classId, p.talents).armorPct);
@@ -3923,7 +3932,7 @@ export class World {
     }
     const mainBefore = p.equipment.mainHand;
     if (p.dead || p.lootWrites || !canEquip(p.classId, p.publishedLevel, item, p.military?.rank) ||
-      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance, p.socket)) {
+      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance, p.socket, p.equipmentBonus)) {
       if (requestId !== undefined) p.conn.send({ t: 'equipError', requestId,
         reason: p.dead ? 'dead' : p.lootWrites ? 'busy' : 'unavailable' });
       return false;
@@ -3942,7 +3951,7 @@ export class World {
     const p = this.players.get(id);
     const mainBefore = p?.equipment.mainHand;
     if (!p || p.dead || p.lootWrites ||
-      !unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, expected, p.equipmentEnhance, p.socket)) return false;
+      !unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, expected, p.equipmentEnhance, p.socket, p.equipmentBonus)) return false;
     if (p.returnCast) this.cancelReturnCast(p, '换装打断了回城卷引导。');
     this.cancelCast(p.id);
     this.cancelReload(p);
@@ -3966,7 +3975,8 @@ export class World {
     sortBag(p.bag);
     if (before.length === p.bag.slots.length && p.bag.slots.every((slot, i) =>
       before[i]?.item === slot?.item && before[i]?.count === slot?.count &&
-      before[i]?.gem === slot?.gem && (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0) && sameAffixes(before[i]?.affixes, slot?.affixes))) {
+      before[i]?.gem === slot?.gem && (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0) &&
+      sameAffixes(before[i]?.affixes, slot?.affixes) && sameBonusList(before[i]?.bonus, slot?.bonus))) {
       this.sendInventory(p);
     } else this.commitInventory(p);
   }
@@ -7317,8 +7327,10 @@ export class World {
         this.checkpoint(p);
       }
       if (gearChanged || EQUIP_SLOTS.some(slot => !sameAffixes(p.equipmentAffixes[slot], p.publishedAffixes[slot])
+        || !sameBonusList(p.equipmentBonus[slot], p.publishedBonus[slot])
         || (p.equipmentEnhance[slot] ?? 0) !== (p.publishedEnhance[slot] ?? 0))) {
         p.publishedAffixes = { ...p.equipmentAffixes };
+        p.publishedBonus = { ...p.equipmentBonus };
         p.publishedEnhance = { ...p.equipmentEnhance };
         p.stats = combatStats(p.equipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct);
         this.syncSetRuntime(p, this.clock);
@@ -7504,6 +7516,7 @@ export class World {
       ...(p.socket.gem && { weaponGem: p.socket.gem }),
       ...(equip?.confirmed !== undefined ? { equipRequestId: equip.confirmed } : {}),
       ...(Object.keys(p.equipmentAffixes).length ? { equipmentAffixes: { ...p.equipmentAffixes } } : {}),
+      ...(Object.keys(p.equipmentBonus).length ? { equipmentBonus: { ...p.equipmentBonus } } : {}),
       ...(Object.keys(p.equipmentEnhance).length ? { equipmentEnhance: { ...p.equipmentEnhance } } : {}),
       ...(Object.keys(p.runes).length ? { runes: { ...p.runes } } : {}),
       ...(p.diedInPvp ? { lostInPvp: true } : {}), ...(p.discarded ? { discarded: p.discarded } : {}),

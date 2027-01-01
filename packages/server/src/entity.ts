@@ -4,7 +4,7 @@ import type {
   MonsterCastInfo, MonsterKind, MonsterSkillDef, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
   DiscardReceipt, CombatMotion, ThreatTable, WarehouseBagChange,
 } from '@mmo/shared';
-import type { Affix, AffixMap, RunePouch } from '@mmo/shared';
+import type { Affix, AffixMap, BonusMap, RunePouch } from '@mmo/shared';
 import type { BattleContributions } from './contributions';
 import type { DragonReward } from './dragonChallenge';
 import type { MonsterHabitat } from './monsterSpawns';
@@ -247,11 +247,14 @@ export interface Player extends EntityBase {
   equipment: Equipment;
   /** 装备位的随机词条，与 equipment 平行保存。 */
   equipmentAffixes: AffixMap;
+  /** 装备位的随机特殊属性，与 equipment 平行保存。 */
+  equipmentBonus: BonusMap;
   /** 装备位的铁匠强化等级，与 equipment 平行保存。 */
   equipmentEnhance: import('@mmo/shared').EnhanceMap;
   publishedEquipment: Equipment;
   /** 已对外发布的词条快照，用来判断是否需要重算战斗属性。 */
   publishedAffixes: AffixMap;
+  publishedBonus: BonusMap;
   publishedEnhance: import('@mmo/shared').EnhanceMap;
   /** 站定起点；移动、寻路、翻滚、震退和换武器时重置。 */
   staffStillSince: number;

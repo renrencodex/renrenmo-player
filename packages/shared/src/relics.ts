@@ -42,10 +42,11 @@ export function warehouseTransfer(bag: Bag, bank: Bag, r: WarehouseRequest): { b
   const source = r.index === undefined ? null : from.slots[r.index];
   if (r.item !== 'gold' && (source?.item !== r.item || sanitizeEnhance(source?.enhance) !== (r.expectedEnhance ?? 0))) return null;
   const affixes = source?.affixes?.length ? source.affixes : undefined;
+  const bonus = source?.bonus?.length ? source.bonus : undefined;
   const enhance = sanitizeEnhance(source?.enhance);
-  if ((affixes || enhance) && r.count !== 1) return null;
+  if ((affixes || bonus || enhance) && r.count !== 1) return null;
   if (bagRoom(to, r.item, enhance) < r.count || !takeFromBag(from, r.item, r.count, r.index)) return null;
-  if (putInBag(to, r.item, r.count, affixes, enhance, source?.gem) !== r.count) return null;
+  if (putInBag(to, r.item, r.count, affixes, enhance, source?.gem, bonus) !== r.count) return null;
   return next;
 }
 export interface MeritOffer { id: string; cost: number; items: { item: ItemId; count: number }[] }
