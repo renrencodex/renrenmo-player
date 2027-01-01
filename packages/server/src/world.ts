@@ -2105,6 +2105,7 @@ export class World {
     const baseCount = tier <= 3 ? 2 : tier <= 6 ? 1 : 2;
     if (sand && putInBag(nextBag, 'quench_sand', sand) !== sand) return false;
     if (putInBag(nextBag, base, baseCount) !== baseCount) return false;
+    if (def.quality === 'legendary' && putInBag(nextBag, 'dragon_soul_crystal', 1) !== 1) return false;
     p.bag = nextBag;
     p.runes = pouch;
     this.commitInventory(p);
@@ -2638,7 +2639,9 @@ export class World {
       return this.weeklyError(p, offerId, 'notReady');
     }
     const ember = reward.ember + (clear ? WEEKLY_CLEAR_EMBER : 0);
+    const soul = reward.xp > 0 && this.bonusRandom ? 1 : 0;
     if (bagRoom(rewardBag, 'battle_sigil') < reward.sigils) return this.weeklyError(p, offerId, 'bagFull');
+    if (soul && putInBag(rewardBag, 'dragon_soul_crystal', soul) !== soul) return this.weeklyError(p, offerId, 'bagFull');
     rewardBag.gold += reward.gold;
     putInBag(rewardBag, 'battle_sigil', reward.sigils);
     if (ember > 0 && putInBag(rewardBag, 'dragon_ember', ember) !== ember) return this.weeklyError(p, offerId, 'bagFull');
@@ -7854,6 +7857,7 @@ export class World {
     give('gold', reward.gold);
     give('battle_sigil', reward.sigils);
     give('dragon_ember', reward.embers);
+    if (reward.xp > 0 && this.bonusRandom) give('dragon_soul_crystal', 1);
     for (const { item, count } of reward.items) give(item, count);
     if (reward.story && onDragonChapter(p)) p.quests.storyCount++;
     if (reward.equipment) give(reward.equipment, 1, reward.equipmentAffixes);
