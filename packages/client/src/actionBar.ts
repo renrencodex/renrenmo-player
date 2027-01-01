@@ -1,5 +1,5 @@
-import { firearmProblem, skillForClass, isRangerShot, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS } from '@mmo/shared';
-import type { FirearmState, Inventory, ItemId, SkillId, CharacterClass } from '@mmo/shared';
+import { firearmProblem, skillForClass, isRangerShot, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS, effectiveSkill, skillRankOf } from '@mmo/shared';
+import type { FirearmState, Inventory, ItemId, SkillId, CharacterClass, SkillLevelStateMessage } from '@mmo/shared';
 import { ACTION_DRAG_TYPE, ACTION_SLOT_COUNT, defaultBindings, readBinding, readBindings, swapBindings } from './actionBindings';
 import type { ActionBinding } from './actionBindings';
 import { itemIcon, uiIcon, uiText, updateText } from './ui';
@@ -106,6 +106,7 @@ export class ActionBar {
   private classId: CharacterClass = 'adventurer';
   /** 未收到天赋状态前不做已学校验，避免旧规则房间无法使用技能。 */
   private learned: Set<SkillId> | null = null;
+  private skillRanks: SkillLevelStateMessage['ranks'] = {};
   private dragFrom: number | undefined;
   private selected = 0;
   private pending: ActionBinding | undefined;
@@ -198,6 +199,14 @@ export class ActionBar {
     return this.learned === null || this.learned.has(binding.id);
   }
 
+  setSkillLevels(state: SkillLevelStateMessage): void {
+    this.skillRanks = state.ranks;
+    this.render();
+    if (this.editor.open) this.renderEditor();
+  }
+  private effectiveSkillOf(id: SkillId) {
+    return effectiveSkill(id, skillRankOf(this.skillRanks, id));
+  }
   /** 服务器确认天赋状态后，自动清掉存档里尚未学习的职业技能绑定。 */
   setLearnedSkills(learned: readonly SkillId[]): void {
     this.learned = new Set(learned);
@@ -253,9 +262,13 @@ export class ActionBar {
 
   private baseTitle(index: number, binding: ActionBinding | null | undefined): string {
     if (!binding) return `${keyFor(index)} · 空快捷格，点击设置`;
-    const description = binding.kind === 'skill'
-      ? skillDescription(binding.id, this.pistol) + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].rageCost ? `消耗 ${SKILLS[binding.id].rageCost} 怒气。` : ''}${SKILLS[binding.id].holyCost ? `消耗 ${SKILLS[binding.id].holyCost} 圣能。` : ''}${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : ''}`
-      : ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '');
+    let description: string;
+    if (binding.kind === 'skill') {
+      const eff = this.effectiveSkillOf(binding.id);
+      description = skillDescription(binding.id, this.pistol) + (eff.focusCost ? ` 消耗 ${eff.focusCost} 专注。` : '') + (eff.manaCost ? ` 消耗 ${eff.manaCost} 法力。` : '') + ` ${eff.rank} 级（${SKILLS[binding.id].level} 级解锁），冷却 ${Math.round(eff.cooldownMs / 100) / 10} 秒。${eff.rageCost ? `消耗 ${eff.rageCost} 怒气。` : ''}${eff.holyCost ? `消耗 ${eff.holyCost} 圣能。` : ''}${eff.cost ? `消耗 ${eff.cost} 战技徽记。` : ''}`;
+    } else {
+      description = ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '');
+    }
     return `${keyFor(index)} · ${this.label(binding)} ${description} `;
   }
   activate(index: number): void {
@@ -391,7 +404,10 @@ export class ActionBar {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'action-editor-choice';
         const text = uiText('action-editor-choice-text', '');
         text.append(uiText('action-editor-choice-name', option ? this.label(option) : '清空此格'));
-        if (option?.kind === 'skill') text.append(uiText('action-choice-level', `${SKILLS[option.id].level} 级 · ${SKILLS[option.id].cooldownMs / 1000} 秒冷却`));
+        if (option?.kind === 'skill') {
+          const eff = this.effectiveSkillOf(option.id);
+          text.append(uiText('action-choice-level', `${eff.rank} 级 · 冷却 ${Math.round(eff.cooldownMs / 100) / 10} 秒 · ${SKILLS[option.id].level} 级解锁`));
+        }
         b.append(option ? bindingIcon(option) : uiText('action-editor-empty-icon', '×'), text);
         b.onclick = () => { this.bindings[this.selected] = option; this.save(); this.render(); this.renderEditor(); };
         choices.append(b);

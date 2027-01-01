@@ -27,7 +27,7 @@ import type { GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from '
 import { ENHANCE_ERRORS } from './enhance';
 import type { EnhanceProblem } from './enhance';
 import type { Affix } from './affixes';
-import { isSkillId, MAX_LEVEL } from './progression';
+import { isSkillId, MAX_LEVEL, SKILL_IDS, SKILL_MAX_RANK } from './progression';
 import type { ActiveEffect, ActionSkillId, SkillId, SkillState, CombatMotion, SkillErrorReason, SkillBusyReason, SkillRanks, UltimateId } from './progression';
 import type { BossCast, BossStatus, MonsterCastInfo, MonsterKind, MonsterZoneInfo } from './monsters';
 import type { MonsterAffixId } from './monsterSkills';
@@ -383,9 +383,8 @@ export type ClientMsg =
   | ({ t: 'chooseCharacter' } & CharacterProfile)
   | { t: 'changeAppearance'; appearance: Appearance }
   | { t: 'skill'; skill: SkillId; direction?: Point }
-  /** 技能升级与重置：技能点由等级获得，重置消耗金币。 */
-  | { t: 'upgradeSkill'; requestId: number; revision: number; skill: SkillId }
-  | { t: 'resetSkills'; requestId: number; revision: number }
+  /** 技能方案：一次提交整份草稿，服务端校验点数与解锁等级；降低已保存技能时收一次重置金币。 */
+  | { t: 'applySkillPlan'; requestId: number; revision: number; ranks: SkillRanks }
   /** 30 级终极技能；方向用于需要瞄准的技能。 */
   | { t: 'ultimate'; direction?: Point }
   | { t: 'cancelCast'; castId: number }
@@ -772,15 +771,19 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
         ? { t: 'enhance', id: m.id, index: m.index, item: m.item, target: m.target as number,
           mode: m.mode, requestId: m.requestId,
           ...(isGem(m.gem) && { gem: m.gem }) } : null;
-    case 'upgradeSkill':
+    case 'applySkillPlan': {
       if (Object.keys(m).length !== 4 || !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
         !Number.isSafeInteger(m.revision) || (m.revision as number) < 0 || (m.revision as number) > 2047 ||
-        !isSkillId(m.skill)) return null;
-      return { t: 'upgradeSkill', requestId: m.requestId as number, revision: m.revision as number, skill: m.skill };
-    case 'resetSkills':
-      if (Object.keys(m).length !== 3 || !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
-        !Number.isSafeInteger(m.revision) || (m.revision as number) < 0 || (m.revision as number) > 2047) return null;
-      return { t: 'resetSkills', requestId: m.requestId as number, revision: m.revision as number };
+        !m.ranks || typeof m.ranks !== 'object' || Array.isArray(m.ranks)) return null;
+      const entries = Object.entries(m.ranks as Record<string, unknown>);
+      if (entries.length > SKILL_IDS.length) return null;
+      const ranks: Partial<Record<SkillId, number>> = {};
+      for (const [skill, rank] of entries) {
+        if (!isSkillId(skill) || typeof rank !== 'number' || !Number.isSafeInteger(rank) || rank < 1 || rank > SKILL_MAX_RANK) return null;
+        if (rank > 1) ranks[skill] = rank;
+      }
+      return { t: 'applySkillPlan', requestId: m.requestId as number, revision: m.revision as number, ranks };
+    }
     case 'ultimate': {
       if (m.direction === undefined) return Object.keys(m).length === 1 ? { t: 'ultimate' } : null;
       const d = m.direction as Record<string, unknown>;

@@ -226,7 +226,6 @@ export class BagPanel {
     body.append(character, pack, this.talents.element, this.skills.element);
     this.talents.element.hidden = true;
     this.skills.element.hidden = true;
-    this.talents.onBindSkill = id => this.onBindSkill?.(id);
     this.skills.onBindSkill = id => this.onBindSkill?.(id);
     this.detail.setAttribute('aria-live', 'polite');
     this.forgeReturn.hidden = true;
@@ -309,6 +308,7 @@ export class BagPanel {
     this.classId = state.classId;
     this.talentAvailable = state.available;
     this.talents.update(state);
+    this.skills?.setTalentInvestment(state.investment);
     this.updateTalentButton();
   }
   private updateTalentButton(): void {
@@ -418,6 +418,7 @@ export class BagPanel {
     if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }) &&
       matchesEquipped(gear, affixes, enhances, selected, { gem })) this.choice = undefined;
     this.bag = bag;
+    this.skills?.setGold(bag.gold);
     this.gear = gear;
     this.affixes = affixes; this.gem = gem;
     this.runes = runes;

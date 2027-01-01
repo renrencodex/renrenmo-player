@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { attributeAccuracy, attributeStats, autoAttributesForLevel, monsterHitPercent, sumAttributes, learnedSkills, talentEffects, talentAvailable, talentSpent, talentPointsForLevel, nodeRank, dominantTalentSpec, learnTalentProblem, autoLearnTalentState, EMPTY_TALENT_STATE, readSkillRanks, skillPointsSpent, skillPointsAvailable, skillUpgradeProblem, upgradeSkillRanks, skillResetCost, effectiveSkill, skillMastery, skillRankOf, ultimateForClass, isUltimateId, ARCANE_CHARGE_MAX, ULTIMATE_LEVEL, ULTIMATE_CHARGE_MAX, REVIVE_RANGE, REVIVE_CAST_MS, REVIVE_HEAL_FRACTION, REVIVE_INVULNERABLE_MS, REVIVE_WINDOW_MS, RAGE_MAX, HOLY_MAX, RAGE_GAIN_ATTACK, RAGE_GAIN_SKILL, RAGE_GAIN_HIT_TAKEN, HOLY_GAIN_ATTACK, HOLY_GAIN_SKILL, HOLY_GAIN_HIT_TAKEN, HOLY_GAIN_BLOCK, ULTIMATE_GAIN_HIT, ULTIMATE_GAIN_SKILL, ULTIMATE_GAIN_DAMAGE_TAKEN, ULTIMATE_GAIN_KILL } from '@mmo/shared';
+import { attributeAccuracy, attributeStats, autoAttributesForLevel, monsterHitPercent, sumAttributes, learnedSkills, talentEffects, talentAvailable, talentSpent, talentPointsForLevel, nodeRank, dominantTalentSpec, learnTalentProblem, autoLearnTalentState, EMPTY_TALENT_STATE, readSkillRanks, skillPointsSpent, skillPointsAvailable, normalizeSkillRanks, skillPlanProblem, skillPlanLowered, skillResetCost, effectiveSkill, skillMastery, skillRankOf, ultimateForClass, isUltimateId, ARCANE_CHARGE_MAX, ULTIMATE_LEVEL, ULTIMATE_CHARGE_MAX, REVIVE_RANGE, REVIVE_CAST_MS, REVIVE_HEAL_FRACTION, REVIVE_INVULNERABLE_MS, REVIVE_WINDOW_MS, RAGE_MAX, HOLY_MAX, RAGE_GAIN_ATTACK, RAGE_GAIN_SKILL, RAGE_GAIN_HIT_TAKEN, HOLY_GAIN_ATTACK, HOLY_GAIN_SKILL, HOLY_GAIN_HIT_TAKEN, HOLY_GAIN_BLOCK, ULTIMATE_GAIN_HIT, ULTIMATE_GAIN_SKILL, ULTIMATE_GAIN_DAMAGE_TAKEN, ULTIMATE_GAIN_KILL } from '@mmo/shared';
 import type { TalentState, TalentStateMessage, AttributeAllocation, SkillRanks, SkillLevelStateMessage, ActionSkillId } from '@mmo/shared';
 import { MilitaryService } from './militaryService';
 import type { Results } from './military';
@@ -2384,7 +2384,7 @@ export class World {
     this.sendSkillLevels(p, requestId);
   }
 
-  upgradeSkill(id: number, msg: import('@mmo/shared').ClientMsg & { t: 'upgradeSkill' }, now = this.clock): void {
+  applySkillPlan(id: number, msg: import('@mmo/shared').ClientMsg & { t: 'applySkillPlan' }, now = this.clock): void {
     const p = this.players.get(id);
     if (!p || p.disconnectedUntil !== null) return;
     const { conn } = p, { requestId } = msg;
@@ -2394,49 +2394,29 @@ export class World {
     if (this.skillLevelBusy(p, now, reject)) return;
     if (msg.revision !== p.skillRevision) {
       this.sendSkillLevels(p);
-      return reject('技能状态已变化，请重新升级。');
+      return reject('技能状态已变化，请重新确认加点。');
     }
-    const problem = skillUpgradeProblem(p.classId, p.publishedLevel, p.skillRanks, msg.skill);
+    const problem = skillPlanProblem(p.classId, p.publishedLevel, p.skillRanks, msg.ranks);
     if (problem) return reject(problem);
-    const nextRanks = upgradeSkillRanks(p.classId, p.skillRanks, msg.skill);
+    const nextRanks = normalizeSkillRanks(p.classId, msg.ranks);
+    const lowered = skillPlanLowered(p.classId, p.skillRanks, nextRanks);
+    const cost = lowered ? skillResetCost(p.publishedLevel) : 0;
+    if (cost > 0 && !takeFromBag(p.bag, 'gold', cost)) {
+      return reject(`金币不足，调整已降低的技能需要 ${cost} 金币。`);
+    }
     const nextRevision = p.skillRevision + 1;
     this.transferLoot(p, { kind: 'skills', classId: p.classId, revision: p.skillRevision, ranks: nextRanks as Record<string, number> }, now,
       (_id, _at, conflict, skillConflict) => {
         if (conflict || skillConflict) {
+          if (cost > 0) {
+            p.bag.gold += cost;
+            this.sendInventory(p);
+          }
           this.sendSkillLevels(p);
-          reject('技能状态已变化，请重新升级。');
+          reject('技能状态已变化，请重新确认加点。');
           return;
         }
         this.applySkillRanks(p, nextRanks, nextRevision, p.conn === conn ? requestId : undefined);
-      });
-  }
-
-  resetSkills(id: number, msg: import('@mmo/shared').ClientMsg & { t: 'resetSkills' }, now = this.clock): void {
-    const p = this.players.get(id);
-    if (!p || p.disconnectedUntil !== null) return;
-    const { conn } = p, { requestId } = msg;
-    if (requestId <= (this.skillRequests.get(conn) ?? 0)) return;
-    this.skillRequests.set(conn, requestId);
-    const reject = (text: string) => { if (p.conn === conn) conn.send({ t: 'skillLevelError', requestId, text }); };
-    if (this.skillLevelBusy(p, now, reject)) return;
-    if (msg.revision !== p.skillRevision) {
-      this.sendSkillLevels(p);
-      return reject('技能状态已变化，请重新升级。');
-    }
-    if (skillPointsSpent(p.classId, p.skillRanks) <= 0) return reject('当前没有已投入的技能点。');
-    const cost = skillResetCost(p.publishedLevel);
-    if (!takeFromBag(p.bag, 'gold', cost)) return reject(`金币不足，重置技能需要 ${cost} 金币。`);
-    const nextRevision = p.skillRevision + 1;
-    this.transferLoot(p, { kind: 'skills', classId: p.classId, revision: p.skillRevision, ranks: {} }, now,
-      (_id, _at, conflict, skillConflict) => {
-        if (conflict || skillConflict) {
-          p.bag.gold += cost;
-          this.sendInventory(p);
-          this.sendSkillLevels(p);
-          reject('技能状态已变化，请重新升级。');
-          return;
-        }
-        this.applySkillRanks(p, {}, nextRevision, p.conn === conn ? requestId : undefined);
       });
   }
 

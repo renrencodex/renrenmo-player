@@ -713,11 +713,8 @@ async function main(): Promise<void> {
         case 'skill':
           if (client.player) world.useSkill(client.player.playerId, msg.skill, now, msg.direction);
           break;
-        case 'upgradeSkill':
-          if (client.player) world.upgradeSkill(client.player.playerId, msg, now);
-          break;
-        case 'resetSkills':
-          if (client.player) world.resetSkills(client.player.playerId, msg, now);
+        case 'applySkillPlan':
+          if (client.player) world.applySkillPlan(client.player.playerId, msg, now);
           break;
         case 'ultimate':
           if (client.player) world.useUltimate(client.player.playerId, now, msg.direction);

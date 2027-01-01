@@ -483,20 +483,36 @@ export function skillPointsAvailable(classId: CharacterClass, level: number, ran
   return Math.max(0, skillPointsForLevel(level) - skillPointsSpent(classId, ranks));
 }
 
-export function skillUpgradeProblem(classId: CharacterClass, level: number, ranks: SkillRanks, skill: SkillId): string | undefined {
-  if (!isClassSkill(classId, skill)) return '该技能不属于当前职业。';
-  if (SKILLS[skill].level > level) return `${SKILLS[skill].name}需要 ${SKILLS[skill].level} 级解锁。`;
-  if (skillRankOf(ranks, skill) >= SKILL_MAX_RANK) return `${SKILLS[skill].name}已满级。`;
-  if (skillPointsAvailable(classId, level, ranks) <= 0) return '技能点不足。';
-  return undefined;
+/** 规范化草稿或存档加点：只保留本职业技能中 2 级及以上的项。 */
+export function normalizeSkillRanks(classId: CharacterClass, ranks: SkillRanks): SkillRanks {
+  const out: Partial<Record<SkillId, number>> = {};
+  for (const skill of CLASS_SKILLS[classId]) {
+    const rank = ranks[skill];
+    if (typeof rank === 'number' && Number.isSafeInteger(rank) && rank > 1) out[skill] = Math.min(SKILL_MAX_RANK, rank);
+  }
+  return out;
 }
 
-export function upgradeSkillRanks(_classId: CharacterClass, ranks: SkillRanks, skill: SkillId): SkillRanks {
-  const next = { ...ranks };
-  const rank = skillRankOf(ranks, skill);
-  if (rank >= SKILL_MAX_RANK) return next;
-  next[skill] = rank + 1;
-  return next;
+/** 草稿加点相对已保存加点是否有变化。 */
+export function skillPlanChanged(classId: CharacterClass, current: SkillRanks, next: SkillRanks): boolean {
+  return CLASS_SKILLS[classId].some(skill => skillRankOf(current, skill) !== skillRankOf(next, skill));
+}
+
+/** 新加点是否降低了任一已保存的技能；降低时确认需要一次性重置金币。 */
+export function skillPlanLowered(classId: CharacterClass, current: SkillRanks, next: SkillRanks): boolean {
+  return CLASS_SKILLS[classId].some(skill => skillRankOf(next, skill) < skillRankOf(current, skill));
+}
+
+/** 服务端校验整份技能分配：职业、解锁等级、等级上限、总点数和是否真的有变化。 */
+export function skillPlanProblem(classId: CharacterClass, level: number, current: SkillRanks, next: SkillRanks): string | undefined {
+  for (const [key, raw] of Object.entries(next)) {
+    if (!isSkillId(key) || !isClassSkill(classId, key)) return '技能分配包含无效技能。';
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 1 || raw > SKILL_MAX_RANK) return '技能等级无效。';
+    if (raw > 1 && SKILLS[key].level > level) return `${SKILLS[key].name}需要 ${SKILLS[key].level} 级解锁。`;
+  }
+  if (skillPointsSpent(classId, next) > skillPointsForLevel(level)) return '技能点不足。';
+  if (!skillPlanChanged(classId, current, next)) return '技能分配没有变化。';
+  return undefined;
 }
 
 /** 主动重置技能点的金币费用，随等级递增。 */

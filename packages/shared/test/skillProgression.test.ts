@@ -3,8 +3,8 @@ import {
   ARCANE_CHARGE_MAX, CHARACTER_CLASSES, CLASS_NAMES, CLASS_SKILLS, SKILLS, SKILL_IDS, SKILL_MAX_RANK,
   ULTIMATES, ULTIMATE_CHARGE_MAX, ULTIMATE_LEVEL, effectiveSkill, isNativeClassItem, learnedSkills,
   readSkillRanks, skillMastery, skillPointsAvailable, skillPointsForLevel, skillPointsSpent, skillRankOf,
-  skillRankRuleText, skillResetCost, skillUpgradeProblem, ultimateForClass, upgradeSkillRanks,
-  canEquipClass, combatStats,
+  skillRankRuleText, skillResetCost, skillPlanProblem, skillPlanChanged, skillPlanLowered, normalizeSkillRanks,
+  ultimateForClass, canEquipClass, combatStats, decodeClientMsg,
 } from '../src';
 
 describe('技能点与技能等级', () => {
@@ -35,17 +35,37 @@ describe('技能点与技能等级', () => {
     expect(skillRankOf(ranks, 'blink')).toBe(1);
   });
 
-  it('升级校验职业、解锁等级、上限与点数；重置按等级收金币', () => {
+  it('整份方案校验职业、解锁等级、上限、点数与变化；降低已保存技能才需重置金币', () => {
     const ranks = {};
-    expect(skillUpgradeProblem('mage', 1, ranks, 'fireBolt')).toContain('2 级');
-    expect(skillUpgradeProblem('mage', 2, ranks, 'blink')).toContain('10 级');
-    expect(skillUpgradeProblem('mage', 2, ranks, 'charge')).toContain('不属于');
-    const upgraded = upgradeSkillRanks('mage', ranks, 'fireBolt');
-    expect(upgraded.fireBolt).toBe(2);
-    const maxed = { frostBolt: 5 };
-    expect(skillUpgradeProblem('mage', 30, maxed, 'frostBolt')).toContain('已满级');
+    expect(skillPlanProblem('mage', 1, ranks, { fireBolt: 2 })).toContain('2 级');
+    expect(skillPlanProblem('mage', 2, ranks, { blink: 2 })).toContain('10 级');
+    expect(skillPlanProblem('mage', 2, ranks, { charge: 2 })).toContain('无效');
+    expect(skillPlanProblem('mage', 2, ranks, { fireBolt: 6 })).toContain('无效');
+    expect(skillPlanProblem('mage', 2, ranks, { fireBolt: 3 })).toContain('技能点不足');
+    expect(skillPlanProblem('mage', 2, ranks, { fireBolt: 1 })).toContain('没有变化');
+    expect(skillPlanProblem('mage', 2, ranks, { fireBolt: 2 })).toBeUndefined();
+    expect(skillPlanProblem('mage', 30, { fireBolt: 2 }, { frostBolt: 2 })).toBeUndefined();
+    expect(normalizeSkillRanks('mage', { fireBolt: 1, frostBolt: 3, charge: 4 })).toEqual({ frostBolt: 3 });
+    expect(skillPlanChanged('mage', { fireBolt: 2 }, { fireBolt: 2 })).toBe(false);
+    expect(skillPlanChanged('mage', { fireBolt: 2 }, { fireBolt: 3 })).toBe(true);
+    expect(skillPlanLowered('mage', { fireBolt: 2 }, { fireBolt: 2, frostBolt: 3 })).toBe(false);
+    expect(skillPlanLowered('mage', { fireBolt: 2 }, { fireBolt: 1, frostBolt: 3 })).toBe(true);
+    expect(skillPlanLowered('mage', { fireBolt: 3 }, { fireBolt: 1 })).toBe(true);
     expect(skillResetCost(10)).toBeLessThan(skillResetCost(30));
     expect(skillResetCost(30)).toBeGreaterThanOrEqual(800);
+  });
+
+  it('技能方案协议只接受合法技能编号、1–5 级和紧凑字段', () => {
+    const valid = { t: 'applySkillPlan', requestId: 1, revision: 2, ranks: { fireBolt: 3 } };
+    expect(decodeClientMsg(JSON.stringify(valid))).toEqual(valid);
+    expect(decodeClientMsg(JSON.stringify({ ...valid, ranks: { fireBolt: 1 } }))).toEqual({ ...valid, ranks: {} });
+    for (const bad of [
+      { ...valid, ranks: [] }, { ...valid, ranks: null }, { ...valid, ranks: { nope: 2 } },
+      { ...valid, ranks: { fireBolt: 0 } }, { ...valid, ranks: { fireBolt: 6 } }, { ...valid, ranks: { fireBolt: 2.5 } },
+      { ...valid, requestId: 0 }, { ...valid, revision: -1 }, { ...valid, extra: true },
+    ]) expect(decodeClientMsg(JSON.stringify(bad))).toBeNull();
+    expect(decodeClientMsg(JSON.stringify({ t: 'upgradeSkill', requestId: 1, revision: 0, skill: 'fireBolt' }))).toBeNull();
+    expect(decodeClientMsg(JSON.stringify({ t: 'resetSkills', requestId: 1, revision: 0 }))).toBeNull();
   });
 
   it('技能每级提高效果并缩短冷却，3/5 级质变影响范围、目标或持续时间', () => {

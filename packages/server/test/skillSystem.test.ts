@@ -37,69 +37,82 @@ function refresh(p: Player) {
 }
 
 describe('技能等级与技能点', () => {
-  it('升级消耗技能点并提高效果、缩短冷却；重复请求和过期版本被拒绝', () => {
+  it('一次确认整份方案：批量升级只扣技能点并提高效果、缩短冷却；重复请求和过期版本被拒绝', () => {
     const { world, id, p, messages } = setup('adventurer', 30);
     const now = REGEN_DELAY_MS + 10;
-    world.upgradeSkill(id, { t: 'upgradeSkill', requestId: 1, revision: 0, skill: 'battleShout' }, now);
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 1, revision: 0, ranks: { battleShout: 2, rend: 3 } }, now);
     expect(p.skillRanks.battleShout).toBe(2);
+    expect(p.skillRanks.rend).toBe(3);
     expect(p.skillRevision).toBe(1);
+    expect(p.bag.gold).toBe(0);
     const state = messages.find((m): m is Extract<ServerMsg, { t: 'skillLevelState' }> =>
       m.t === 'skillLevelState' && m.requestId === 1)!;
-    expect(state).toMatchObject({ classId: 'adventurer', revision: 1, spent: 1, available: 28 });
+    expect(state).toMatchObject({ classId: 'adventurer', revision: 1, spent: 3, available: 26 });
     const eff = world['skillEff'](p, 'battleShout');
     expect(eff.cooldownMs).toBeLessThan(SKILLS.battleShout.cooldownMs);
     expect(eff.durationMs).toBeGreaterThanOrEqual(SKILLS.battleShout.durationMs);
 
     messages.length = 0;
-    world.upgradeSkill(id, { t: 'upgradeSkill', requestId: 1, revision: 1, skill: 'battleShout' }, now);
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 1, revision: 1, ranks: { battleShout: 3 } }, now);
     expect(messages.filter(m => m.t === 'skillLevelState')).toHaveLength(0);
-    world.upgradeSkill(id, { t: 'upgradeSkill', requestId: 2, revision: 0, skill: 'battleShout' }, now);
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 2, revision: 0, ranks: { battleShout: 3 } }, now);
     expect(messages).toContainEqual(expect.objectContaining({ t: 'skillLevelError', requestId: 2 }));
     expect(p.skillRanks.battleShout).toBe(2);
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 3, revision: 1, ranks: { battleShout: 2, rend: 3 } }, now);
+    expect(messages.at(-1)).toMatchObject({ t: 'skillLevelError', requestId: 3 });
   });
 
   it('技能等级随存档状态保存，登录时恢复到玩家', () => {
     const { world, id, p } = setup('adventurer', 30);
-    world.upgradeSkill(id, { t: 'upgradeSkill', requestId: 1, revision: 0, skill: 'battleShout' }, REGEN_DELAY_MS + 10);
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 1, revision: 0, ranks: { battleShout: 3 } }, REGEN_DELAY_MS + 10);
     const saved = world.getSaveState(id)!;
-    expect(saved.skillRanks).toEqual({ battleShout: 2 });
+    expect(saved.skillRanks).toEqual({ battleShout: 3 });
     expect(saved.skillRevision).toBe(1);
     const restored = world.join('重连', { send() {} }, 0, { x: 80.5, z: 80.5 }, undefined, {}, null, {
       characterId: 9999, classId: 'adventurer', faction: 'stonewatch', appearance: defaultAppearance('male'),
       xp: totalXpForLevel(30), equipment: { mainHand: 'blade_7' }, skillRanks: saved.skillRanks, skillRevision: saved.skillRevision,
     });
-    expect(world['players'].get(restored)!.skillRanks.battleShout).toBe(2);
+    expect(world['players'].get(restored)!.skillRanks.battleShout).toBe(3);
     expect(world['players'].get(restored)!.skillRevision).toBe(1);
-    expect(p.skillRanks.battleShout).toBe(2);
+    expect(p.skillRanks.battleShout).toBe(3);
   });
 
-  it('技能点不足时不能升级，低等级还不能升级未解锁技能', () => {
+  it('技能点不足和未解锁技能被整份方案拒绝，不留下部分升级', () => {
     const low = setup('mage', 5);
-    low.world.upgradeSkill(low.id, { t: 'upgradeSkill', requestId: 1, revision: 0, skill: 'blink' }, REGEN_DELAY_MS + 10);
-    expect(low.messages.at(-1)).toMatchObject({ t: 'skillLevelError' });
-    expect(low.p.skillRanks.blink).toBeUndefined();
-    const p = low.p;
-    for (let i = 0; i < 4; i++) p.skillRanks = { ...p.skillRanks, fireBolt: i + 2 };
-    expect(p.skillRanks.fireBolt).toBe(5);
+    low.p.bag.gold = 500;
+    low.world.applySkillPlan(low.id, { t: 'applySkillPlan', requestId: 1, revision: 0, ranks: { fireBolt: 5, blink: 2 } }, REGEN_DELAY_MS + 10);
+    expect(low.messages.at(-1)).toMatchObject({ t: 'skillLevelError', requestId: 1 });
+    expect(low.p.skillRanks).toEqual({});
+    expect(low.p.bag.gold).toBe(500);
+    low.world.applySkillPlan(low.id, { t: 'applySkillPlan', requestId: 2, revision: 0, ranks: { fireBolt: 5, frostBolt: 2 } }, REGEN_DELAY_MS + 10);
+    expect(low.messages.at(-1)).toMatchObject({ t: 'skillLevelError', requestId: 2 });
+    expect(low.p.skillRanks).toEqual({});
+    low.world.applySkillPlan(low.id, { t: 'applySkillPlan', requestId: 3, revision: 0, ranks: { fireBolt: 4 } }, REGEN_DELAY_MS + 10);
+    expect(low.p.skillRanks.fireBolt).toBe(4);
   });
 
-  it('重置技能按等级收金币，返还全部技能点；金币不足时拒绝且不扣点', () => {
+  it('只升级免费；方案降低任一已保存技能时按等级一次收金币，金币不足时拒绝且不扣点', () => {
     const { world, id, p, messages } = setup('adventurer', 30);
     const now = REGEN_DELAY_MS + 10;
-    world.upgradeSkill(id, { t: 'upgradeSkill', requestId: 1, revision: 0, skill: 'rend' }, now);
-    world.upgradeSkill(id, { t: 'upgradeSkill', requestId: 2, revision: 1, skill: 'execute' }, now);
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 1, revision: 0, ranks: { rend: 2, execute: 2 } }, now);
+    expect(p.bag.gold).toBe(0);
     p.bag.gold = skillResetCost(30) - 1;
-    world.resetSkills(id, { t: 'resetSkills', requestId: 3, revision: 2 }, now);
-    expect(messages.at(-1)).toMatchObject({ t: 'skillLevelError', requestId: 3 });
-    expect(p.skillRanks.rend).toBe(2);
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 2, revision: 1, ranks: { execute: 3 } }, now);
+    expect(p.skillRanks).toEqual({ rend: 2, execute: 2 });
+    expect(p.bag.gold).toBe(skillResetCost(30) - 1);
+    expect(messages.at(-1)).toMatchObject({ t: 'skillLevelError', requestId: 2 });
     p.bag.gold = skillResetCost(30) + 50;
-    world.resetSkills(id, { t: 'resetSkills', requestId: 4, revision: 2 }, now);
-    expect(p.skillRanks).toEqual({});
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 3, revision: 1, ranks: { execute: 3 } }, now);
+    expect(p.skillRanks).toEqual({ execute: 3 });
     expect(p.bag.gold).toBe(50);
-    expect(p.skillRevision).toBe(3);
+    expect(p.skillRevision).toBe(2);
     const state = messages.find((m): m is Extract<ServerMsg, { t: 'skillLevelState' }> =>
-      m.t === 'skillLevelState' && m.requestId === 4)!;
-    expect(state).toMatchObject({ spent: 0, available: 29, revision: 3 });
+      m.t === 'skillLevelState' && m.requestId === 3)!;
+    expect(state).toMatchObject({ spent: 2, available: 27, revision: 2 });
+    p.bag.gold = 0;
+    world.applySkillPlan(id, { t: 'applySkillPlan', requestId: 4, revision: 2, ranks: {} }, now);
+    expect(p.skillRanks).toEqual({ execute: 3 });
+    expect(messages.at(-1)).toMatchObject({ t: 'skillLevelError', requestId: 4 });
   });
 });
 

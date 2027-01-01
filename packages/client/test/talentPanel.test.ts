@@ -74,8 +74,6 @@ function mount() {
   const sent: unknown[] = [];
   const panel = new TalentPanel();
   panel.onSubmit = msg => { sent.push(msg); return true; };
-  const hook = vi.fn();
-  panel.onBindSkill = hook;
   const root = panel.element as unknown as Control;
   const click = (predicate: (node: Control) => boolean) => {
     const node = root.all('button').find(predicate) ?? root.all('armory-action').find(predicate)
@@ -84,7 +82,7 @@ function mount() {
     node.onclick?.();
     return node;
   };
-  return { panel, sent, hook, root, click };
+  return { panel, sent, root, click };
 }
 
 const state = (over: Partial<TalentStateMessage> = {}): TalentStateMessage => ({
@@ -134,22 +132,16 @@ describe('天赋面板', () => {
     expect(root.all('talent-tooltip')).toHaveLength(0);
   });
 
-  it('学习消耗 1 点，已学主动技能可拖动或点击绑定，推荐加点发送对应请求', () => {
-    const { panel, sent, hook, root, click } = mount();
+  it('学习消耗 1 点，技能绑定统一放在技能页，推荐加点发送对应请求', () => {
+    const { panel, sent, root, click } = mount();
     panel.update(state({
       spec: 'protection', revision: 1, available: 4, spent: 1, investment: { prot_battle_shout: 1 },
       learned: ['dodge', 'jump', 'battleShout'],
     }));
     const node = root.all('talent-node').find(item => item.dataset.node === 'prot_battle_shout')!;
     expect(node.className).toContain('learned');
-    const chip = root.all('talent-skill-chip')[0];
-    expect(chip.text()).toContain('战吼');
-    expect(chip.draggable).toBe(true);
-    const payload: Record<string, string> = {};
-    chip.ondragstart?.({ dataTransfer: { setData: (k: string, v: string) => { payload[k] = v; } } });
-    expect(JSON.parse(payload['application/x-renrenmmo-action'])).toEqual({ kind: 'skill', id: 'battleShout' });
-    click(node => node.textContent === '绑定');
-    expect(hook).toHaveBeenCalledWith('battleShout');
+    expect(root.all('talent-skill-chip')).toHaveLength(0);
+    expect(root.all('talent-learned')).toHaveLength(0);
     click(node => node.textContent === '推荐加点');
     expect(sent[0]).toEqual({ t: 'autoLearnTalents', requestId: 1, revision: 1 });
   });

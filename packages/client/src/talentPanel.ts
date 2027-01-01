@@ -1,11 +1,10 @@
 import {
-  TALENT_MAX_POINTS, TALENT_ROUTE_MAX_POINTS, TALENT_SPECS, SKILLS, nodeRank, talentSpec, talentNode,
+  TALENT_MAX_POINTS, TALENT_ROUTE_MAX_POINTS, TALENT_SPECS, nodeRank, talentSpec, talentNode,
   talentNodeDescription, learnTalentProblem, talentPointsForLevel, talentSpecLayout, talentSpecSpent,
 } from '@mmo/shared';
 import type {
-  AutoLearnTalents, LearnTalent, ResetTalents, SkillId, TalentNode, TalentSpec, TalentSpecId, TalentState, TalentStateMessage,
+  AutoLearnTalents, LearnTalent, ResetTalents, TalentNode, TalentSpec, TalentSpecId, TalentState, TalentStateMessage,
 } from '@mmo/shared';
-import { ACTION_DRAG_TYPE } from './actionBindings';
 import { actionIcons } from './actionBar';
 import { uiIcon, uiText } from './ui';
 
@@ -72,7 +71,6 @@ export class TalentPanel {
   private tooltip?: HTMLDivElement;
   private confirm?: HTMLDialogElement;
   onSubmit?: (msg: TalentRequest) => boolean;
-  onBindSkill?: (id: SkillId) => void;
 
   constructor() {
     this.element.addEventListener('keydown', event => event.stopPropagation());
@@ -268,7 +266,7 @@ export class TalentPanel {
     const notice = uiText('talent-notice', this.pending !== undefined ? '正在保存，请稍候…' : this.notice);
     notice.setAttribute('role', 'status');
     const children: (HTMLElement | string)[] = [heading, uiText('talent-help',
-      `每升 1 级获得天赋点，30 级满级共 ${TALENT_MAX_POINTS} 点。主动技能随等级自动解锁，在技能页消耗技能点升到 5 级；这里的主动技能节点改为该技能的路线专精（效果 +12%、冷却 -8%）。四条路线自由投入，不锁定路线。鼠标悬停（手机点击）节点查看说明与学习。`), notice];
+      `每升 1 级获得天赋点，30 级满级共 ${TALENT_MAX_POINTS} 点。主动技能随等级自动解锁，技能等级、质变与快捷栏绑定统一在「技能」页管理；这里的主动技能节点是该技能的路线专精（效果 +12%、冷却 -8%）。四条路线自由投入，不锁定路线。鼠标悬停（手机点击）节点查看说明与学习。`), notice];
 
     const toolbar = block('talent-toolbar');
     const auto = button('armory-action talent-auto', '推荐加点', () => this.send((requestId, revision) => ({
@@ -421,31 +419,6 @@ export class TalentPanel {
     }
     children.push(milestones);
 
-    const learned = block('talent-learned');
-    const learnedSkills = state.learned.filter(id => id !== 'dodge' && id !== 'jump');
-    learned.append(uiText('talent-learned-title', `已解锁主动技能（${learnedSkills.length}）`));
-    if (!learnedSkills.length) {
-      learned.append(uiText('talent-learned-help', '升级后自动解锁职业技能。解锁后可在背包「技能」页消耗技能点升级，或在这里绑定到快捷栏。'));
-    } else {
-      for (const skillId of learnedSkills) {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'talent-skill-chip';
-        chip.draggable = true;
-        chip.append(uiIcon(actionIcons[skillId]), uiText('talent-skill-name', SKILLS[skillId].name));
-        chip.title = '拖到快捷栏任意一格，或点击「绑定」选择快捷格';
-        chip.ondragstart = event => {
-          if (!event.dataTransfer) { event.preventDefault(); return; }
-          event.dataTransfer.effectAllowed = 'copy';
-          event.dataTransfer.setData(ACTION_DRAG_TYPE, JSON.stringify({ kind: 'skill', id: skillId }));
-        };
-        const bind = button('armory-action talent-bind', '绑定', () => this.onBindSkill?.(skillId));
-        bind.title = `把${SKILLS[skillId].name}绑定到快捷栏`;
-        learned.append(chip, bind);
-      }
-      learned.append(uiText('talent-learned-help', '电脑可直接把技能拖到快捷栏；触屏点击「绑定」再选择快捷格。技能等级与 3/5 级质变请在背包「技能」页调整。'));
-    }
-    children.push(learned);
     this.element.replaceChildren(...children);
   }
 }

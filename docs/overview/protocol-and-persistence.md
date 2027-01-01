@@ -5,7 +5,7 @@
 | 常量 | 位置 | 当前值 | 何时递增 |
 | --- | --- | ---: | --- |
 | `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.65.0 | 每次发布新版本（小版本递增） |
-| `GAME_PROTOCOL_VERSION` | 同上 | 57 | 客户端/服务端消息或快照编码不兼容时 |
+| `GAME_PROTOCOL_VERSION` | 同上 | 58 | 客户端/服务端消息或快照编码不兼容时 |
 | `SNAPSHOT_VERSION` | 同上 | 3 | 二进制快照结构变化时 |
 | `MAP_LAYOUT_VERSION` | 同上 | 21 | 地图生成、障碍、交互点布局变化时 |
 | `CHEST_LAYOUT_VERSION` | 同上 | 8 | 宝箱布局变化时；只增加无阻挡剧情点不改它 |
@@ -24,7 +24,7 @@
 - 账号/入场：`register`、`login`（HTTP），`join`、`welcome`、`enter`、`leave`、`syncReady`。
 - 移动与战斗：`moveTo`、`moveStopped`、`target`、`attack`、`skill`、`cancelCast`、`combatMotion`、`hit`、`heal`、`attackMiss`、`threatState`、`monsterCast`、`monsterZone`、`monsterState`、`monsterTarget`。
 - 物品与装备：`inv`、`equip`、`unequip`、`use`、`discard`、`buy`、`sell`、`firearmState`、`reloadPose`、`equipment`、`attributeState`。
-- 职业与成长：`talentState`、`talentError`、`learnTalent`、`autoLearnTalents`、`resetTalents`、`upgradeSkill`、`resetSkills`、`ultimate`、`skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`。
+- 职业与成长：`talentState`、`talentError`、`learnTalent`、`autoLearnTalents`、`resetTalents`、`applySkillPlan`、`ultimate`、`skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`。
 - 任务、活动与平台：`quests`、`storyAccept`、`storyInspect`、`storyClaim`、`weekly`、`weeklyRefresh`、`festival`、`mount`、`platform`、`market`、`bounty`、`alliance`、`mail` 及对应 `*State` / `*Error` / `*Notice`。
 - 社交：`chatSend`、`chatMessage`、`chatError`、`systemNotice`，以及组队的 `partyCreate`、`partyInvite`、`partyReply`、`partyState` 等。
 - PvP/活动：`duelInvite`、`duelReply`、`duelCancel`、`duelSurrender`、`arena`、`pvpShop`、`pvpState`、`pvpNotice`、`militaryBoard`、`militaryCraft`、`claimMilitary`。

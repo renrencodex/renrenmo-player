@@ -16,8 +16,9 @@
 | 游侠 | 强力射击、猎人印记、后跃、多重射击、箭雨齐射、疾风连射、破空射击、箭雨、猎手急速 | 爆裂箭、鹰隼三连、疾风步、精准远射 | 10、14、16、20 |
 
 - 技能等级保存在 `characters.skill_ranks`（JSONB，只记录 2 级及以上的技能），版本号保存在 `characters.skill_revision`，迁移 **041** 新增。老角色已解锁技能自动视为 1 级并保留全部未花技能点；老角色的天赋投入一次性免费重置（清空专精返还全部天赋点）。
-- 重置技能消耗金币：`150 + 25 × 角色等级`（30 级 900 金币），返还全部已花技能点并将技能恢复 1 级。重置同样只在脱战、站定、非读条且存档确认后生效。
-- 客户端「背包 → 技能」页显示技能点、每个技能的等级、效果倍率、冷却、3/5 级质变说明与升级/重置入口，并支持把已解锁技能绑定到快捷栏。
+- 技能调整采用**草稿 + 一次确认**：在「背包 → 技能」页加减等级只修改客户端内存中的草稿，实时显示剩余点数、每项变化与下一级效果，不立即落库；点击「确认保存」才发送整份方案，服务端按职业、解锁等级、上限与总点数重新校验后一次保存。可「放弃改动」或把「全部重置」作为快捷操作；断线会丢弃草稿。
+- 只升级技能不收费；只要确认后的方案相对已保存状态**降低了任一技能等级**（包括重新分配或全部重置），就按 `150 + 25 × 角色等级`（30 级 900 金币）**一次性**收取重置金币，金币不足时整份方案不生效；从已保存状态继续只升级不再重复收费。调整仍只在存活、脱战、站定、非读条且存档确认后生效。
+- 客户端「背包 → 技能」页是技能等级、质变、效果倍率、冷却、天赋专精汇总和快捷栏绑定的统一入口；降低已保存技能时确认前弹窗提示费用并默认聚焦返回。列表每行直接提供加减按钮并保留滚动位置与焦点，电脑可把已解锁技能拖到快捷栏，手机点「绑定快捷栏」后选择快捷格。天赋页不再重复列出或绑定已解锁技能。
 
 ## 四职业资源与定位
 
@@ -52,6 +53,7 @@
 - 每条路线原有 4 个主动技能节点改为对应技能的**路线专精**，花费 1 点，提供该技能效果 +12%、冷却 -8%（同技能最多从两条路线叠加两处，即 +24% / -16%）。
 - 被动节点与路线里程碑保留位置和机制，但伤害加成会真实作用于四职业所有攻击、技能与持续伤害；各路线按定位重新校准：输出路线获得主要增伤，防御与辅助路线保留较低增伤，转而提供更高的护甲、控制或团队收益。每条路线最多可按设计投入 30 点，节点需满足等级、前置节点和本路线已投入点数，投入达到 10 / 20 / 30 点时自动获得该路线三档里程碑加成（属性、护甲、伤害或控制时长，具体数值见 `packages/shared/src/talents.ts` 和面板提示）。重置天赋仍免费返还全部天赋点，技能等级与技能点不受影响。
 - **推荐加点**：面板工具栏的「推荐加点」在还有可用天赋点时可用；`autoLearnTalents` 先按当前主修路线（未投入时取本职业第一条路线）逐节点学习到不能再加，再依次尝试其他路线。服务端校验存活、脱战、站定、无读条/交互/交易等动作和 `revision`，请求编号防重复，结果经有序天赋事务确认后通过 `talentState` 回执并刷新属性。
+- 天赋页只管理路线、被动与技能专精，底部不再重复提供技能快捷栏绑定；主动技能等级与绑定统一在「技能」页调整。
 
 ## 怪物、首领、掉落与升级节奏
 
@@ -62,7 +64,7 @@
 
 ## 协议、存档与验证
 
-- `GAME_PROTOCOL_VERSION` 升至 57。新增客户端消息 `upgradeSkill`、`resetSkills`、`ultimate`；新增服务端消息 `skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`。`skillLevelState` 经存档确认后回执；`technique` 新增 `rank` / `ultimate` 标识，`spellRelease` 新增 `rank`。
+- `GAME_PROTOCOL_VERSION` 升至 58。客户端用 `applySkillPlan` 一次提交整份技能等级方案（`ranks` 只含 2 级及以上、严格校验技能编号与 1–5 级），取代逐点 `upgradeSkill` 与 `resetSkills`；服务端以共享 `skillPlanProblem` 校验合法性、用 `skillPlanLowered` 判断是否收一次重置金币，并经保存事务确认后回执 `skillLevelState`，`skillLevelError` 返回原因。其余技能相关消息（`ultimate`、`skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`）与 `technique` 的 `rank` / `ultimate`、`spellRelease` 的 `rank` 沿用协议 57。
 - 数据库迁移 `041_skill_levels.sql` 增加 `skill_ranks`、`skill_revision`。首次升级前按 [职业与属性存档](professions.md#升级与恢复) 备份数据库与种子；回退须同时恢复数据库和旧程序，否则旧程序会忽略新增列但不识别新客户端协议。
 - 验证：`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm fonts:check`；重点用例见 `packages/shared/test/skillProgression.test.ts`、`packages/server/test/skillSystem.test.ts` 及既有战斗/天赋测试。
 

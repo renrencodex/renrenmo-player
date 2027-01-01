@@ -1219,7 +1219,7 @@ export class Hud {
 
   get talents() { return this.bag.talents; }
   get skills() { return this.bag.skills; }
-  setSkillLevels(state: SkillLevelStateMessage): void { this.bag.setSkillLevels(state); }
+  setSkillLevels(state: SkillLevelStateMessage): void { this.actionBar.setSkillLevels(state); this.bag.setSkillLevels(state); }
   skillError(requestId: number, text: string): void { this.bag.skillError(requestId, text); }
   hasLearnedSkill(id: SkillId): boolean {
     return this.learned === null || this.learned.has(id);
