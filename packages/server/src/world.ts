@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { attributeAccuracy, attributeStats, autoAttributesForLevel, monsterHitPercent, sumAttributes, learnedSkills, talentEffects, talentAvailable, talentSpent, talentPointsForLevel, nodeRank, dominantTalentSpec, learnTalentProblem, autoLearnTalentState, EMPTY_TALENT_STATE, readSkillRanks, skillPointsSpent, skillPointsAvailable, skillUpgradeProblem, upgradeSkillRanks, skillResetCost, effectiveSkill, skillMastery, skillRankOf, ultimateForClass, ARCANE_CHARGE_MAX, ULTIMATE_LEVEL, ULTIMATE_CHARGE_MAX, REVIVE_RANGE, REVIVE_CAST_MS, REVIVE_HEAL_FRACTION, REVIVE_INVULNERABLE_MS, REVIVE_WINDOW_MS, RAGE_MAX, HOLY_MAX, RAGE_GAIN_ATTACK, RAGE_GAIN_SKILL, RAGE_GAIN_HIT_TAKEN, HOLY_GAIN_ATTACK, HOLY_GAIN_SKILL, HOLY_GAIN_HIT_TAKEN, HOLY_GAIN_BLOCK, ULTIMATE_GAIN_HIT, ULTIMATE_GAIN_SKILL, ULTIMATE_GAIN_DAMAGE_TAKEN, ULTIMATE_GAIN_KILL } from '@mmo/shared';
+import { attributeAccuracy, attributeStats, autoAttributesForLevel, monsterHitPercent, sumAttributes, learnedSkills, talentEffects, talentAvailable, talentSpent, talentPointsForLevel, nodeRank, dominantTalentSpec, learnTalentProblem, autoLearnTalentState, EMPTY_TALENT_STATE, readSkillRanks, skillPointsSpent, skillPointsAvailable, skillUpgradeProblem, upgradeSkillRanks, skillResetCost, effectiveSkill, skillMastery, skillRankOf, ultimateForClass, isUltimateId, ARCANE_CHARGE_MAX, ULTIMATE_LEVEL, ULTIMATE_CHARGE_MAX, REVIVE_RANGE, REVIVE_CAST_MS, REVIVE_HEAL_FRACTION, REVIVE_INVULNERABLE_MS, REVIVE_WINDOW_MS, RAGE_MAX, HOLY_MAX, RAGE_GAIN_ATTACK, RAGE_GAIN_SKILL, RAGE_GAIN_HIT_TAKEN, HOLY_GAIN_ATTACK, HOLY_GAIN_SKILL, HOLY_GAIN_HIT_TAKEN, HOLY_GAIN_BLOCK, ULTIMATE_GAIN_HIT, ULTIMATE_GAIN_SKILL, ULTIMATE_GAIN_DAMAGE_TAKEN, ULTIMATE_GAIN_KILL } from '@mmo/shared';
 import type { TalentState, TalentStateMessage, AttributeAllocation, SkillRanks, SkillLevelStateMessage, ActionSkillId } from '@mmo/shared';
 import { MilitaryService } from './militaryService';
 import type { Results } from './military';
@@ -2774,7 +2774,7 @@ export class World {
     let enemies: Character[] = [];
     if (skill === 'backstep') {
       if (!direction || !Number.isFinite(direction.x + direction.z) || Math.hypot(direction.x, direction.z) < .5) return reject('blocked');
-      center = this.skillDestination(p, { x: -direction.x, z: -direction.z }, 4 * (p.relicId ? RELIC.speed : 1), false);
+      center = this.skillDestination(p, { x: -direction.x, z: -direction.z }, (4 + (def.radiusBonus ?? 0)) * (p.relicId ? RELIC.speed : 1), false);
       if (Math.hypot(center.x - p.x, center.z - p.z) < .3) return reject('blocked');
     } else if (skill === 'taunt' || skill === 'warTaunt') {
       enemies = this.nearbyTargets(p, p, TAUNT_RANGE, now).filter(t => t.kind === 'monster' &&
@@ -2822,7 +2822,8 @@ export class World {
       target = this.mageTarget(p, p.targetId, now);
       if (!target) return reject('target');
       const range = skill === 'axeThrow' ? 8 : skill === 'judgment' ? 7 : skill === 'hammerOfLight' ? 8 : skill === 'snipe' ? 14 : attackDistance(p);
-      if (Math.hypot(target.x - p.x, target.z - p.z) > range + (target.kind === 'monster' ? target.combatRadius : 0)) return reject('range');
+      const rangeBonus = def.radiusBonus ?? 0;
+      if (Math.hypot(target.x - p.x, target.z - p.z) > range + rangeBonus + (target.kind === 'monster' ? target.combatRadius : 0)) return reject('range');
       if (!this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) return reject('obstructed');
       center = { x: target.x, z: target.z };
     }
@@ -3094,7 +3095,7 @@ export class World {
     const recipient = mates[0] ?? p;
     const amount = Math.min(recipient.maxHp - recipient.hp, Math.round(recipient.maxHp * .25 * def.power));
     if (amount > 0) { recipient.hp += amount; this.messages.broadcastNear(recipient.id, { t: 'heal', id: recipient.id, amount }); }
-    if (skillRankOf(p.skillRanks, skill) >= 3) recipient.profession.guard = Math.max(recipient.profession.guard ?? 0, now + 4000);
+    if (skillRankOf(p.skillRanks, skill) >= 3) recipient.profession.wardUntil = Math.max(recipient.profession.wardUntil ?? 0, now + 4000);
     if (skillRankOf(p.skillRanks, skill) >= 5) recipient.frostUntil = undefined;
     p.lastCombatAt = now;
     this.messages.broadcastNear(p.id, { t: 'technique', id: p.id, skill, target: recipient.id, center: { x: p.x, z: p.z }, at: now, rank: skillRankOf(p.skillRanks, skill) });
@@ -3210,11 +3211,11 @@ export class World {
       return;
     }
     const def = TECHNIQUES[skill];
-    const centeredOnTarget = skill === 'arrowRain' || skill === 'explosiveShot' || skill === 'ultRanger';
+    const centeredOnTarget = skill === 'arrowRain' || skill === 'explosiveShot' || skill === 'ultRanger' || skill === 'axeThrow';
     const center = centeredOnTarget ? seq.center : p;
     const ranged = p.classId === 'archer';
-    const maxRange = skill === 'axeThrow' ? 8 : skill === 'judgment' ? 7 : skill === 'hammerOfLight' ? 8
-      : skill === 'snipe' ? 14 : attackDistance(p);
+    const maxRange = (skill === 'axeThrow' ? 8 : skill === 'judgment' ? 7 : skill === 'hammerOfLight' ? 8
+      : skill === 'snipe' ? 14 : attackDistance(p)) + (seq.radiusBonus ?? 0);
     let targets: Character[];
     if (skill === 'volleyShot' || skill === 'piercingShot') {
       if (!seq.direction) { state.sequence = undefined; return; }
@@ -3228,9 +3229,11 @@ export class World {
         state.sequence = undefined; return;
       }
       targets = [primary];
-      if (def.radius > 0 || def.targets > 1) {
-        const extraCenter = centeredOnTarget ? seq.center : p;
-        const extraRange = def.radius > 0 ? def.radius + (seq.radiusBonus ?? 0) : maxRange;
+      const bonusRadius = seq.radiusBonus ?? 0, bonusTargets = seq.targetsBonus ?? 0;
+      if (def.radius > 0 || def.targets > 1 || bonusRadius > 0 || bonusTargets > 0) {
+        const extraCenter = centeredOnTarget || def.radius === 0 ? seq.center : p;
+        const extraRange = def.radius > 0 ? def.radius + bonusRadius
+          : (skill === 'axeThrow' && bonusTargets > 0 ? maxRange : (bonusRadius > 0 && bonusTargets > 0 ? bonusRadius : maxRange));
         targets.push(...this.nearbyTargets(p, extraCenter, extraRange, now)
           .filter(t => t.id !== primary.id));
       }
@@ -3481,8 +3484,8 @@ export class World {
           const pvp = target.kind === 'player';
           const effects = talentEffects(p.classId, p.talents);
           const multiplier = skill === 'fireBolt' ? MAGE.fireDamage : skill === 'frostBolt' ? MAGE.frostDamage
-            : skill === 'starfall' ? 2.5 : skill === 'frostStorm' ? 2 : skill === 'flameStorm' ? 1.35
-            : skill === 'frostNova' ? .9 : MAGE.burstDamage;
+            : skill === 'starfall' ? 1.6 : skill === 'frostStorm' ? 1.2 : skill === 'flameStorm' ? .95
+            : skill === 'frostNova' ? .6 : MAGE.burstDamage;
           let amount = levelDamage(p.stats.damage, p.level) * multiplier * def.power * arcaneSurge * (pvp ? skill === 'starfall' || skill === 'frostStorm' || skill === 'flameStorm' || skill === 'frostNova' ? .75 : MAGE.pvpDamage : 1);
           const frost = p.profession.frostHit;
           const frostFire = skill === 'fireBolt' && frost?.target === target.id && frost.until > now;
@@ -3506,13 +3509,13 @@ export class World {
           if (!target.dead && (skill === 'frostBolt' || skill === 'frostStorm' || skill === 'frostNova') &&
             !(target.kind === 'monster' && target.monsterKind === 'ancientDragon') &&
             (!duel || this.duels.pair(p.id, target.id, now))) {
-            const slowMs = skill === 'frostNova' ? 3000 : (pvp ? MAGE.frostPlayerMs : MAGE.frostMonsterMs);
+            const slowMs = skill === 'frostNova' ? def.durationMs : (pvp ? MAGE.frostPlayerMs : MAGE.frostMonsterMs);
             target.frostUntil = Math.max(target.frostUntil ?? 0, now + slowMs * (1 + effects.controlPct));
             this.broadcastEffects(target, now);
           }
           if (!target.dead && skill === 'flameStorm' && target.kind === 'monster') {
             target.burn = { fromId: p.id, until: now + def.durationMs, nextAt: now + 1000,
-              damage: Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * .25 * def.power)) };
+              damage: Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * .08 * def.power)) };
             this.broadcastEffects(target, now);
           }
         }
@@ -3555,7 +3558,8 @@ export class World {
     if (!cast || now < cast.until) return;
     if (p.lootWrites || p.motion || p.moving || p.path || !isStaff(p.publishedEquipment) ||
       !this.pathfinder.lineOfSight(p.x, p.z, cast.center.x, cast.center.z)) { this.cancelCast(p.id, now); return; }
-    const radius = cast.skill === 'starfall' || cast.skill === 'frostStorm' ? 5 : MAGE.burstRadius + (this.setActive(p, 'riftweaver', 4) ? SET_RIFT_RADIUS_BONUS : 0);
+    const burstEff = this.skillEff(p, cast.skill);
+    const radius = (cast.skill === 'starfall' || cast.skill === 'frostStorm' ? 5 : MAGE.burstRadius) + burstEff.radiusBonus + (cast.skill !== 'starfall' && cast.skill !== 'frostStorm' && this.setActive(p, 'riftweaver', 4) ? SET_RIFT_RADIUS_BONUS : 0);
     const targets: Character[] = [];
     for (const cell of this.aoi.neighbors(this.aoi.cellAt(cast.center.x, cast.center.z))) for (const id of this.aoi.idsIn(cell)) {
       const target = this.mageTarget(p, id, now);
@@ -3564,7 +3568,8 @@ export class World {
         this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) targets.push(target);
     }
     targets.sort((a, b) => Math.hypot(a.x - cast.center.x, a.z - cast.center.z) - Math.hypot(b.x - cast.center.x, b.z - cast.center.z) || a.id - b.id);
-    const selected = targets.slice(0, cast.skill === 'starfall' || cast.skill === 'frostStorm' ? 6 : MAGE.burstTargets + (this.setActive(p, 'riftweaver', 4) ? SET_RIFT_TARGET_BONUS : 0));
+    const baseTargets = cast.skill === 'starfall' || cast.skill === 'frostStorm' ? 6 : MAGE.burstTargets + (this.setActive(p, 'riftweaver', 4) ? SET_RIFT_TARGET_BONUS : 0);
+    const selected = targets.slice(0, baseTargets + burstEff.targetsBonus);
     const pvp = selected.some(target => target.kind === 'player');
     const duel = selected.some(target => target.kind === 'player' && this.duels.pair(p.id, target.id, now));
     const cost = cast.cost ?? this.mageManaCost(p, cast.skill, now, pvp, duel);
@@ -6151,6 +6156,10 @@ export class World {
         amount = Math.max(1, Math.round(amount * .55));
         skillFx.guarded = true;
       }
+      if ((s.wardUntil ?? 0) > now) {
+        amount = Math.max(1, Math.round(amount * .92));
+        skillFx.guarded = true;
+      }
       if ((s.survival ?? 0) > now) amount = Math.max(1, Math.round(amount * .5));
       if (s.blessing && s.blessing.until > now) {
         amount = Math.max(1, Math.round(amount * s.blessing.reduction));
@@ -6280,8 +6289,9 @@ export class World {
       ...(shot ? { shot } : {}), ...(Object.keys(skillFx).length ? { skillFx } : {}) });
     if (amount > 0) {
       if (attacker.kind === 'player') {
+        const ultimateHit = typeof skillFx.technique === 'string' && isUltimateId(skillFx.technique);
         const skillHit = !!(skillFx.spell || skillFx.technique);
-        this.addUltimateCharge(attacker, skillHit ? ULTIMATE_GAIN_SKILL : ULTIMATE_GAIN_HIT);
+        if (!ultimateHit) this.addUltimateCharge(attacker, skillHit ? ULTIMATE_GAIN_SKILL : ULTIMATE_GAIN_HIT);
         if (skillHit && attacker.classId === 'adventurer') this.addRage(attacker, RAGE_GAIN_SKILL);
         else if (skillHit && attacker.classId === 'knight') this.addHoly(attacker, HOLY_GAIN_SKILL);
       }

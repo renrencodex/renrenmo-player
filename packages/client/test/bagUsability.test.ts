@@ -120,6 +120,7 @@ function setup() {
   Object.assign(hud, {
     classId: 'mage', mana: 0, maxMana: 100, currentHp: 100, maxHp: 100,
     potionReadyAt: 0, level: 15, currentItems: { mana_potion: 3 }, skillCooldowns: {},
+    actionState: { hp: 100, maxHp: 100, level: 15, items: {}, cooldowns: {}, potionReadyAt: 0 },
     manaBar: new Element(), manaText: new Element(), manaFill: new Element(), attributeButton: new Element(),
     player: { element: { classList: { toggle() {} } } }, bag,
     actionBar: { update: vi.fn() }, touch: { update: vi.fn() },

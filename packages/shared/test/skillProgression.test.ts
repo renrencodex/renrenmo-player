@@ -59,7 +59,8 @@ describe('技能点与技能等级', () => {
     expect(r3.power).toBeGreaterThan(r1.power);
     expect(r5.power).toBeGreaterThan(r3.power);
     expect(r5.cooldownMs).toBeLessThan(r3.cooldownMs);
-    expect(r3.targetsBonus + r3.radiusBonus).toBeGreaterThan(0);
+    const star3 = effectiveSkill('starfall', 3);
+    expect(star3.targetsBonus + star3.radiusBonus).toBeGreaterThan(0);
     const nova = effectiveSkill('frostNova', 3), nova5 = effectiveSkill('frostNova', 5);
     expect(nova.durationMs).toBeGreaterThan(SKILLS.frostNova.durationMs);
     expect(nova5.power).toBeGreaterThan(nova.power);

@@ -35,6 +35,8 @@ export interface Protection {
 export interface ProfessionState {
   shields?: Partial<Record<'pledge' | 'bastion', Protection>>;
   guard?: number;
+  /** 圣光治疗 3 级给予的短时减伤。 */
+  wardUntil?: number;
   pursuit?: number;
   pursuitReady?: number;
   spin?: number;
@@ -56,8 +58,8 @@ export interface ProfessionState {
 }
 
 export const TECHNIQUES = {
-  shieldBash: { power: 1.2, radius: 2, targets: 1, count: 1, interval: 0 },
-  holyShock: { power: 1.3, radius: 4, targets: 5, count: 1, interval: 0 },
+  shieldBash: { power: 1.55, radius: 2, targets: 1, count: 1, interval: 0 },
+  holyShock: { power: 1.55, radius: 4, targets: 5, count: 1, interval: 0 },
   whirlwind: { power: .75, radius: 3, targets: 5, count: 3, interval: 500 },
   powerShot: { power: 1.5, radius: 0, targets: 1, count: 1, interval: 0 },
   multiShot: { power: 1.1, radius: 0, targets: 3, count: 1, interval: 0 },
@@ -67,9 +69,9 @@ export const TECHNIQUES = {
   arrowRain: { power: .55, radius: 4, targets: 6, count: 4, interval: 750 },
   earthShatter: { power: 1.3, radius: 4, targets: 6, count: 1, interval: 0 },
   axeThrow: { power: 1.1, radius: 0, targets: 1, count: 1, interval: 0 },
-  judgment: { power: 1.5, radius: 0, targets: 1, count: 1, interval: 0 },
-  hammerOfLight: { power: 1.3, radius: 0, targets: 1, count: 1, interval: 0 },
-  consecration: { power: .55, radius: 5, targets: 5, count: 5, interval: 1000 },
+  judgment: { power: 2.15, radius: 0, targets: 1, count: 1, interval: 0 },
+  hammerOfLight: { power: 1.95, radius: 0, targets: 1, count: 1, interval: 0 },
+  consecration: { power: .7, radius: 5, targets: 5, count: 5, interval: 1000 },
   hawkStrike: { power: .6, radius: 0, targets: 1, count: 3, interval: 350 },
   explosiveShot: { power: 1.3, radius: 3.5, targets: 5, count: 1, interval: 0 },
   snipe: { power: 2, radius: 0, targets: 1, count: 1, interval: 0 },
