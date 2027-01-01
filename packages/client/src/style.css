@@ -6110,10 +6110,14 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .platform-recycle-grid .platform-bag-slot .item-icon { grid-row: 1 / 4; }
 .platform-bag-price { color: #ffdb86; font: 600 10px var(--font-number); }
 .platform-recycle-detail { gap: 6px; }
+.platform-recycle-list { display: grid; gap: 5px; }
+.platform-recycle-row { display: grid; gap: 5px; padding: 6px 7px; border: 1px solid #4f6157; border-radius: 4px; background: #10191770; }
 .platform-recycle-controls { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; }
 .platform-recycle-controls .platform-field { flex: 0 1 160px; width: 160px; max-width: 100%; }
 .platform-recycle-total { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: #ffe1a0; font: 600 12px/1.5 var(--font-number); overflow-wrap: anywhere; }
 .platform-recycle-total .item-icon { flex: none; width: 17px; height: 17px; }
+.platform-recycle-subtotal { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: #ffe1a0; font: 600 12px/1.5 var(--font-number); white-space: nowrap; }
+.platform-recycle-subtotal .item-icon { flex: none; width: 15px; height: 15px; }
 .platform-recycle-warning { color: #e2c48d; white-space: pre-line; }
 .platform-offers { display: grid; gap: 4px; padding-top: 5px; border-top: 1px solid #546459; }
 .platform-offer-row { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }

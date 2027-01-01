@@ -7,7 +7,7 @@ import {
 import type {
   AllianceJoinMode, AllianceRole, AllianceState, AllianceWarView, Bag, BagStack, BountyKind, BountyState,
   BountyView, GemId, ItemId, MailState, MailView, MarketState, MarketThreadView, MyMarketListingView, PlatformClientMsg,
-  PlatformErrorReason,
+  PlatformErrorReason, SystemSellEntry,
 } from '@mmo/shared';
 import type { Hud } from './hud';
 import { itemIcon, uiIcon, type UiIcon } from './ui';
@@ -165,8 +165,8 @@ export class PlatformPanel {
   private bountyKind: BountyKind = 'collect';
   private bountyDraft = { title: '', description: '', targetName: '', item: '', required: '1', rewardGold: '', rewardItemIndex: '' };
   private sellDraft = { slot: null as number | null, count: '1', price: '' };
-  private recycleDraft = { index: null as number | null, count: '1' };
-  private recycleConfirm: RecycleTarget | null = null;
+  private recycleDraft = new Map<number, string>();
+  private recycleConfirm: RecycleTarget[] | null = null;
   private offerDrafts = new Map<string, string>();
   private allianceDraft = {
     name: '', tag: '', motto: '', joinMode: 'open' as AllianceJoinMode,
@@ -318,7 +318,7 @@ export class PlatformPanel {
     if (this.sheetKind === 'market-sell' || this.sheetKind === 'mail-compose' || this.sheetKind === 'bounty-post') {
       this.rebuildSheet();
     } else if (this.sheetKind === 'market-recycle') {
-      if (!this.recycleTargetMatches(this.recycleConfirm)) {
+      if (!this.recycleTargetsMatch(this.recycleConfirm)) {
         this.closeSheet();
         this.showMessage('物品已变化，请重新选择。', true);
       }
@@ -352,7 +352,7 @@ export class PlatformPanel {
     if (page === 'bounty') { this.bountyTab = 'hall'; this.bountyFilter = 'all'; }
     else if (page === 'market') {
       this.marketTab = 'browse'; this.marketBrowse = 'players'; this.marketFilter = 'todo';
-      this.recycleDraft = { index: null, count: '1' };
+      this.recycleDraft.clear();
       this.recycleConfirm = null;
     }
     else if (page === 'alliance') {
@@ -529,6 +529,7 @@ export class PlatformPanel {
     if (!this.open) return;
     const saved = this.captureFocus();
     const scroll = this.content.scrollTop;
+    const recycleScroll = this.content.querySelector<HTMLElement>('.platform-recycle-grid')?.scrollTop;
     const title = PAGE_TITLES[this.page];
     this.title.textContent = title;
     this.closeButton.ariaLabel = `关闭${title}`;
@@ -540,6 +541,10 @@ export class PlatformPanel {
     else if (this.page === 'alliance') this.renderAlliance();
     else this.renderMail();
     this.content.scrollTop = scroll;
+    if (recycleScroll !== undefined) {
+      const grid = this.content.querySelector<HTMLElement>('.platform-recycle-grid');
+      if (grid) grid.scrollTop = recycleScroll;
+    }
     this.restoreFocus(saved);
   }
 
@@ -879,24 +884,29 @@ export class PlatformPanel {
   }
 
   private validateRecycleDraft(): void {
-    const index = this.recycleDraft.index;
-    if (index === null) { this.recycleDraft.count = '1'; return; }
-    const stack = this.getBag()?.slots[index];
-    if (!stack || systemBuybackPrice(stack.item) === undefined) {
-      this.recycleDraft = { index: null, count: '1' };
-      return;
+    const bag = this.getBag();
+    if (!bag) { this.recycleDraft.clear(); return; }
+    for (const [index, text] of [...this.recycleDraft]) {
+      const stack = bag.slots[index];
+      if (!stack || systemBuybackPrice(stack.item) === undefined) {
+        this.recycleDraft.delete(index);
+        continue;
+      }
+      const count = positiveInt(text);
+      if (text.trim() === '' || (count !== null && count > stack.count)) this.recycleDraft.set(index, '1');
     }
-    const count = positiveInt(this.recycleDraft.count);
-    if (this.recycleDraft.count.trim() === '' || (count !== null && count > stack.count)) this.recycleDraft.count = '1';
   }
 
-  private recycleSelection(): { stack: BagStack; index: number; price: number } | null {
-    const index = this.recycleDraft.index;
-    if (index === null) return null;
-    const stack = this.getBag()?.slots[index];
-    if (!stack) return null;
-    const price = systemBuybackPrice(stack.item);
-    return price === undefined ? null : { stack, index, price };
+  private recycleSelections(): { stack: BagStack; index: number; price: number }[] {
+    const bag = this.getBag();
+    if (!bag) return [];
+    const selected: { stack: BagStack; index: number; price: number }[] = [];
+    bag.slots.forEach((stack, index) => {
+      if (!stack || !this.recycleDraft.has(index)) return;
+      const price = systemBuybackPrice(stack.item);
+      if (price !== undefined) selected.push({ stack, index, price });
+    });
+    return selected;
   }
 
   private recycleTargetMatches(target: RecycleTarget | null): boolean {
@@ -905,6 +915,16 @@ export class PlatformPanel {
     return !!stack && stack.item === target.item && stack.count === target.expectedCount &&
       (stack.enhance ?? 0) === target.expectedEnhance && stack.gem === target.expectedGem &&
       target.count >= 1 && target.count <= target.expectedCount && systemBuybackPrice(stack.item) !== undefined;
+  }
+
+  private recycleTargetsMatch(targets: RecycleTarget[] | null): targets is RecycleTarget[] {
+    if (!targets?.length) return false;
+    const seen = new Set<number>();
+    return targets.every(target => {
+      if (seen.has(target.index) || !this.recycleTargetMatches(target)) return false;
+      seen.add(target.index);
+      return true;
+    });
   }
 
   private renderSystemRecycle(body: HTMLElement): void {
@@ -927,7 +947,7 @@ export class PlatformPanel {
     }
     const grid = node('div', 'platform-bag-grid platform-recycle-grid');
     for (const { stack, index, price } of entries) {
-      const selected = this.recycleDraft.index === index;
+      const selected = this.recycleDraft.has(index);
       const b = node('button', `platform-bag-slot${selected ? ' selected' : ''}`);
       b.type = 'button';
       b.setAttribute('aria-pressed', String(selected));
@@ -935,132 +955,186 @@ export class PlatformPanel {
       b.append(itemIcon(stack.item), node('span', 'platform-bag-label', stackName(stack)),
         node('span', 'platform-bag-count', `×${stack.count}`), node('span', 'platform-bag-price', `${price} 金/件`));
       b.onclick = () => {
-        this.recycleDraft = { index, count: '1' };
+        if (this.recycleDraft.has(index)) this.recycleDraft.delete(index);
+        else this.recycleDraft.set(index, '1');
         this.render();
       };
       grid.append(b);
     }
     body.append(grid);
-    const chosen = this.recycleSelection();
-    if (!chosen) {
-      body.append(node('p', 'platform-muted', '点选物品查看回收价。'));
+    const chosen = this.recycleSelections();
+    if (!chosen.length) {
+      body.append(node('p', 'platform-muted', '点选物品加入回收清单，可同时选择多件。'));
       return;
     }
-    const { stack, index, price } = chosen;
     const card = node('article', 'platform-card platform-recycle-detail');
-    const top = node('div', 'platform-card-top');
-    const icon = node('span', 'platform-item-icon');
-    icon.append(itemIcon(stack.item));
-    const info = node('div', 'platform-card-main');
-    const title = node('div', 'platform-card-title');
-    title.append(document.createTextNode(stackName(stack)), node('span', 'platform-count', `×${stack.count}`));
-    if (stack.gem) title.append(tag('宝石退回', 'mine'));
-    if (stack.affixes?.length) title.append(tag(`${stack.affixes.length} 条符文`, 'muted'));
-    const meta = node('div', 'platform-card-meta');
-    meta.textContent = `系统回收单价 ${price} 金币 · 回收价远低于玩家市场`;
-    info.append(title, meta);
-    top.append(icon, info);
-    card.append(top);
-    const special = Boolean(stack.gem || stack.affixes?.length || (stack.enhance ?? 0) > 0);
-    if (special) card.append(node('p', 'platform-note platform-recycle-warning',
-      `强化${stack.enhance ? ` +${stack.enhance}` : ''}、符文和词条不会额外计价${stack.gem ? '；镶嵌的宝石会退回行囊' : ''}，出售后无法找回。`));
-    const controls = node('div', 'platform-recycle-controls');
-    const readCount = (): number | null => stack.count > 1 ? positiveInt(this.recycleDraft.count) : 1;
+    const list = node('div', 'platform-recycle-list');
     const totalEl = node('div', 'platform-recycle-total');
     const sellBtn = button('卖给系统', () => {}, 'platform-btn primary');
+    const rows: { stack: BagStack; price: number; readCount: () => number | null; subtotal: HTMLElement }[] = [];
     const updateTotal = (): void => {
-      const count = readCount();
-      const valid = count !== null && count >= 1 && count <= stack.count;
-      totalEl.replaceChildren(document.createTextNode(valid ? `回收 ${count} 件，获得 ` : '输入有效数量后获得 '), itemIcon('gold'),
-        document.createTextNode(valid ? `${price * count} 金币` : '—'));
-      sellBtn.disabled = !valid;
-      sellBtn.textContent = valid ? `卖给系统（+${price * count} 金币）` : '卖给系统';
+      let totalCount = 0, totalGold = 0, validAll = true;
+      for (const row of rows) {
+        const count = row.readCount();
+        const valid = count !== null && count >= 1 && count <= row.stack.count;
+        if (valid) {
+          totalCount += count;
+          totalGold += row.price * count;
+          row.subtotal.replaceChildren(document.createTextNode('小计 '), itemIcon('gold'), document.createTextNode(`${row.price * count}`));
+        } else {
+          validAll = false;
+          row.subtotal.replaceChildren(document.createTextNode('小计 —'));
+        }
+      }
+      totalEl.replaceChildren(
+        document.createTextNode(validAll ? `已选 ${totalCount} 件，回收获得 ` : '输入有效数量后回收获得 '),
+        itemIcon('gold'),
+        document.createTextNode(validAll ? `${totalGold} 金币` : '—'),
+      );
+      sellBtn.disabled = !validAll;
+      sellBtn.textContent = validAll ? `卖给系统（+${totalGold} 金币）` : '卖给系统';
     };
-    if (stack.count > 1) {
-      const input = this.draftInput('market-recycle-count', this.recycleDraft.count, value => {
-        this.recycleDraft.count = value;
-        updateTotal();
-      }, '数量', 'number');
-      input.max = String(stack.count);
-      const all = button('全部', () => {
-        this.recycleDraft.count = String(stack.count);
-        input.value = this.recycleDraft.count;
-        updateTotal();
-      }, 'platform-btn small');
-      controls.append(this.field('回收数量', input), all);
-    } else {
-      controls.append(node('span', 'platform-muted', '该格只有 1 件，按基础回收价结算。'));
+    for (const { stack, index, price } of chosen) {
+      const row = node('div', 'platform-recycle-row');
+      const top = node('div', 'platform-card-top');
+      const icon = node('span', 'platform-item-icon');
+      icon.append(itemIcon(stack.item));
+      const info = node('div', 'platform-card-main');
+      const title = node('div', 'platform-card-title');
+      title.append(document.createTextNode(stackName(stack)), node('span', 'platform-count', `×${stack.count}`));
+      if (stack.gem) title.append(tag('宝石退回', 'mine'));
+      if (stack.affixes?.length) title.append(tag(`${stack.affixes.length} 条符文`, 'muted'));
+      info.append(title, node('div', 'platform-card-meta', `系统回收单价 ${price} 金币`));
+      top.append(icon, info);
+      row.append(top);
+      const controls = node('div', 'platform-recycle-controls');
+      let input: HTMLInputElement | null = null;
+      const readCount = (): number | null => stack.count > 1 ? positiveInt(input?.value ?? '') : 1;
+      if (stack.count > 1) {
+        input = this.draftInput(`market-recycle-count-${index}`, this.recycleDraft.get(index) ?? '1', value => {
+          this.recycleDraft.set(index, value);
+          updateTotal();
+        }, '数量', 'number');
+        input.max = String(stack.count);
+        const all = button('全部', () => {
+          const value = String(stack.count);
+          this.recycleDraft.set(index, value);
+          input!.value = value;
+          updateTotal();
+        }, 'platform-btn small');
+        controls.append(this.field('回收数量', input), all);
+      } else {
+        controls.append(node('span', 'platform-muted', '该格只有 1 件，按基础回收价结算。'));
+      }
+      const subtotal = node('div', 'platform-recycle-subtotal');
+      controls.append(subtotal, button('移除', () => {
+        this.recycleDraft.delete(index);
+        this.render();
+      }, 'platform-btn small'));
+      row.append(controls);
+      list.append(row);
+      rows.push({ stack, price, readCount, subtotal });
+    }
+    card.append(list);
+    const special = chosen.some(({ stack }) => stack.gem || stack.affixes?.length || (stack.enhance ?? 0) > 0);
+    if (special) {
+      const hasGem = chosen.some(({ stack }) => !!stack.gem);
+      const enhances = chosen.filter(({ stack }) => (stack.enhance ?? 0) > 0).map(({ stack }) => `+${stack.enhance}`).join('、');
+      card.append(node('p', 'platform-note platform-recycle-warning',
+        `强化${enhances ? ` ${enhances}` : ''}、符文和词条不会额外计价${hasGem ? '；镶嵌的宝石会退回行囊' : ''}，出售后无法找回。`));
     }
     sellBtn.onclick = () => {
-      const count = readCount();
-      if (count === null || count < 1 || count > stack.count) return;
-      const target: RecycleTarget = {
-        index, item: stack.item, count, expectedCount: stack.count,
-        expectedEnhance: stack.enhance ?? 0, ...(stack.gem ? { expectedGem: stack.gem } : {}),
-      };
-      if (!this.recycleTargetMatches(target)) {
+      const selections = this.recycleSelections();
+      if (!selections.length) return;
+      const targets: RecycleTarget[] = [];
+      for (const { stack, index } of selections) {
+        const count = stack.count > 1 ? positiveInt(this.recycleDraft.get(index) ?? '') : 1;
+        if (count === null || count < 1 || count > stack.count) return;
+        targets.push({
+          index, item: stack.item, count, expectedCount: stack.count,
+          expectedEnhance: stack.enhance ?? 0, ...(stack.gem ? { expectedGem: stack.gem } : {}),
+        });
+      }
+      if (!this.recycleTargetsMatch(targets)) {
         this.showMessage('物品已变化，请重新选择。', true);
         return;
       }
-      this.recycleConfirm = target;
+      this.recycleConfirm = targets;
       this.openSheet('market-recycle', '确认卖给系统', () => this.buildRecycleConfirmSheet());
     };
     updateTotal();
     const actions = node('div', 'platform-card-actions');
     actions.append(totalEl, sellBtn);
-    card.append(controls, actions);
+    card.append(actions);
     body.append(card);
   }
 
   private buildRecycleConfirmSheet(): void {
     this.sheetBody.replaceChildren();
-    const target = this.recycleConfirm;
-    const stack = target ? this.getBag()?.slots[target.index] : null;
-    if (!target || !stack || !this.recycleTargetMatches(target)) {
+    const targets = this.recycleConfirm;
+    const bag = this.getBag();
+    if (!targets || !bag || !this.recycleTargetsMatch(targets)) {
       this.sheetBody.append(this.empty('物品已变化，请关闭后重新选择。'));
       const actions = node('div', 'platform-sheet-actions');
       actions.append(button('关闭', () => this.closeSheet(), 'platform-btn'));
       this.sheetBody.append(actions);
       return;
     }
-    const price = systemBuybackPrice(target.item) ?? 0;
-    const total = price * target.count;
-    const form = node('div', 'platform-form');
-    const top = node('div', 'platform-card-top');
-    const icon = node('span', 'platform-item-icon');
-    icon.append(itemIcon(stack.item));
-    const info = node('div', 'platform-card-main');
-    const title = node('div', 'platform-card-title');
-    title.append(document.createTextNode(stackName(stack)), node('span', 'platform-count', `×${target.count}`));
-    info.append(title, node('div', 'platform-card-meta', `系统回收单价 ${price} 金币 · 共 ${target.count} 件`));
-    top.append(icon, info);
-    const summary = node('div', 'platform-recycle-total');
-    summary.append(document.createTextNode(`确认卖给系统，获得 `), itemIcon('gold'), document.createTextNode(`${total} 金币？`));
-    form.append(top, summary);
+    let total = 0, totalCount = 0;
     const warnings = [
       '系统回收价远低于玩家交易行，且不会按强化、宝石、符文或词条提高。',
       '确认出售后无法撤回。',
     ];
-    if ((stack.enhance ?? 0) > 0) warnings.push(`强化 +${stack.enhance} 会随装备出售，不返还强化消耗。`);
-    if (stack.affixes?.length) warnings.push(`装备上的 ${stack.affixes.length} 条符文/词条会随装备一起消失。`);
-    if (stack.gem) warnings.push(`镶嵌的${ITEMS[stack.gem].name}会退回行囊。`);
+    const list = node('div', 'platform-recycle-list');
+    for (const target of targets) {
+      const stack = bag.slots[target.index]!;
+      const price = systemBuybackPrice(target.item) ?? 0;
+      const lineTotal = price * target.count;
+      total += lineTotal;
+      totalCount += target.count;
+      const row = node('div', 'platform-recycle-row');
+      const top = node('div', 'platform-card-top');
+      const icon = node('span', 'platform-item-icon');
+      icon.append(itemIcon(stack.item));
+      const info = node('div', 'platform-card-main');
+      const title = node('div', 'platform-card-title');
+      title.append(document.createTextNode(stackName(stack)), node('span', 'platform-count', `×${target.count}`));
+      if (stack.gem) title.append(tag('宝石退回', 'mine'));
+      if (stack.affixes?.length) title.append(tag(`${stack.affixes.length} 条符文`, 'muted'));
+      info.append(title, node('div', 'platform-card-meta',
+        `系统回收单价 ${price} 金币 · 共 ${target.count} 件 · 小计 ${lineTotal} 金币`));
+      top.append(icon, info);
+      row.append(top);
+      list.append(row);
+      const loss: string[] = [];
+      if ((stack.enhance ?? 0) > 0) loss.push(`强化 +${stack.enhance} 会随装备出售，不返还强化消耗`);
+      if (stack.affixes?.length) loss.push(`${stack.affixes.length} 条符文/词条会随装备一起消失`);
+      if (stack.gem) loss.push(`镶嵌的${ITEMS[stack.gem].name}会退回行囊`);
+      if (loss.length) warnings.push(`「${ITEMS[stack.item].name}」${loss.join('；')}。`);
+    }
+    const form = node('div', 'platform-form');
+    form.append(list);
+    const summary = node('div', 'platform-recycle-total');
+    summary.append(document.createTextNode(`确认卖给系统，共 ${totalCount} 件，获得 `), itemIcon('gold'),
+      document.createTextNode(`${total} 金币？`));
+    form.append(summary);
     form.append(node('p', 'platform-note platform-recycle-warning', warnings.join('\n')));
     const actions = node('div', 'platform-sheet-actions');
     const cancel = button('取消', () => this.closeSheet(), 'platform-btn');
     const confirm = button(`确认出售（+${total} 金币）`, () => {
       const current = this.recycleConfirm;
-      if (!current || !this.recycleTargetMatches(current)) {
+      if (!current || !this.recycleTargetsMatch(current)) {
         this.closeSheet();
         this.showMessage('物品已变化，请重新选择。', true);
         return;
       }
-      if (!this.request({
-        t: 'market', op: 'sellSystem', index: current.index, item: current.item, count: current.count,
-        expectedCount: current.expectedCount,
-        ...(ITEMS[current.item].slot ? { expectedEnhance: current.expectedEnhance } : {}),
-        ...(current.expectedGem ? { expectedGem: current.expectedGem } : {}),
-      })) return;
-      this.recycleDraft = { index: null, count: '1' };
+      const items: SystemSellEntry[] = current.map(target => ({
+        index: target.index, item: target.item, count: target.count, expectedCount: target.expectedCount,
+        ...(ITEMS[target.item].slot ? { expectedEnhance: target.expectedEnhance } : {}),
+        ...(target.expectedGem ? { expectedGem: target.expectedGem } : {}),
+      }));
+      if (!this.request({ t: 'market', op: 'sellSystemBatch', items })) return;
+      this.recycleDraft.clear();
       this.closeSheet();
     }, 'platform-btn primary');
     actions.append(cancel, confirm);

@@ -230,6 +230,62 @@ describe('系统回收', () => {
     expect(seller.p.bag.gold).toBe(ITEMS.gold.maxCount - 4);
     expect(seller.p.bag.slots[0]).toEqual({ item: 'potion', count: 2 });
   });
+
+  it('批量回收同时结算多格、退回宝石，任一格变化整批拒绝', () => {
+    const { world, spawn } = setup(15, 20);
+    const seller = spawn('批量回收', 134);
+    putInBag(seller.p.bag, 'potion', 5);
+    putInBag(seller.p.bag, 'greater_potion', 2);
+    putInBag(seller.p.bag, 'sword', 1, [{ kind: 'critRate', tier: 1 }], 5, 'gem_red_2');
+    seller.conn.take();
+    const gold = seller.p.bag.gold;
+    // 任一格与快照不符时整批拒绝，不扣其他格也不加金币。
+    expect(world.platformAction(seller.id, {
+      t: 'market', op: 'sellSystemBatch', items: [
+        { index: 0, item: 'potion', count: 2, expectedCount: 5 },
+        { index: 2, item: 'sword', count: 1, expectedCount: 1, expectedEnhance: 4, expectedGem: 'gem_red_2' },
+      ],
+    })).toBe(false);
+    expect(errorOf(seller.conn)?.reason).toBe('changed');
+    expect(seller.p.bag.gold).toBe(gold);
+    expect(seller.p.bag.slots[0]).toEqual({ item: 'potion', count: 5 });
+    expect(seller.p.bag.slots[2]?.item).toBe('sword');
+    seller.conn.take();
+    expect(world.platformAction(seller.id, {
+      t: 'market', op: 'sellSystemBatch', items: [
+        { index: 0, item: 'potion', count: 2, expectedCount: 5 },
+        { index: 1, item: 'greater_potion', count: 2, expectedCount: 2 },
+        { index: 2, item: 'sword', count: 1, expectedCount: 1, expectedEnhance: 5, expectedGem: 'gem_red_2' },
+      ],
+    })).toBe(true);
+    expect(seller.p.bag.gold).toBe(gold + (ITEMS.potion.sellPrice as number) * 2 +
+      (ITEMS.greater_potion.sellPrice as number) * 2 + (ITEMS.sword.sellPrice as number));
+    expect(seller.p.bag.slots[0]).toEqual({ item: 'potion', count: 3 });
+    expect(seller.p.bag.slots[1]).toEqual({ item: 'gem_red_2', count: 1 });
+    expect(seller.p.bag.slots[2]).toBeNull();
+    expect(seller.p.bag.slots.filter(s => s?.item === 'gem_red_2').map(s => s?.count)).toEqual([1]);
+    expect(latestOf(seller.conn, 'inv')).toMatchObject({ gold: seller.p.bag.gold, slots: seller.p.bag.slots });
+  });
+
+  it('批量回收在整批合计超过金币上限时拒绝，失败不改动背包', () => {
+    const { world, spawn } = setup(10, 0);
+    const seller = spawn('批量金币上限', 135);
+    putInBag(seller.p.bag, 'potion', 5);
+    putInBag(seller.p.bag, 'greater_potion', 2);
+    const total = (ITEMS.potion.sellPrice as number) * 5 + (ITEMS.greater_potion.sellPrice as number) * 2;
+    seller.p.bag.gold = ITEMS.gold.maxCount - total + 1;
+    seller.conn.take();
+    expect(world.platformAction(seller.id, {
+      t: 'market', op: 'sellSystemBatch', items: [
+        { index: 0, item: 'potion', count: 5, expectedCount: 5 },
+        { index: 1, item: 'greater_potion', count: 2, expectedCount: 2 },
+      ],
+    })).toBe(false);
+    expect(errorOf(seller.conn)?.reason).toBe('goldCap');
+    expect(seller.p.bag.gold).toBe(ITEMS.gold.maxCount - total + 1);
+    expect(seller.p.bag.slots[0]).toEqual({ item: 'potion', count: 5 });
+    expect(seller.p.bag.slots[1]).toEqual({ item: 'greater_potion', count: 2 });
+  });
 });
 
 describe('悬赏平台', () => {

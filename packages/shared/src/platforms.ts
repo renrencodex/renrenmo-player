@@ -619,6 +619,15 @@ export interface MailState {
   serverNow: number;
 }
 
+export interface SystemSellEntry {
+  index: number;
+  item: ItemId;
+  count: number;
+  expectedCount: number;
+  expectedEnhance?: number;
+  expectedGem?: GemId;
+}
+
 export type PlatformClientMsg =
   | { t: 'platform'; op: 'sync' | 'close' }
   | { t: 'market'; op: 'list'; index: number; count: number; price: number }
@@ -627,6 +636,7 @@ export type PlatformClientMsg =
   | { t: 'market'; op: 'buySystem'; item: ItemId; count: number }
   | { t: 'market'; op: 'sellSystem'; index: number; item: ItemId; count: number;
       expectedCount: number; expectedEnhance?: number; expectedGem?: GemId }
+  | { t: 'market'; op: 'sellSystemBatch'; items: SystemSellEntry[] }
   | { t: 'market'; op: 'offer'; id: number; price: number }
   | { t: 'market'; op: 'offerAccept'; id: number }
   | { t: 'market'; op: 'offerDecline'; id: number }

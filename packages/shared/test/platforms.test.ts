@@ -47,6 +47,13 @@ describe('平台共享规则', () => {
       expectedEnhance: 5, expectedGem: 'gem_red_2',
     }))).toEqual({ t: 'market', op: 'sellSystem', index: 3, item: 'sword', count: 1, expectedCount: 1,
       expectedEnhance: 5, expectedGem: 'gem_red_2' });
+    const batch = {
+      t: 'market', op: 'sellSystemBatch', items: [
+        { index: 0, item: 'potion', count: 2, expectedCount: 5 },
+        { index: 3, item: 'sword', count: 1, expectedCount: 1, expectedEnhance: 5, expectedGem: 'gem_red_2' },
+      ],
+    };
+    expect(decodeClientMsg(JSON.stringify(batch))).toEqual(batch);
     const invalid = [
       { t: 'market', op: 'sellSystem', index: 40, item: 'potion', count: 1, expectedCount: 1 },
       { t: 'market', op: 'sellSystem', index: 0, item: 'gold', count: 1, expectedCount: 1 },
@@ -58,6 +65,11 @@ describe('平台共享规则', () => {
       { t: 'market', op: 'sellSystem', index: 0, item: 'sword', count: 1, expectedCount: 1, expectedGem: 'gem_blue_2' },
       { t: 'market', op: 'sellSystem', index: 0, item: 'potion', count: 1, expectedCount: 1, extra: 1 },
       { t: 'market', op: 'sellSystem', index: 0, item: 'potion', count: 1 },
+      { t: 'market', op: 'sellSystemBatch', items: [] },
+      { t: 'market', op: 'sellSystemBatch', items: [batch.items[0], batch.items[0]] },
+      { t: 'market', op: 'sellSystemBatch', items: [batch.items[0], { ...batch.items[1], extra: 1 }] },
+      { t: 'market', op: 'sellSystemBatch', items: batch.items, extra: 1 },
+      { t: 'market', op: 'sellSystemBatch', items: [{ index: 0, item: 'potion', count: 2, expectedCount: 5, unexpected: 1 }] },
     ];
     for (const msg of invalid) expect(decodeClientMsg(JSON.stringify(msg)), JSON.stringify(msg)).toBeNull();
   });

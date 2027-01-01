@@ -21,11 +21,17 @@
 - 同一栖息地存活怪物不超过一半时，普通怪的死亡冷却按 65% 计算；稀有精英和梗怪保持原冷却，稀有精英地图标记会显示剩余刷新时间。怪物种类、等级与常驻 446 只配额不变，不跨河换岸。
 - 世界地图新增怪物图标：按 1–9、10–20、21–30 级分别显示绿、金、红色物种图标，精锐带金环，稀有精英与梗怪带紫环和星标；总览自动汇总为带数量图标，放大后逐个显示并可按物种辨认，死亡中的稀有/梗怪显示倒计时。点汇总图标放大地图，点单个存活怪物关闭地图并按可走路线导航。
 - 右上角小地图同步显示 AOI 内附近怪物：普通怪按等级色显示圆点，精锐和稀有/梗怪显示金紫菱形；小地图说明同步更新。
-- 协议升至 59：客户端打开/关闭地图时发 `mapMonsters` 开关，服务端在打开期间推送 `mapMonsters` 标记快照；不改地图布局、快照格式或数据库，刷新页面即可。
+- 协议升至 60：v59 新增客户端 `mapMonsters` 开关，服务端在打开期间推送 `mapMonsters` 标记快照；v60 新增 `market` 的 `sellSystemBatch` 批量系统回收消息并保留单格 `sellSystem` 兼容；不改地图布局、快照格式或数据库，刷新页面即可。
+
+### 系统回收多选
+
+- 交易行「系统回收」的物品格改为切换选择，可连续点选多格，每格可单独调整回收数量或一键全部，也可点击「移除」或再次点击取消选择；确认弹层汇总所有选中物品、强化/宝石/符文损失与实际金币合计。
+- 客户端一次提交 `sellSystemBatch`；服务端在同一事务中核对所有选中格的实际格号、物品、数量、原堆叠数、强化等级和宝石，先扣除全部选中物品再退回宝石，任一格变化、物品不可回收或合计金币达到上限时整批拒绝，不扣物品也不加金币。
 
 ### 验证
 
 - 规则在 `packages/shared/src/constants.ts`、`protocol.ts`，服务端在 `packages/server/src/monsterRespawns.ts`、`monsterAi.ts` 与 `world.ts`，客户端在 `packages/client/src/monsterMapMarkers.ts`、`worldMap.ts`、`minimap.ts`。自动验证见 `monsterRespawns.test.ts`、`mapMonsters.test.ts`、`monsterMapMarkers.test.ts`、`minimap.test.ts` 与 `mapMonsterPanel.test.ts`。
+- 系统回收批量消息与多选面板验证见 `packages/shared/test/platforms.test.ts`、`packages/server/test/platforms.test.ts` 与 `packages/client/test/platformPanelRecycle.test.ts`。
 
 ## v1.65.0 · 技能进阶与四职业重做
 

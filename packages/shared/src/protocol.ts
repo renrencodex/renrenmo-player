@@ -66,7 +66,7 @@ import {
 } from './platforms';
 import type {
   AllianceJoinMode, AllianceState, BountyKind, BountyState, MailState, MarketState, PlatformClientMsg,
-  PlatformErrorReason, PlatformFeature,
+  PlatformErrorReason, PlatformFeature, SystemSellEntry,
 } from './platforms';
 
 
@@ -622,6 +622,28 @@ export function encode(msg: ClientMsg | ServerMsg): string {
 type DecodedClientMsg = ClientMsg | { t: 'join'; token: string; mapVersion?: undefined };
 
 /** 解析并校验客户端消息。格式不对时返回 null。 */
+function readSystemSellEntry(raw: unknown, baseKeys: readonly string[] = []): SystemSellEntry | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const m = raw as Record<string, unknown>;
+  const keys = Object.keys(m);
+  const optional = (m.expectedEnhance === undefined ? 0 : 1) + (m.expectedGem === undefined ? 0 : 1);
+  const allowed = [...baseKeys, 'index', 'item', 'count', 'expectedCount', 'expectedEnhance', 'expectedGem'];
+  if (keys.length !== baseKeys.length + 4 + optional || !keys.every(key => allowed.includes(key))) return null;
+  const { index, item, count, expectedCount } = m;
+  if (!isBagIndex(index) || !isItemId(item) || systemBuybackPrice(item) === undefined ||
+      !Number.isSafeInteger(count) || !Number.isSafeInteger(expectedCount)) return null;
+  const def = ITEMS[item];
+  if ((count as number) < 1 || (expectedCount as number) < 1 || (expectedCount as number) > def.stackSize ||
+      (count as number) > (expectedCount as number)) return null;
+  if (def.slot && (count !== 1 || expectedCount !== 1)) return null;
+  if (m.expectedEnhance !== undefined && (!def.slot || !Number.isSafeInteger(m.expectedEnhance) ||
+      (m.expectedEnhance as number) < 0 || (m.expectedEnhance as number) > ENHANCE_MAX)) return null;
+  if (m.expectedGem !== undefined && !weaponGem(item, m.expectedGem)) return null;
+  return { index, item, count: count as number, expectedCount: expectedCount as number,
+    ...(m.expectedEnhance === undefined ? {} : { expectedEnhance: m.expectedEnhance as number }),
+    ...(m.expectedGem === undefined ? {} : { expectedGem: m.expectedGem as GemId }) };
+}
+
 export function decodeClientMsg(raw: string): DecodedClientMsg | null {
   let value: unknown;
   try {
@@ -866,19 +888,21 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
           Number.isSafeInteger(m.count) && (m.count as number) >= 1 && (m.count as number) <= MAX_TRADE_COUNT)
         return { t: 'market', op: 'buySystem', item: m.item, count: m.count as number };
       if (m.op === 'sellSystem') {
-        const optional = (m.expectedEnhance === undefined ? 0 : 1) + (m.expectedGem === undefined ? 0 : 1);
-        if (keys.length !== 6 + optional || !keys.every(key => ['t', 'op', 'index', 'item', 'count', 'expectedCount', 'expectedEnhance', 'expectedGem'].includes(key)) ||
-            !isBagIndex(m.index) || !isItemId(m.item) || systemBuybackPrice(m.item) === undefined ||
-            !Number.isSafeInteger(m.count) || !Number.isSafeInteger(m.expectedCount)) return null;
-        const count = m.count as number, expectedCount = m.expectedCount as number, def = ITEMS[m.item];
-        if (count < 1 || expectedCount < 1 || expectedCount > def.stackSize || count > expectedCount) return null;
-        if (def.slot && (count !== 1 || expectedCount !== 1)) return null;
-        if (m.expectedEnhance !== undefined && (!def.slot || !Number.isSafeInteger(m.expectedEnhance) ||
-            (m.expectedEnhance as number) < 0 || (m.expectedEnhance as number) > ENHANCE_MAX)) return null;
-        if (m.expectedGem !== undefined && !weaponGem(m.item, m.expectedGem)) return null;
-        return { t: 'market', op: 'sellSystem', index: m.index as number, item: m.item, count, expectedCount,
-          ...(m.expectedEnhance === undefined ? {} : { expectedEnhance: m.expectedEnhance as number }),
-          ...(m.expectedGem === undefined ? {} : { expectedGem: m.expectedGem as GemId }) };
+        const entry = readSystemSellEntry(m, ['t', 'op']);
+        return entry ? { t: 'market', op: 'sellSystem', ...entry } : null;
+      }
+      if (m.op === 'sellSystemBatch') {
+        if (keys.length !== 3 || !keys.every(key => key === 't' || key === 'op' || key === 'items') ||
+            !Array.isArray(m.items) || m.items.length < 1 || m.items.length > BAG_SIZE) return null;
+        const items: SystemSellEntry[] = [];
+        const seen = new Set<number>();
+        for (const rawItem of m.items) {
+          const entry = readSystemSellEntry(rawItem);
+          if (!entry || seen.has(entry.index)) return null;
+          seen.add(entry.index);
+          items.push(entry);
+        }
+        return { t: 'market', op: 'sellSystemBatch', items };
       }
       if ((m.op === 'offer' || m.op === 'offerCounter') && keys.length === 4 && positiveId && validPlatformPrice(m.price))
         return { t: 'market', op: m.op, id: m.id as number, price: m.price as number };
