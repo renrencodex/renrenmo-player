@@ -6247,6 +6247,16 @@ export class World {
       ...(bow ? { bow: true as const } : staff ? { staff: true as const } : {}),
     } : undefined, skillFx, (pistol || staff || bow) ? 'ranged' : 'melee');
     if (landed === false) return;
+    const splash = p.stats.bonus?.hitSplash ?? 0;
+    if (splash > 0 && target.kind === 'monster' && now >= (p.bonusSplashReadyAt ?? 0) && this.critRandom() < .08) {
+      p.bonusSplashReadyAt = now + 5_000;
+      const amount = Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * splash));
+      for (const m of this.monsters) {
+        if (m === target || m.dead || !m.inWorld) continue;
+        if (Math.hypot(m.x - target.x, m.z - target.z) > 3) continue;
+        this.dealDamage(p, m, amount, now, undefined, {}, 'melee');
+      }
+    }
     if (p.classId === 'adventurer') this.addRage(p, RAGE_GAIN_ATTACK + (p.bloodlustUntil > now ? 4 : 0));
     else if (p.classId === 'knight') this.addHoly(p, HOLY_GAIN_ATTACK);
     if (target.hp < hpBefore) this.spreadBreakerArmor(p, target, now);

@@ -253,6 +253,8 @@ export interface Player extends EntityBase {
   equipmentEnhance: import('@mmo/shared').EnhanceMap;
   /** 随机词条受击护盾的下次触发时间。 */
   bonusShieldReadyAt?: number;
+  /** 随机词条命中溅射的下次触发时间。 */
+  bonusSplashReadyAt?: number;
   publishedEquipment: Equipment;
   /** 已对外发布的词条快照，用来判断是否需要重算战斗属性。 */
   publishedAffixes: AffixMap;
