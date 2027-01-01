@@ -82,6 +82,7 @@ export class EnhancePanel {
   private protect = false;
   private readonly guarantee = uiText('forge-guarantee', '');
   onEnhance: (index: number, item: ItemId, target: number, mode: 'gold' | 'ingot', protect?: boolean) => void = () => {};
+  onInherit: (fromIndex: number, toIndex: number, fromItem: ItemId, toItem: ItemId) => void = () => {};
   onRollRunes: (recipe: string) => void = () => {};
   onChooseRune: (offerId: number, pick: number) => void = () => {};
   onCraftRune: (recipe: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2 | 3) => void = () => {};
@@ -852,6 +853,35 @@ export class EnhancePanel {
           : '这件装备正穿戴在身上。点击下方「卸下并继续强化」，会自动卸下并选中它。';
         requirements.append(uiText('forge-equip-note', note));
         if (!room && !pending) requirements.append(button('forge-secondary', '打开背包整理', () => this.onBag()));
+      }
+      if (!equipped && entry.kind === 'bag' && from === 0) {
+        const targetCap = Math.min(ENHANCE_MAX, enhanceCap(item));
+        const candidates = this.bag.slots
+          .map((stack, index) => stack && index !== entry.index && ITEMS[stack.item].slot === def.slot &&
+            (stack.enhance ?? 0) >= 2 && this.classId && isNativeClassItem(this.classId, stack.item)
+            ? { stack, index, moved: Math.min(Math.floor((stack.enhance ?? 0) / 2), targetCap) } : null)
+          .filter((value): value is { stack: BagStack; index: number; moved: number } => !!value && value.moved > 0);
+        if (candidates.length) {
+          const box = block('forge-requirements');
+          box.append(uiText('forge-section-title', '强化继承'));
+          const select = document.createElement('select');
+          select.className = 'forge-rune-kind';
+          select.setAttribute('aria-label', '选择继承来源装备');
+          for (const candidate of candidates) {
+            const tier = def.set && def.set !== 'scavenger' ? 6 : Math.max(1, def.tier);
+            const gold = 100 * tier * candidate.moved;
+            select.append(new Option(`${enhanceName(ITEMS[candidate.stack.item].name, candidate.stack.enhance ?? 0)} → +${candidate.moved}（${gold} 金）`,
+              String(candidate.index)));
+          }
+          const inherit = button('forge-submit', '继承强化', () => {
+            const chosen = candidates.find(candidate => String(candidate.index) === select.value) ?? candidates[0]!;
+            this.onInherit(chosen.index, entry.index, chosen.stack.item, item);
+            this.feedback('正在向铁匠确认强化继承…', true);
+          });
+          inherit.disabled = this.busy;
+          box.append(uiText('forge-rune-recipe-note', '目标装备需为 +0；转移来源装备一半强化等级（向下取整），来源强化清零。'), select, inherit);
+          requirements.append(box);
+        }
       }
       this.detail.replaceChildren(hero, stats, requirements);
     }

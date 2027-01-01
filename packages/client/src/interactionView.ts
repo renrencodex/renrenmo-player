@@ -188,6 +188,10 @@ export class InteractionView {
     this.forgePanel = new EnhancePanel(hud.itemTooltip);
     this.forgePanel.onClose = () => this.close();
     this.forgePanel.onEnhance = (index, item, target, mode, protect) => this.enhance(index, item, target, mode, protect);
+    this.forgePanel.onInherit = (fromIndex, toIndex, fromItem, toItem) => {
+      if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state) return;
+      this.send({ t: 'enhanceInherit', fromIndex, toIndex, fromItem, toItem });
+    };
     this.forgePanel.smith.send = request => this.smith(request);
     this.forgePanel.onRollRunes = recipe => this.rollRunes(recipe);
     this.forgePanel.onChooseRune = (offerId, pick) => this.chooseRune(offerId, pick);
