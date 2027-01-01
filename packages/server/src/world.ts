@@ -2944,7 +2944,7 @@ export class World {
         this.dealDamage(p, target, Math.max(1, Math.round(base * multiplier)), now, undefined,
           { technique: skill }, 'melee');
         if (!target.dead && target.kind === 'monster' && !target.elite && target !== this.boss && !target.relicGuard) {
-          target.stunnedUntil = Math.max(target.stunnedUntil ?? 0, now + 1500);
+          target.stunnedUntil = Math.max(target.stunnedUntil ?? 0, now + this.controlMs(target, 1500));
           target.moving = false;
           this.broadcastEffects(target, now);
         }
@@ -2972,7 +2972,7 @@ export class World {
         const dealt = this.dealDamage(p, target, Math.max(1, Math.round(base)), now, undefined,
           { technique: skill }, 'ground');
         if (dealt !== false && !target.dead && target.kind === 'monster' && target.monsterKind !== 'ancientDragon') {
-          target.frostUntil = Math.max(target.frostUntil ?? 0, now + 3000);
+          target.frostUntil = Math.max(target.frostUntil ?? 0, now + this.controlMs(target, 3000));
           this.broadcastEffects(target, now);
         }
       }
@@ -5988,7 +5988,7 @@ export class World {
         if (distance <= ANCIENT_DRAGON.roar.radius) {
           const landed = this.dealDamage(boss, p, Math.round(damage * .5), now, undefined, {}, 'ground');
           if (landed !== false) {
-            p.stunnedUntil = Math.max(p.stunnedUntil ?? 0, now + 600);
+            p.stunnedUntil = Math.max(p.stunnedUntil ?? 0, now + this.controlMs(p, 600));
             this.stopPlayer(p, 'input');
             this.broadcastEffects(p, now);
           }
@@ -6453,15 +6453,16 @@ export class World {
     let changed = false;
     if (skill.slowMs) {
       const until = now + skill.slowMs;
-      if (until > (p.frostUntil ?? 0)) { p.frostUntil = until; changed = true; }
+      const resistedUntil = now + this.controlMs(p, until - now);
+      if (resistedUntil > (p.frostUntil ?? 0)) { p.frostUntil = resistedUntil; changed = true; }
     }
     if (skill.rootMs) {
-      p.rootUntil = Math.max(p.rootUntil ?? 0, now + skill.rootMs);
+      p.rootUntil = Math.max(p.rootUntil ?? 0, now + this.controlMs(p, skill.rootMs));
       this.stopPlayer(p, 'input');
       changed = true;
     }
     if (skill.stunMs) {
-      p.stunnedUntil = Math.max(p.stunnedUntil ?? 0, now + skill.stunMs);
+      p.stunnedUntil = Math.max(p.stunnedUntil ?? 0, now + this.controlMs(p, skill.stunMs));
       this.stopPlayer(p, 'input');
       changed = true;
     }
@@ -6620,6 +6621,12 @@ export class World {
       child.path = null;
       child.moving = false;
     }
+  }
+
+  private controlMs(target: Character, ms: number): number {
+    if (target.kind !== 'player') return ms;
+    const resist = target.stats.bonus?.controlResistance ?? 0;
+    return Math.max(0, Math.round(ms * (1 - resist)));
   }
 
   /** 未命中返回 false，命中返回本次实际扣血量（含 0），在切磋恢复血量前结算。 */
