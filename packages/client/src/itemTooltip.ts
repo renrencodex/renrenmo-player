@@ -123,6 +123,7 @@ export function equipmentSlotTooltipRequest(
   candidateAffixes?: readonly Affix[],
   enhances: EnhanceMap = {},
   candidateEnhance = 0, equippedGem?: GemId, candidateGem?: GemId,
+  bonusMap?: import('@mmo/shared').BonusMap, candidateBonus?: readonly BonusAffix[],
 ): ItemTooltipRequest | null {
   const preview = equipmentPreview(equipment, affixes, enhances,
     candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem }, equippedGem);
@@ -131,7 +132,9 @@ export function equipmentSlotTooltipRequest(
   const itemAffixes = preview.affixes[slot];
   const level = preview.enhances[slot];
   const gem = slot === 'mainHand' && preview.gem;
-  return { item, ...(gem && { gem }), equipped: preview.slot !== slot, ...(itemAffixes ? { affixes: itemAffixes } : {}), ...(level ? { enhance: level } : {}) };
+  const itemBonus = candidate && preview.slot === slot && candidateBonus?.length ? candidateBonus : bonusMap?.[slot];
+  return { item, ...(gem && { gem }), equipped: preview.slot !== slot, ...(itemAffixes ? { affixes: itemAffixes } : {}),
+    ...(level ? { enhance: level } : {}), ...(itemBonus?.length ? { bonus: itemBonus } : {}) };
 }
 
 type TooltipOwner = object | string | number;
@@ -514,7 +517,8 @@ export class ItemTooltip {
     document.addEventListener('keydown', this.onKeyDown, true);
   }
 
-  setEquipment(equipment: Equipment, affixes: AffixMap = {}, enhances: EnhanceMap = {}, gem?: GemId): void {
+  setEquipment(equipment: Equipment, affixes: AffixMap = {}, enhances: EnhanceMap = {}, gem?: GemId,
+    _bonus: import('@mmo/shared').BonusMap = {}): void {
     this.gem = gem;
     this.equipment = { ...equipment };
     this.affixes = { ...affixes };

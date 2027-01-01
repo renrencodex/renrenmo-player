@@ -123,6 +123,7 @@ export class BagPanel {
   private gear: Equipment = {};
   private affixes: AffixMap = {};
   private gem?: import('@mmo/shared').GemId;
+  private bonus: import('@mmo/shared').BonusMap = {};
   private enhances: EnhanceMap = {};
   private runes: RunePouch = {};
   private runePending = false;
@@ -191,7 +192,7 @@ export class BagPanel {
       socket.addEventListener('contextmenu', ev => this.openEquipmentMenu(ev, slot, socket));
       this.tooltip.bind(socket, () => {
         const candidate = this.previewCandidate;
-        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem);
+        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem, this.bonus, candidate?.bonus);
       });
       this.sockets.set(slot, socket);
       stage.append(socket);
@@ -411,7 +412,8 @@ export class BagPanel {
     this.render();
   }
 
-  setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId): void {
+  setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId,
+    bonus: import('@mmo/shared').BonusMap = {}): void {
     this.closeContextMenu();
     // 同款互换时原格仍是相同编号，不能继续试穿刚换下的那件。
     const selected = this.previewCandidate;
@@ -423,7 +425,8 @@ export class BagPanel {
     this.affixes = affixes; this.gem = gem;
     this.runes = runes;
     this.enhances = enhances;
-    this.tooltip.setEquipment(gear, affixes, enhances, gem);
+    this.bonus = { ...bonus };
+    this.tooltip.setEquipment(gear, affixes, enhances, gem, bonus);
     // 已确认的背包到了，镶嵌或拆卸的等待结束。
     this.runePending = false;
     this.discardDialog.inventory(bag, discarded);
