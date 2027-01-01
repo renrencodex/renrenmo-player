@@ -944,7 +944,18 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
         mage.spellPower += staffWeapon.spellPower + bonus.spellPower;
         mage.manaRegen += staffWeapon.manaRegen;
       }
-      for (const affix of affixes[slot] ?? []) {
+      const slotAffixes = affixes[slot] ?? [];
+      const slotKinds = new Set(slotAffixes.map((affix) => affix.kind));
+      const hasRuneWord = (kinds: AffixKind[]) => kinds.every((kind) => slotKinds.has(kind));
+      if (hasRuneWord(['critRate', 'critDamage'])) critDamage += .03;
+      if (hasRuneWord(['critRate', 'lifesteal'])) lifesteal += .015;
+      if (hasRuneWord(['thorns', 'bulwark'])) bulwark += .015;
+      if (hasRuneWord(['pierce', 'execute'])) execute += .05;
+      if (hasRuneWord(['cooldown', 'surge'])) cooldown += .02;
+      if (hasRuneWord(['bulwark', 'bloom'])) bulwark += .02;
+      if (hasRuneWord(['lifesteal', 'execute', 'pierce'])) lifesteal += .02;
+      if (hasRuneWord(['critRate', 'critDamage', 'arcane', 'cooldown'])) cooldown += .02;
+      for (const affix of slotAffixes) {
         const value = affixValue(affix);
         if (affix.kind === 'critRate') critRate += value;
         else if (affix.kind === 'critDamage') critDamage += value;

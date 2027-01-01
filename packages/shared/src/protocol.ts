@@ -28,7 +28,8 @@ import type { BonusMap } from './bonusAffixes';
 import type { BonusAffix } from './bonusAffixes';
 import { ENHANCE_ERRORS } from './enhance';
 import type { EnhanceProblem } from './enhance';
-import type { Affix } from './affixes';
+import { AFFIX_KINDS } from './affixes';
+import type { Affix, AffixKind } from './affixes';
 import { isSkillId, MAX_LEVEL, SKILL_IDS, SKILL_MAX_RANK } from './progression';
 import type { ActiveEffect, ActionSkillId, SkillId, SkillState, CombatMotion, SkillErrorReason, SkillBusyReason, SkillRanks, UltimateId } from './progression';
 import type { BossCast, BossStatus, MonsterCastInfo, MonsterKind, MonsterZoneInfo } from './monsters';
@@ -53,7 +54,7 @@ import { PARTY_ACTIVITIES, readPartyRecruitNote } from './party';
 import type { PartyActivity, PartyErrorReason, PartyInvitation, PartyRecruitApplicant, PartyRecruitPost, PartyState } from './party';
 import { LOOT_MODES } from './loot';
 import type { LootMode } from './loot';
-import { RUNE_CANDIDATES, RUNE_RECIPES, readRune, readRuneTarget } from './runes';
+import { RUNE_CANDIDATES, RUNE_CRAFT_TIER, RUNE_RECIPES, readRune, readRuneTarget } from './runes';
 import { THREAT_STATE_TOP } from './threat';
 import type { RuneErrorReason, RunePouch, RuneTarget } from './runes';
 import type { SetFxKind, SetId } from './sets';
@@ -378,6 +379,8 @@ export type ClientMsg =
   /** 把符文袋里的一枚符文镶进背包格或已穿戴部位；免费，随时可换。 */
   | { t: 'runeSocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeUnsocket'; target: RuneTarget; rune: Affix }
+  | { t: 'runeCraft'; id: string; recipe: string; kind: AffixKind; tier: 1 | 2 | 3 }
+  | { t: 'runeMerge'; id: string; kind: AffixKind; tier: 1 | 2 }
   /** 装备随机特殊属性：洗练（可锁定若干条）、注入旧装备、分解非军装。 */
   | { t: 'bonusReforge'; index: number; item: ItemId; locked: number[] }
   | { t: 'bonusInject'; index: number; item: ItemId }
@@ -1093,6 +1096,19 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'dismantleItem':
       return Object.keys(m).length === 3 && isBagIndex(m.index) && isItemId(m.item) && ITEMS[m.item].slot !== undefined
         ? { t: 'dismantleItem', index: m.index, item: m.item } : null;
+    case 'runeCraft': {
+      const keys = Object.keys(m);
+      return keys.length === 5 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) &&
+        typeof m.recipe === 'string' && RUNE_CRAFT_TIER[m.recipe] !== undefined &&
+        AFFIX_KINDS.includes(m.kind as AffixKind) && m.tier === RUNE_CRAFT_TIER[m.recipe]
+        ? { t: 'runeCraft', id: m.id, recipe: m.recipe, kind: m.kind as AffixKind, tier: m.tier as 1 | 2 | 3 } : null;
+    }
+    case 'runeMerge': {
+      const keys = Object.keys(m);
+      return keys.length === 4 && typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) &&
+        AFFIX_KINDS.includes(m.kind as AffixKind) && (m.tier === 1 || m.tier === 2)
+        ? { t: 'runeMerge', id: m.id, kind: m.kind as AffixKind, tier: m.tier } : null;
+    }
     case 'runeSocket':
     case 'runeUnsocket': {
       const target = readRuneTarget(m.target), rune = readRune(m.rune);

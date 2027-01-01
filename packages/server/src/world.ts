@@ -177,7 +177,7 @@ import {
   villagePositions,
 } from '@mmo/shared';
 import { bonusInjectCost, bonusReforgeCost, bonusSkillModifiers, bonusSummary, rollInjectedBonus, rollReforgeBonus } from '@mmo/shared';
-import { addRune, readRunePouch, rollBonusList, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
+import { addRune, mergeRunes, payRuneCraft, readRunePouch, rollBonusList, RUNE_MERGE_GOLD, runeCraftProblem, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import {
   ACHIEVEMENTS, DAILY_CHEST_REWARDS, DAILY_GOALS, DAILY_STREAK_MILESTONES, IMPRINT_MILESTONES,
   MONTHLY_GOAL_WEEKS, MOUNT_SPEED_FACTOR, NEWYEAR_FORTUNES, NEWYEAR_SHOP, NEWYEAR_SIGN_REWARDS, NEWYEAR_TASKS, NEWYEAR_WORLD_TIERS,
@@ -1974,6 +1974,43 @@ export class World {
     return true;
   }
 
+  /** 指定制作符文：粗刻Ⅰ、精雕Ⅱ、龙纹Ⅲ；扣除配方材料与金币后直接进入符文袋。 */
+  runeCraft(id: number, objectId: string, recipe: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2 | 3, now: number): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead || p.disconnectedUntil !== null) return this.runeError(p, 'dead');
+    if (p.lootWrites) return this.runeError(p, 'busy');
+    const problem = this.interactions.forgeProblem(p, objectId, now);
+    if (problem) return this.runeError(p, problem === 'range' ? 'distance' : problem === 'combat' ? 'dead' : 'busy');
+    const craftProblem = runeCraftProblem(p.bag, p.level, recipe, kind, tier);
+    if (craftProblem) return this.runeError(p, craftProblem);
+    const next = payRuneCraft(p.bag, recipe, kind, tier);
+    if (!next) return this.runeError(p, 'invalid');
+    const pouch = addRune(p.runes, next.rune);
+    if (!pouch) return this.runeError(p, 'full');
+    p.bag = next.bag;
+    p.runes = pouch;
+    this.commitInventory(p);
+    return true;
+  }
+  /** 三枚同种同档符文合成一枚高一档，按档位收取金币。 */
+  runeMerge(id: number, objectId: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead || p.disconnectedUntil !== null) return this.runeError(p, 'dead');
+    if (p.lootWrites) return this.runeError(p, 'busy');
+    const problem = this.interactions.forgeProblem(p, objectId, this.clock);
+    if (problem) return this.runeError(p, problem === 'range' ? 'distance' : problem === 'combat' ? 'dead' : 'busy');
+    const gold = RUNE_MERGE_GOLD[tier - 1]!;
+    if (p.bag.gold < gold) return this.runeError(p, 'gold');
+    const pouch = mergeRunes(p.runes, kind, tier);
+    if (!pouch) return this.runeError(p, 'materials');
+    p.bag.gold -= gold;
+    this.growth.gold(p, 'rune', -gold);
+    p.runes = pouch;
+    this.commitInventory(p);
+    return true;
+  }
   /** 刻符文：付一次材料换三个候选符文；距离、阵营与忙碌校验和打造共用。 */
   runeRoll(id: number, objectId: string, recipe: string, now: number): boolean {
     const p = this.players.get(id);

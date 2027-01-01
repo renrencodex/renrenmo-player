@@ -724,6 +724,12 @@ async function main(): Promise<void> {
         case 'runeUnsocket':
           if (client.player) world.runeUnsocket(client.player.playerId, msg.target, msg.rune);
           break;
+        case 'runeCraft':
+          if (client.player) world.runeCraft(client.player.playerId, msg.id, msg.recipe, msg.kind, msg.tier, now);
+          break;
+        case 'runeMerge':
+          if (client.player) world.runeMerge(client.player.playerId, msg.id, msg.kind, msg.tier);
+          break;
         case 'bonusReforge':
           if (client.player) world.bonusReforge(client.player.playerId, msg.index, msg.item, msg.locked);
           break;

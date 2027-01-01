@@ -260,3 +260,34 @@ export function readRuneTarget(value: unknown): RuneTarget | null {
       ? { item, index } : null;
   return isEquipSlot(slot) && ITEMS[item].slot === slot ? { item, slot } : null;
 }
+
+/** 指定制作：粗刻制Ⅰ、精雕制Ⅱ、龙纹制Ⅲ；取消随机三选一。 */
+export const RUNE_CRAFT_TIER: Readonly<Record<string, RuneTier>> = {
+  rune_rough: 1, rune_fine: 2, rune_dragon: 3,
+};
+export function runeCraftProblem(bag: Bag, level: number, recipeId: string, kind: AffixKind, tier: RuneTier): RuneErrorReason | null {
+  const expected = RUNE_CRAFT_TIER[recipeId];
+  if (!expected || !AFFIX_KINDS.includes(kind) || tier !== expected) return 'invalid';
+  return runeRollProblem(bag, level, recipeId);
+}
+export function payRuneCraft(bag: Bag, recipeId: string, kind: AffixKind, tier: RuneTier):
+  { bag: Bag; rune: Affix } | null {
+  const recipe = RUNE_RECIPES.find((entry) => entry.id === recipeId);
+  if (!recipe || !AFFIX_KINDS.includes(kind) || RUNE_CRAFT_TIER[recipeId] !== tier) return null;
+  const paid = payRuneRoll(bag, recipeId);
+  return paid ? { bag: paid, rune: { kind, tier } } : null;
+}
+export const RUNE_MERGE_GOLD = [50, 200] as const;
+export function mergeRunes(pouch: RunePouch, kind: AffixKind, tier: RuneTier): RunePouch | null {
+  if (!AFFIX_KINDS.includes(kind) || tier >= 3) return null;
+  const id = `${kind}_${tier}` as RuneId;
+  if ((pouch[id] ?? 0) < 3) return null;
+  const next = { ...pouch };
+  next[id] = next[id]! - 3;
+  if (!next[id]) delete next[id];
+  const up = `${kind}_${tier + 1}` as RuneId;
+  const count = (next[up] ?? 0) + 1;
+  if (count > RUNE_POUCH_LIMIT) return null;
+  next[up] = count;
+  return next;
+}
