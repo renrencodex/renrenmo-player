@@ -2759,7 +2759,7 @@ export class World {
     const bonus = p.stats.bonus;
     const spec = bonusSkillModifiers(p.publishedBonus, p.publishedEquipment, p.classId, skill);
     const result = effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown,
-      (bonus?.cooldownReduction ?? 0) + spec.cooldown);
+      (bonus?.cooldownReduction ?? 0) + (p.stats.cooldownReduction ?? 0) + spec.cooldown);
     return { ...result, power: result.power * (1 + spec.damage + spec.effect) };
   }
 
@@ -4021,7 +4021,7 @@ export class World {
       const old = p.mana;
       p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana +
         ((now - p.lastCombatAt >= REGEN_DELAY_MS ? MAGE.idleRegen : MAGE.combatRegen) + p.stats.mage.manaRegen)
-        * (1 + (p.stats.bonus?.resourceRegen ?? 0)));
+        * (1 + (p.stats.bonus?.resourceRegen ?? 0) + (p.stats.resourceRegen ?? 0)));
       if (p.mana !== old) this.sendMana(p);
     }
     const cast = p.mageCast;
@@ -6673,6 +6673,8 @@ export class World {
     if (target.kind === 'monster' && (target.brokenArmorUntil ?? 0) > now) amount = Math.round(amount * ARMOR_BREAK_MONSTER_MULTIPLIER);
     // 怪物抗性与易伤、正面/背后、破绽和技能减伤。
     if (target.kind === 'monster') {
+      if (attacker.kind === 'player' && target.hp > 0 && target.hp <= target.maxHp * .35 && (attacker.stats.executeDamage ?? 0) > 0)
+        amount = Math.max(1, Math.round(amount * (1 + attacker.stats.executeDamage)));
       if (attacker.kind === 'player' && target.monsterKind !== 'ancientDragon') {
         let tag: DamageTag = 'melee';
         if (skillFx.bleed || skillFx.monsterDot) tag = 'dot';
@@ -6697,6 +6699,16 @@ export class World {
       if (lowGuard > 0 && target.hp > 0 && target.hp <= target.maxHp * .4) {
         const factor = attacker.kind === 'player' ? .5 : 1;
         amount = Math.max(1, Math.round(amount * (1 - lowGuard * factor)));
+      }
+      const runeGuard = target.stats.damageReduction ?? 0;
+      if (runeGuard > 0) {
+        const factor = attacker.kind === 'player' ? .5 : 1;
+        amount = Math.max(1, Math.round(amount * (1 - runeGuard * factor)));
+      }
+      if (attacker.kind === 'player') {
+        const execute = attacker.stats.executeDamage ?? 0;
+        if (execute > 0 && target.hp > 0 && target.hp <= target.maxHp * .35)
+          amount = Math.max(1, Math.round(amount * (1 + execute)));
       }
     }
     // 绝绝子：濒死硬气的 1.5 秒内完全不吃伤害。
@@ -6750,7 +6762,7 @@ export class World {
       if (attacker === this.boss && this.setActive(target,'dragonvow',2)) amount = Math.round(amount * .92);
       const aura = (target.classId === 'knight' && target.level >= 20) ||
         this.allies(target).some(m => m.classId === 'knight' && m.level >= 20);
-      amount = armoredDamage(amount, target.stats.armor * (shouted ? BATTLE_SHOUT_ARMOR_MULTIPLIER : 1) * (aura ? 1.08 : 1) * ((target.brokenArmorUntil ?? 0) > now ? ARMOR_BREAK_MULTIPLIER : 1));
+      amount = armoredDamage(amount, target.stats.armor * (shouted ? BATTLE_SHOUT_ARMOR_MULTIPLIER : 1) * (aura ? 1.08 : 1) * ((target.brokenArmorUntil ?? 0) > now ? ARMOR_BREAK_MULTIPLIER : 1) * (1 - (attacker.kind === 'player' ? (attacker.stats.pierce ?? 0) : 0)));
       amount = this.protect(target, this.absorbSetShield(target, amount, now), attacker.kind === 'player', now);
     }
     if (target.kind === 'player') {
