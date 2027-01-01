@@ -45,6 +45,7 @@ export class SmithPanel {
   pickaxe: Pickaxe = 'bronze';
   send?: (request: SmithAction) => void;
   onUnequip?: (slot: EquipSlot, item: ItemId) => void;
+  onGemAction?: (action: 'combine' | 'decompose', gem: GemId) => void;
   // 首次打开默认选中身上武器；原选择失效后必须由玩家重新选取。
   private pick?: WeaponPick | null;
   private color: typeof GEM_COLORS[number] = 'red';
@@ -135,13 +136,38 @@ export class SmithPanel {
         colors.append(b);
       }
       cut.append(uiText('forge-section-title', '宝石切割'), colors, uiText('forge-runes-intro', '原石 ×' + count('raw_gem') +
-        ' · 成功率 100% · 蓝宝石仅限法师武器 · 有效敏捷上限 27'));
+        ' · 成功率 100% · 六色宝石全职业通用 · 有效敏捷上限 27'));
       for (const tier of [1, 2, 3] as const) {
         const gem: GemId = `gem_${this.color}_${tier}`;
         const row = line(cut, ITEMS[gem].name + ' · ' + GEM_STATS[this.color] + ' +' + tier,
           '消耗 ' + gemCost(gem) + ' 原石 · 持有 ' + count(gem), gem);
         action(row, '切割', { action: 'cut', gem });
       }
+
+      const manage = block('smith-card');
+      manage.append(uiText('forge-section-title', '宝石合成与分解'));
+      const ownedGems = GEM_COLORS.flatMap(color => ([1, 2, 3] as const).map(tier => `gem_${color}_${tier}` as GemId))
+        .filter(gem => count(gem) > 0);
+      if (!ownedGems.length) manage.append(uiText('forge-runes-intro', '行囊里没有成品宝石。'));
+      for (const gem of ownedGems) {
+        const tier = ITEMS[gem].tier;
+        const row = line(manage, ITEMS[gem].name, `持有 ${count(gem)} · ${ITEMS[gem].description ?? ''}`, gem);
+        if (tier < 3) {
+          const combine = document.createElement('button');
+          combine.type = 'button'; combine.className = 'forge-submit';
+          combine.textContent = '三合一';
+          combine.disabled = busy || count(gem) < 3;
+          combine.onclick = () => { if (!combine.disabled) this.onGemAction?.('combine', gem); };
+          row.append(combine);
+        }
+        const decompose = document.createElement('button');
+        decompose.type = 'button'; decompose.className = 'forge-submit';
+        decompose.textContent = '分解';
+        decompose.disabled = busy;
+        decompose.onclick = () => { if (!decompose.disabled) this.onGemAction?.('decompose', gem); };
+        row.append(decompose);
+      }
+      layout.append(manage);
 
       const socket = block('smith-card');
       socket.append(uiText('forge-section-title', '武器镶嵌 · 独立一孔 · 免费拆卸'));

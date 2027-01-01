@@ -193,6 +193,7 @@ export class InteractionView {
     this.forgePanel.onChooseRune = (offerId, pick) => this.chooseRune(offerId, pick);
     this.forgePanel.onCraftRune = (recipe, kind, tier) => this.craftRune(recipe, kind, tier);
     this.forgePanel.onMergeRune = (kind, tier) => this.mergeRune(kind, tier);
+    this.forgePanel.onGemAction = (action, gem) => this.gemAction(action, gem);
     this.forgePanel.onBag = () => {
       if (!this.forgeEligible || this.attempt) return;
       this.returningFromBag = true;
@@ -841,6 +842,11 @@ export class InteractionView {
     this.runePendingAt = performance.now();
     this.syncForge();
     this.send({ t: 'runeCraft', id: this.selected.id, recipe, kind, tier });
+  }
+  private gemAction(action: 'combine' | 'decompose', gem: import('@mmo/shared').GemId): void {
+    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state) return;
+    this.syncForge();
+    this.send({ t: 'gemAction', id: this.selected.id, action, gem });
   }
   private mergeRune(kind: import('@mmo/shared').AffixKind, tier: 1 | 2): void {
     if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state || this.runePending) return;

@@ -84,6 +84,7 @@ export class EnhancePanel {
   onChooseRune: (offerId: number, pick: number) => void = () => {};
   onCraftRune: (recipe: string, kind: import('@mmo/shared').AffixKind, tier: 1 | 2 | 3) => void = () => {};
   onMergeRune: (kind: import('@mmo/shared').AffixKind, tier: 1 | 2) => void = () => {};
+  onGemAction: (action: 'combine' | 'decompose', gem: import('@mmo/shared').GemId) => void = () => {};
   onBag: () => void = () => {};
   onUnequip: (slot: EquipSlot, item: ItemId) => void = () => {};
   private readonly wallet = uiText('forge-wallet-value', '0');
@@ -209,6 +210,7 @@ export class EnhancePanel {
     this.element.append(header, pages, workspace);
     this.element.addEventListener('keydown', event => this.keydown(event));
     this.smith.onUnequip = (slot, item) => this.requestUnequip(slot, item, 'gems');
+    this.smith.onGemAction = (action, gem) => this.onGemAction(action, gem);
   }
 
   /** 符文页节点只创建一次，库存与候选变化只改文字和可用状态。 */
