@@ -85,7 +85,7 @@ pnpm capacity --count 1000 --suite   # 独立测试服常规验收，标准见 d
 
 - 发布前递增 `packages/shared/src/constants.ts` 的 `GAME_VERSION` 小版本号，同步 `README.md` 版本行，并在 `docs/RELEASE_NOTES.md` 顶部新增玩家说明（格式见[部署与线上运维](docs/overview/deployment-and-operations.md)）。尚未上线的版本写 `待发布`；部署脚本只替换最新一版的 `待发布`，已上线版本保留实际切换时间。
 - **仅当用户明确要求时才部署或重启线上服务**（会断开在线玩家）。线上代码在 `/opt/renrenmmo/current`，配置 `/etc/renrenmmo/env`（0600），systemd 服务 `renrenmmo`，监听 `[::1]:5173`。部署用 `(umask 022 && deploy/deploy.sh)`，只能修改脚本不手改 systemd 单元。
-- 本机开发 `.env` 必须指 `dev` schema 与 Redis 1 号库；线上是 `mmo` 数据库 `public` schema 与 Redis 0 号库，手工操作前先确认连接串。部署脚本已登记的 027–038 不兼容迁移会在切换前自动备份；039–044 尚未纳入自动备份，首次跨越前须按[部署与线上运维](docs/overview/deployment-and-operations.md)手工备份数据库和地图种子。不要启动旧发布目录中的部署脚本或直接回退不支持新存档的版本。
+- 本机开发 `.env` 必须指 `dev` schema 与 Redis 1 号库；线上是 `mmo` 数据库 `public` schema 与 Redis 0 号库，手工操作前先确认连接串。部署脚本已登记的 027–038 不兼容迁移会在切换前自动备份；039–048 尚未纳入自动备份，首次跨越前须按[部署与线上运维](docs/overview/deployment-and-operations.md)手工备份数据库和地图种子。不要启动旧发布目录中的部署脚本或直接回退不支持新存档的版本。
 
 **代码风格**
 
