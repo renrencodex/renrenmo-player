@@ -12,7 +12,7 @@ import {
   PVP_HEAT, SKILLS, ULTIMATES, ULTIMATE_CHARGE_MAX, ULTIMATE_LEVEL, isWantedHeat, totalXpForLevel, xpForNextLevel,
 } from '@mmo/shared';
 import type {
-  AffixMap, AvatarModel, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, Inventory, ItemId, MapMonsterMark, MonsterKind, NewyearPhase, Point, PvpStateView, SkillId, SkillState,
+  AffixMap, AvatarModel, AwakenMap, Bag, BlessingMap, BonusMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, GemId, GemMap, Inventory, ItemId, MapMonsterMark, MonsterKind, NewyearPhase, Point, PvpStateView, SkillId, SkillState, SocketMap,
   PartyRecruitApplicant, PartyRecruitPost, PartyState, TeleportQuestState, WorldObject,
 } from '@mmo/shared';
 import type { CharacterAssets } from './entities';
@@ -421,6 +421,12 @@ export class Hud {
   private level = 1;
   private currentWeapon: ItemId | null = null;
   private currentEnhances: EnhanceMap = {};
+  private currentAffixes: AffixMap = {};
+  private currentGems: GemMap = {};
+  private currentBonus: BonusMap = {};
+  private currentBlessing: BlessingMap = {};
+  private currentSockets: SocketMap = {};
+  private currentAwaken: AwakenMap = {};
   private skillCooldowns: Partial<Record<SkillId, number>> = {};
   private comboHint = document.createElement('div');
   /** 当前生效的自身状态，用于动态联动提示（不再维护固定连招步骤）。 */
@@ -538,9 +544,19 @@ export class Hud {
     for (let i = 0; i < SPARK_MAX_STACKS; i++) this.chargePips.append(document.createElement('span'));
     weaponInfo.append(this.weaponName, this.weaponPower);
     weapon.append(this.weaponIcon, weaponInfo);
-    this.itemTooltip.bind(weapon, () => this.currentWeapon
-      ? { item: this.currentWeapon, equipped: true, ...(this.currentEnhances.mainHand ? { enhance: this.currentEnhances.mainHand } : {}) }
-      : null);
+    this.itemTooltip.bind(weapon, () => this.currentWeapon ? (() => {
+      const gems = this.currentGems.mainHand ?? [];
+      return {
+        item: this.currentWeapon, equipped: true,
+        ...(this.currentEnhances.mainHand ? { enhance: this.currentEnhances.mainHand } : {}),
+        ...(this.currentAffixes.mainHand?.length ? { affixes: this.currentAffixes.mainHand } : {}),
+        ...(gems.length ? { gem: gems[0], gems: [...gems] } : {}),
+        ...(this.currentBonus.mainHand?.length ? { bonus: this.currentBonus.mainHand } : {}),
+        ...(this.currentBlessing.mainHand ? { blessing: this.currentBlessing.mainHand } : {}),
+        ...(this.currentSockets.mainHand ? { openedSockets: this.currentSockets.mainHand } : {}),
+        ...(this.currentAwaken.mainHand ? { awaken: this.currentAwaken.mainHand } : {}),
+      };
+    })() : null);
 
     const actions = document.createElement('div');
     actions.className = 'hud-actions action-utilities';
@@ -1284,6 +1300,16 @@ export class Hud {
     this.actionBar.setPistol(pistol);
     this.mouseSkills.setPistol(pistol);
     this.currentEnhances = enhances;
+    this.currentAffixes = affixes;
+    const nextGems: GemMap = {};
+    for (const [slot, list] of Object.entries(gems) as [EquipSlot, readonly GemId[]][])
+      if (list?.length) nextGems[slot] = [...list];
+    if (!Object.keys(nextGems).length && gem && gear.mainHand) nextGems.mainHand = [gem];
+    this.currentGems = nextGems;
+    this.currentBonus = bonus;
+    this.currentBlessing = blessing;
+    this.currentSockets = sockets;
+    this.currentAwaken = awaken;
     this.goldCount = items.gold ?? 0;
     this.gold.textContent = String(this.goldCount);
     this.currentItems = items;
@@ -1568,7 +1594,9 @@ export class Hud {
   }
 
   showDropTooltip(id: number, item: ItemId, count: number, x: number, y: number, info?: import('@mmo/shared').DropInfo): void {
-    this.itemTooltip.hover(id, { item, count, gem: info?.gem, ...(info?.gems?.length ? { gems: info.gems } : {}), enhance: info?.enhance, affixes: info?.affixes }, x, y);
+    this.itemTooltip.hover(id, { item, count, gem: info?.gem, ...(info?.gems?.length ? { gems: info.gems } : {}), enhance: info?.enhance,
+      affixes: info?.affixes, ...(info?.bonus?.length ? { bonus: info.bonus } : {}), ...(info?.awaken ? { awaken: info.awaken } : {}),
+      ...(info?.blessing ? { blessing: info.blessing } : {}), ...(info?.openedSockets ? { openedSockets: info.openedSockets } : {}) }, x, y);
   }
 
   hideItemTooltip(owner?: number): void {

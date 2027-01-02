@@ -140,6 +140,19 @@ describe('玩家市场', () => {
     expect(errorOf(buyer.conn)?.reason).toBe('gold');
   });
 
+  it('系统补给购买的装备会生成随机特殊属性', () => {
+    const world = new World(emptyMap(256, 4242), () => .5, undefined, undefined, undefined, undefined, undefined,
+      () => 1_000_000, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => .6);
+    const conn = new FakeConn();
+    const id = world.join('补给买家', conn, 0, { x: 200, z: 200 }, 100, { gold: 5000 }, null, {
+      characterId: 301, faction: 'stonewatch', appearance: { skinTone: 'skin-1', hairStyle: 'short', hairColor: 'black', outfitColor: 'blue' } as never,
+    });
+    const p = (world as unknown as { players: Map<number, Player> }).players.get(id)!;
+    p.bag.gold = 5000;
+    expect(world.platformAction(id, { t: 'market', op: 'buySystem', item: 'sword', count: 1 })).toBe(true);
+    expect(p.bag.slots.find(slot => slot?.item === 'sword')?.bonus?.length).toBeGreaterThan(0);
+  });
+
   it('成交时背包满则物品走邮箱，到期未售出也通过邮箱退回', () => {
     const { world, spawn, advance } = setup();
     const seller = spawn('到期卖家', 121);

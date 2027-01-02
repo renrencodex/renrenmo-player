@@ -29,6 +29,27 @@ describe('背包右键操作', () => {
     expect(action(2)).toMatchObject({ id: 'equip', enabled: true });
   });
 
+  it('同款装备的宝石、祝福、开孔与觉醒不同时仍可穿戴', () => {
+    const item = 'dragon_blade' as const;
+    const bag: Bag = { gold: 0, slots: [{
+      item, count: 1, gems: ['gem_purple_3', 'gem_purple_2'], blessing: 1, openedSockets: 1, awaken: 1,
+    }] };
+    const base = { bag, index: 0, item, gear: { mainHand: item },
+      classId: 'adventurer' as const, level: 30, alive: true, canUse: false, trading: false };
+    const equipped = { gems: { mainHand: ['gem_purple_3', 'gem_purple_2'] as const },
+      blessing: { mainHand: 1 }, sockets: { mainHand: 1 }, awaken: { mainHand: 1 } };
+    expect(itemContextActions({ ...base, ...equipped })[0])
+      .toMatchObject({ enabled: false, reason: '已装备同款' });
+    expect(itemContextActions({ ...base, ...equipped, gems: { mainHand: ['gem_purple_3'] as const } })[0])
+      .toMatchObject({ id: 'equip', enabled: true });
+    expect(itemContextActions({ ...base, ...equipped, awaken: {} })[0])
+      .toMatchObject({ id: 'equip', enabled: true });
+    expect(itemContextActions({ ...base, ...equipped, blessing: {} })[0])
+      .toMatchObject({ id: 'equip', enabled: true });
+    expect(itemContextActions({ ...base, ...equipped, sockets: {} })[0])
+      .toMatchObject({ id: 'equip', enabled: true });
+  });
+
   it('商店开启时仅给可出售物品增加单件出售，并保留其他操作', () => {
     const actions = itemContextActions({ bag, gear: {}, item: 'potion', alive: true, canUse: true, trading: true });
     expect(actions.map(action => action.id)).toEqual(['use', 'shortcut', 'sell', 'detail', 'move', 'discard']);

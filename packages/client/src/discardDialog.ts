@@ -1,4 +1,4 @@
-import { DISCARD_ERRORS, DROP_LIFETIME_MS, ITEMS, enhanceName } from '@mmo/shared';
+import { DISCARD_ERRORS, DROP_LIFETIME_MS, ITEMS, enhanceName, stackGemList } from '@mmo/shared';
 import type { Bag, DiscardRequest, DiscardReceipt, DiscardErrorReason } from '@mmo/shared';
 import { DiscardFlow } from './discardFlow';
 import { itemIcon } from './ui';
@@ -86,9 +86,11 @@ export class DiscardDialog {
 
   show(index: number): void {
     if (!this.flow.select(this.bag, index)) return;
-    const { item, expectedCount, expectedEnhance, expectedGem } = this.flow.selection!;
+    const { item, expectedCount, expectedEnhance } = this.flow.selection!;
     const name = enhanceName(ITEMS[item].name, expectedEnhance ?? 0);
-    const socket = expectedGem ? ` · ${ITEMS[expectedGem].name}将随武器丢弃` : ITEMS[item].weapon ? ' · 空孔' : '';
+    const gems = stackGemList(this.bag.slots[index]);
+    const socket = gems.length ? ` · ${gems.map(gem => ITEMS[gem].name).join('、')}将随武器丢弃`
+      : ITEMS[item].weapon ? ' · 空孔' : '';
     this.item.replaceChildren(itemIcon(item), document.createTextNode(`${name} × ${expectedCount}${socket}`));
     this.item.dataset.quality = ITEMS[item].quality;
     this.quantity.max = String(expectedCount);

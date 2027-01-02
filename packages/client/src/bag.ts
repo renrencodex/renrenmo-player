@@ -241,7 +241,7 @@ export class BagPanel {
       socket.addEventListener('contextmenu', ev => this.openEquipmentMenu(ev, slot, socket));
       this.tooltip.bind(socket, () => {
         const candidate = this.previewCandidate;
-        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem, this.bonus, candidate?.bonus, candidate ? stackGemList(candidate) : undefined, this.equipmentGems, this.equipmentAwaken, candidate?.awaken);
+        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem, this.bonus, candidate?.bonus, candidate ? stackGemList(candidate) : undefined, this.equipmentGems, this.equipmentAwaken, candidate?.awaken, { equippedBlessing: this.blessings[slot], candidateBlessing: candidate?.blessing, equippedSockets: this.equipmentSockets[slot], candidateSockets: candidate?.openedSockets });
       });
       this.sockets.set(slot, socket);
       stage.append(socket);
@@ -404,7 +404,7 @@ export class BagPanel {
     if (!this.open) return;
     if (this.grid) this.renderGrid();
     if (this.previewCandidate) {
-      this.renderDetail(equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem, this.bonus));
+      this.renderDetail(equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem, this.bonus, this.equipmentGems, this.equipmentAwaken, this.blessings, this.equipmentSockets));
     }
   }
 
@@ -499,7 +499,7 @@ export class BagPanel {
     this.equipmentSockets = { ...sockets };
     this.equipmentGems = nextGems;
     this.equipmentAwaken = { ...awakenMap };
-    this.tooltip.setEquipment(gear, affixes, enhances, this.gem, bonus);
+    this.tooltip.setEquipment(gear, affixes, enhances, this.gem, bonus, nextGems, awakenMap, blessing, sockets);
     // 已确认的背包到了，镶嵌或拆卸的等待结束。
     this.runePending = false;
     this.discardDialog.inventory(bag, discarded);
@@ -598,13 +598,14 @@ export class BagPanel {
     const stack = this.bag.slots[choice.index];
     if (stack?.item !== choice.item) return null;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, choice.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems, this.equipmentAwaken, stack.awaken);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems, this.equipmentAwaken, stack.awaken,
+      { candidateBlessing: stack.blessing, candidateSockets: stack.openedSockets });
     return request && typeof this.tooltip.comparisonModel === 'function'
       ? this.tooltip.comparisonModel(request) : null;
   }
 
   private render(): void {
-    const view = equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem, this.bonus);
+    const view = equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem, this.bonus, this.equipmentGems, this.equipmentAwaken, this.blessings, this.equipmentSockets);
     const preview = view.equipment;
     this.preview.setEquipment(preview);
     this.wallet.textContent = this.bag.gold.toLocaleString('zh-CN');
@@ -801,7 +802,7 @@ export class BagPanel {
         cell.dataset.upgrade = 'true';
       }
       cell.addEventListener('contextmenu', ev => this.openItemMenu(ev, item, index, cell));
-      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stackGemList(stack).length ? { gems: stackGemList(stack) } : {}), ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(enhance ? { enhance } : {}), ...(stack.awaken ? { awaken: stack.awaken } : {}) }));
+      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stackGemList(stack).length ? { gems: stackGemList(stack) } : {}), ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(enhance ? { enhance } : {}), ...(stack.blessing ? { blessing: stack.blessing } : {}), ...(stack.openedSockets ? { openedSockets: stack.openedSockets } : {}), ...(stack.awaken ? { awaken: stack.awaken } : {}) }));
       this.addDragSource(cell, index, !filtered && this.alive && !this.busy);
       if (!filtered) this.addDropTarget(cell, index);
       cell.append(itemIcon(item));
@@ -838,7 +839,8 @@ export class BagPanel {
     if (!def.slot || !canEquip(this.classId, this.level, stack.item, this.rank)) return false;
     if (typeof this.tooltip.comparisonModel !== 'function') return false;
     const request = equipmentSlotTooltipRequest(def.slot, this.gear, stack.item, this.affixes, stack.affixes,
-      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems, this.equipmentAwaken, stack.awaken);
+      this.enhances, stack.enhance ?? 0, this.gem, stack.gem, this.bonus, stack.bonus, stackGemList(stack), this.equipmentGems, this.equipmentAwaken, stack.awaken,
+      { candidateBlessing: stack.blessing, candidateSockets: stack.openedSockets });
     const model = request && this.tooltip.comparisonModel(request);
     return model?.comparison?.summary === '属性提升';
   }
@@ -850,6 +852,8 @@ export class BagPanel {
       bag: this.bag,
       gear: this.gear,
       item, index, enhances: this.enhances, gem: this.gem,
+      bonus: this.bonus, blessing: this.blessings, sockets: this.equipmentSockets,
+      gems: this.equipmentGems, awaken: this.equipmentAwaken,
       alive: this.alive,
       canUse: ITEMS[item].manaRestore ? this.canRestoreMana && this.canUseOther : ITEMS[item].heal || ITEMS[item].useEffect === 'rations' ? this.canHeal : this.canUseOther,
       canUseReason: ITEMS[item].manaRestore ? this.canRestoreMana ? '补给仍在冷却' : '仅法师在法力未满时使用' : ITEMS[item].heal || ITEMS[item].useEffect === 'rations' ? this.canHealReason : '补给仍在冷却',
@@ -981,8 +985,10 @@ export class BagPanel {
 
   private renderStats(view: ReturnType<typeof equipmentPreview>): void {
     const preview = view.equipment;
-    const before = combatStats(this.gear, this.affixes, this.enhances, this.classId, this.level, 0, this.bonus),
-      after = combatStats(preview, view.affixes, view.enhances, this.classId, this.level, 0, view.bonus);
+    const before = combatStats(this.gear, this.affixes, this.enhances, this.classId, this.level, 0, this.bonus,
+        this.equipmentGems ?? {}, this.equipmentAwaken ?? {}),
+      after = combatStats(preview, view.affixes, view.enhances, this.classId, this.level, 0, view.bonus ?? {},
+        view.gems ?? this.equipmentGems ?? {}, view.awaken ?? this.equipmentAwaken ?? {});
     const cells = [
       ['攻击', levelDamage(after.damage, this.level), levelDamage(before.damage, this.level), '', 1],
       ['间隔', after.interval / 1000, before.interval / 1000, '秒', -1],

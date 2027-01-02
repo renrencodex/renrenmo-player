@@ -32,6 +32,22 @@ describe('个人仓库与战团功勋', () => {
     expect(withdrawn.bag.slots[0]).toEqual(bag.slots[0]);
     expect(withdrawn.bank.slots[0]).toBeNull();
   });
+  it('仓库存取保留多颗宝石和解绑后的淬灵砂状态', () => {
+    const bag = readBag({}, [
+      { item: 'dragon_plate', count: 1, gems: ['gem_red_1', 'gem_amber_3'] },
+      { item: 'quench_sand', count: 3, bound: false },
+    ]);
+    const bank = readBag({});
+    const gear = { t: 'warehouse', direction: 'deposit', item: 'dragon_plate', count: 1, index: 0 } as const;
+    const moved = warehouseTransfer(bag, bank, gear)!;
+    expect(moved.bank.slots[0]).toEqual({ item: 'dragon_plate', count: 1, gems: ['gem_red_1', 'gem_amber_3'] });
+    const back = warehouseTransfer(moved.bag, moved.bank, { ...gear, direction: 'withdraw' })!;
+    expect(back.bag.slots[0]).toEqual({ item: 'dragon_plate', count: 1, gems: ['gem_red_1', 'gem_amber_3'] });
+    const sand = warehouseTransfer(moved.bag, moved.bank, { t: 'warehouse', direction: 'deposit', item: 'quench_sand', count: 3, index: 1 })!;
+    expect(sand.bank.slots[1]).toEqual({ item: 'quench_sand', count: 3, bound: false });
+    const sandBack = warehouseTransfer(sand.bag, sand.bank, { t: 'warehouse', direction: 'withdraw', item: 'quench_sand', count: 3, index: 1 })!;
+    expect(sandBack.bag.slots[0]).toEqual({ item: 'quench_sand', count: 3, bound: false });
+  });
   it('十功勋同时给两种补给；只差一格也不扣款，兑换不改变荣誉', () => {
     expect(bagTotals(exchangeMerit(readBag({}), 10, 'supplies')!.bag)).toEqual({ greater_potion: 3, battle_sigil: 5 });
     const bag = readBag({}, Array.from({ length: 39 }, () => ({ item: 'sword', count: 1 })));

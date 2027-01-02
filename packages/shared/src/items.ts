@@ -1095,15 +1095,27 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   const role = classId ?? 'adventurer';
   const bonusStats = bonusSummary(bonus, gear, classId, awaken, pvp);
   const aw = awakeningSummary(gear, awaken, classId);
-  const gemStats = gemCombatStats(gem);
   const nativeOf = (id: ItemId) => !classId || isNativeClassItem(classId, id);
+  let nativeGems: GemId | GemMap | undefined = gem;
+  if (classId) {
+    if (typeof gem === 'string') nativeGems = gear.mainHand && nativeOf(gear.mainHand) ? gem : undefined;
+    else if (gem) {
+      const filtered: GemMap = {};
+      for (const slot of EQUIP_SLOTS) {
+        const id = gear[slot];
+        if (id && nativeOf(id) && gem[slot]?.length) filtered[slot] = [...gem[slot]!];
+      }
+      nativeGems = Object.keys(filtered).length ? filtered : undefined;
+    }
+  }
+  const gemStats = gemCombatStats(nativeGems);
   let armor = 0;
   let campHealBonus = 0;
   let critRate = BASE_CRIT_RATE + bonusStats.critRate + gemStats.critRate;
   let critDamage = BASE_CRIT_DAMAGE + bonusStats.critDamage;
   let lifesteal = aw.lifesteal;
   let thorns = aw.thorns;
-  let pierce = aw.pierce, cooldown = gemStats.cooldownReduction, bulwark = aw.damageReduction, bloom = aw.healingRest, surge = 0, execute = aw.executeDamage, arcane = aw.arcane;
+  let pierce = aw.pierce, cooldown = gemStats.cooldownReduction, bulwark = aw.damageReduction, bloom = aw.healingRest, healingReceived = aw.healingRest, surge = 0, execute = aw.executeDamage, arcane = aw.arcane;
   let nodeArmorMult = 1;
   // 跨职业装备只提供基础护甲和基础攻击：套装、词条、强化和法杖特效仅在穿戴本职业装备时生效。
   // 不传职业时保持旧调用方（工具与单测）的全装备计算口径。
@@ -1166,7 +1178,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
         else if (affix.kind === 'pierce') pierce += value;
         else if (affix.kind === 'cooldown') cooldown += value;
         else if (affix.kind === 'bulwark') bulwark += value;
-        else if (affix.kind === 'bloom') bloom += value;
+        else if (affix.kind === 'bloom') { bloom += value; healingReceived += value; }
         else if (affix.kind === 'surge') surge += value;
         else if (affix.kind === 'execute') execute += value;
         else if (affix.kind === 'arcane') arcane += value;
@@ -1197,6 +1209,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
     cooldownReduction: Math.min(AFFIX_CAPS.cooldown, cooldown),
     damageReduction: Math.min(AFFIX_CAPS.bulwark, bulwark),
     healingRest: Math.min(AFFIX_CAPS.bloom, bloom),
+    healingReceived: Math.min(AFFIX_CAPS.bloom, healingReceived),
     resourceRegen: Math.min(AFFIX_CAPS.surge, surge),
     executeDamage: Math.min(AFFIX_CAPS.execute, execute),
     skillCostReduction: Math.min(.12, gemStats.skillCostReduction + aw.skillCostReduction),

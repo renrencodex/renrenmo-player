@@ -208,6 +208,8 @@ export interface DropInfo {
   blessing?: number;
   /** 巨龙传奇觉醒阶数。 */
   awaken?: number;
+  /** 已额外开启的符文孔数。 */
+  openedSockets?: number;
   gem?: GemId;
   gems?: readonly GemId[];
   /** 持久掉落结束个人独占的服务器时间，组队掉落仍需看达标者窗口。 */

@@ -329,6 +329,37 @@ describe('物品属性提示数据', () => {
     expect(replace.comparisons.length).toBeGreaterThan(0);
   });
 
+  it('装备对比计入多颗宝石、觉醒、祝福与额外符文孔', () => {
+    const gear = { mainHand: 'dragon_blade' } as const;
+    const equippedGems = { mainHand: ['gem_purple_3', 'gem_purple_2'] as const };
+    const equippedAwaken = { mainHand: 1 };
+    const same = buildItemTooltip({ item: 'dragon_blade', gems: equippedGems.mainHand, awaken: 1 },
+      gear, 30, {}, {}, 'adventurer', undefined, undefined, undefined, {}, equippedGems, equippedAwaken);
+    expect(same.status).toBe('已装备同款');
+    expect(same.comparisons).toEqual([]);
+    const unawakened = buildItemTooltip({ item: 'dragon_blade', gems: equippedGems.mainHand },
+      gear, 30, {}, {}, 'adventurer', undefined, undefined, undefined, {}, equippedGems, equippedAwaken);
+    expect(unawakened.status).not.toBe('已装备同款');
+    expect(unawakened.comparisons).toContainEqual(expect.objectContaining({ label: '吸血', tone: 'bad' }));
+    const extraGem = buildItemTooltip({ item: 'dragon_blade', gems: ['gem_purple_3', 'gem_purple_2', 'gem_purple_2'] as const, awaken: 1 },
+      gear, 30, {}, {}, 'adventurer', undefined, undefined, undefined, {}, { mainHand: ['gem_purple_3'] as const }, equippedAwaken);
+    expect(extraGem.comparisons).toContainEqual(expect.objectContaining({ label: '暴击率', tone: 'good' }));
+    const extra = buildItemTooltip({ item: 'blade_1', openedSockets: 1, blessing: 2 }).stats;
+    expect(extra).toContainEqual({ label: '额外符文孔', value: '+1' });
+    expect(extra).toContainEqual({ label: '强化祝福', value: '2 层（下次成功率 +20%）' });
+    const forged = equipmentSlotTooltipRequest('mainHand', { mainHand: 'blade_1' }, 'blade_1', {}, [], {}, 0,
+      undefined, undefined, {}, [], undefined, undefined, undefined, 0,
+      { equippedBlessing: 1, candidateBlessing: 2, equippedSockets: 1, candidateSockets: 2 });
+    expect(forged).toMatchObject({ item: 'blade_1', equipped: false, blessing: 2, openedSockets: 2 });
+    expect(buildItemTooltip(forged!, { mainHand: 'blade_1' }, 1, {}, {}, 'adventurer', undefined, undefined, undefined,
+      {}, {}, {}, { mainHand: 1 }, { mainHand: 1 }).status).toBe('战斗属性无变化');
+    const cooled = buildItemTooltip({ item: 'blade_5',
+      bonus: [{ family: 'cooldownReduction', tier: 2 }, { family: 'resourceRegen', tier: 2 }] },
+      {}, 20, {}, {}, 'adventurer');
+    expect(cooled.comparisons).toContainEqual(expect.objectContaining({ label: '技能冷却缩减', tone: 'good' }));
+    expect(cooled.comparisons).toContainEqual(expect.objectContaining({ label: '资源回复', tone: 'good' }));
+  });
+
   it('已装备同款时没有对比弹窗数据，跨职业普通装备仍可对比基础属性', () => {
     expect(buildItemTooltip({ item: 'cloth_head_1' }, { head: 'cloth_head_1' }).comparison).toBeUndefined();
     expect(buildItemTooltip({ item: 'cloth_head_1' }, {}, 5, {}, {}, 'knight').comparison).toBeDefined();

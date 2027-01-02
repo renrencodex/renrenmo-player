@@ -102,7 +102,7 @@ export function craftMilitary(player: MilitaryCrafter, order: Pick<MilitaryCraft
   if (source) {
     if (!old || old.count !== 1 || old.item !== source.item || (old.enhance ?? 0) !== source.enhance ||
       militarySource(old, source.index).rune !== source.rune) return '原件已变化，请重新选择。';
-    if ((old.affixes?.length ?? 0) > 1) return '军装只有一个符文孔，请先拆下一枚符文。';
+    if ((old.affixes?.length ?? 0) > 1) return '升阶和改制只保留一枚符文，请先拆下多余的符文。';
   }
   if ((bagTotals(player.bag).military_steel ?? 0) < cost.steel) return '军用钢锭不足。';
   if (player.merit < cost.merit) return '功勋不足。';
@@ -113,7 +113,8 @@ export function craftMilitary(player: MilitaryCrafter, order: Pick<MilitaryCraft
   const bonus = random ? rollBonusList(item, random) : undefined;
   if (source && old) {
     const next = { ...old, item };
-    if (bonus) next.bonus = bonus;
+    if (bonus?.length) next.bonus = bonus;
+    else delete next.bonus;
     bag.slots[source.index] = next;
   } else if (!putInBag(bag, item, 1, undefined, 0, undefined, bonus)) return '行囊已满。';
   return { bag, merit: player.merit - cost.merit, action: cost.action };

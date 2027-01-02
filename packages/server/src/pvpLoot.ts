@@ -119,6 +119,7 @@ export async function writeLootTransfer(
         ...stack, id: lootKey(id, stack.item, index), owner_id: stack.ownerId,
         affixes: stack.affixes ?? null, bonus: stack.bonus ?? null, enhance: stack.enhance ?? 0,
         blessing: stack.blessing ?? 0, sockets: stack.openedSockets ?? 0,
+        gem: stack.gem ?? stack.gems?.[0] ?? null,
         gems: stack.gems?.length ? stack.gems : stack.gem ? [stack.gem] : null, awaken: stack.awaken ?? 0,
         exclusive_ms: stack.exclusiveMs, lifetime_ms: stack.lifetimeMs,
         party: stack.party ?? null,

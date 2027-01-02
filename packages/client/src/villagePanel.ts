@@ -535,7 +535,9 @@ export class VillagePanel {
       if (stack.count > 1) cell.append(uiText('stack-count', String(stack.count)));
       this.hud.itemTooltip?.bind(cell, () => ({
         item, count: stack.count, gem: stack.gem, ...(stackGems.length ? { gems: stackGems } : {}), ...(stack.affixes?.length ? { affixes: stack.affixes } : {}),
-        ...(stack.enhance ? { enhance: stack.enhance } : {}),
+        ...(stack.bonus?.length ? { bonus: stack.bonus } : {}), ...(stack.enhance ? { enhance: stack.enhance } : {}),
+        ...(stack.blessing ? { blessing: stack.blessing } : {}), ...(stack.openedSockets ? { openedSockets: stack.openedSockets } : {}),
+        ...(stack.awaken ? { awaken: stack.awaken } : {}),
       }));
       this.bindCell(cell, { side, item, index, count: stack.count, expectedEnhance: stack.enhance ?? 0 });
       store.grid.append(cell);

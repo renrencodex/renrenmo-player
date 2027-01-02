@@ -39,8 +39,9 @@
 ### 操作与验证
 
 - 客户端铁匠面板、背包详情与提示框同步展示随机特殊属性、宝石列表、符文孔、强化祝福/保护与传奇觉醒；背包详情支持洗练锁定、预览替换/保留、注入、分解、符文开孔、觉醒、解绑，背包支持搜索、评分与本地配装预设。
-- 协议升至 63：新增 `runeOpen`、`awakenItem`、`bonusReforgePreview`、`bonusResolve`、`gemAction`、`enhanceInherit`、`unbindStack` 与对应服务端消息字段；新增迁移 `045_equipment_blessing.sql`、`046_equipment_sockets.sql`、`047_equipment_gems.sql`、`048_equipment_awaken.sql`（含 `42_equipment_bonus.sql` 已上线字段的完整读取）。
+- 协议升至 63：新增 `runeOpen`、`awakenItem`、`bonusReforgePreview`、`bonusResolve`、`gemAction`、`enhanceInherit`、`unbindStack` 与对应服务端消息字段；新增迁移 `045_equipment_blessing.sql`、`046_equipment_sockets.sql`、`047_equipment_gems.sql`、`048_equipment_awaken.sql`（含 `042_equipment_bonus.sql` 已上线字段的完整读取）。
 - 自动验证：`pnpm typecheck`、`pnpm test`、`pnpm balance`、`pnpm build`、`pnpm fonts:check`（首屏 234.8 KiB / 全部字体 978.5 KiB；本机缺图鉴仓库，`fonts:verify` 待跨仓同步）。详细规则见[装备词条与符文](features/progression/runes-and-affixes.md)、[铁匠强化与宝石](features/progression/enhancement-and-gems.md)和[装备、套装与九部位](features/progression/equipment-and-sets.md)。
+- 补充修复：跨职业装备上的宝石不生效；仓库存取保留多颗宝石与解绑后的淬灵砂；资源回复覆盖四职业资源，回春提高受治疗效果；杀怪经验加成不再重复结算；洗练预览可重新发起；世界掉落与仓库/商店提示同步显示随机词条、祝福、额外符文孔与觉醒；系统补给购买的装备会生成随机词条，丢弃与地面掉落完整保留全部附加数据；背包对比、铁匠预览与丢弃确认按全部宝石、祝福、开孔、觉醒和随机词条计算。
 
 ## v1.66.0 · 怪物刷新优化与地图找怪
 

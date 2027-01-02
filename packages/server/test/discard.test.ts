@@ -69,6 +69,17 @@ describe('主动丢弃', () => {
     expect(player.bag.slots[0]).toBeNull();
   });
 
+  it('丢弃保留随机词条、祝福、额外符文孔、多颗宝石与觉醒', () => {
+    const { world, id, player, messages } = setup();
+    const bonus = [{ family: 'critRate', tier: 2 } as const];
+    player.bag.slots = [{ item: 'dragon_blade', count: 1, enhance: 4, blessing: 2, openedSockets: 1,
+      awaken: 2, gems: ['gem_purple_2', 'gem_amber_1'], bonus }];
+    expect(world.discard(id, { ...request(), item: 'dragon_blade', count: 1, expectedCount: 1,
+      expectedEnhance: 4, expectedGem: 'gem_purple_2' }, 20000)).toBe(true);
+    expect(drops(messages)).toMatchObject([{ item: 'dragon_blade', count: 1, enhance: 4, blessing: 2,
+      openedSockets: 1, awaken: 2, gems: ['gem_purple_2', 'gem_amber_1'], bonus }]);
+  });
+
   it('原格变化不从另一格补扣；没有可达落点时完整保留背包', () => {
     const { world, id, player, messages } = setup();
     player.bag.slots.push({ item: 'potion', count: 3 });

@@ -85,7 +85,7 @@ export async function writeDragonBattle(db: Queryable, id: string, battle: Drago
           affixes: stack.affixes ?? null, bonus: stack.bonus ?? null, enhance: stack.enhance ?? 0,
           blessing: stack.blessing ?? 0, sockets: stack.openedSockets ?? 0,
           gems: stack.gems?.length ? stack.gems : stack.gem ? [stack.gem] : null,
-          gem: stack.gem ?? null, awaken: stack.awaken ?? 0,
+          gem: stack.gem ?? stack.gems?.[0] ?? null, awaken: stack.awaken ?? 0,
           exclusive_ms: stack.exclusiveMs ?? 0, lifetime_ms: stack.lifetimeMs, party: stack.party ?? null }))),
       JSON.stringify(battle.military ?? [])]);
   if (rows.length) {

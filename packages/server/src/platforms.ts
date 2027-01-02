@@ -16,7 +16,7 @@ import {
   allianceMemberCap, allianceSeasonIndex, allianceShopPrice, allianceWelfare, allianceWeekIndex, beijingDayStart,
   bagTotals, buyProblem, clonePlatformStack, cloneSlots, packGemFields, platformStackRestriction, stackGemList, mailGoldFee, mailGoldNet,
   marketSellerIncome, marketTotalCost, platformSystemGoods, putInBag, readPlatformStack, systemBuybackPrice, takeFromBag,
-  rollAllianceShop, rollAllianceTasks, validAllianceName, validAllianceTag, validPlatformPrice,
+  rollAllianceShop, rollAllianceTasks, rollBonusList, validAllianceName, validAllianceTag, validPlatformPrice,
   PVP_WEEKLY, PVP_SHOP_OFFERS, pvpShopOffer, pvpWeekKey,
 } from '@mmo/shared';
 import type {
@@ -257,6 +257,8 @@ export interface PlatformHost {
   /** 在固定野外点刷出联盟 Boss，未提供时 Boss 仅按规则结算。 */
   spawnAllianceBoss?(allianceId: number, maxHp: number): void;
   despawnAllianceBoss?(allianceId: number): void;
+  /** 系统补给购买装备时生成随机特殊属性；未提供时保持旧测试的固定结果。 */
+  bonusRandom?(): number;
 }
 
 class PlatformsImpl {
@@ -1014,7 +1016,9 @@ class PlatformsImpl {
     if (problem) return this.refuse(p, 'market', problem === 'gold' ? 'gold' : problem === 'full' ? 'full' : 'invalid');
     const price = ITEMS[item].buyPrice as number;
     p.bag.gold -= price * count;
-    putInBag(p.bag, item, count);
+    if (ITEMS[item].slot && this.host.bonusRandom) {
+      for (let i = 0; i < count; i++) putInBag(p.bag, item, 1, undefined, 0, undefined, rollBonusList(item, this.host.bonusRandom));
+    } else putInBag(p.bag, item, count);
     this.host.commitInventory(p);
     this.broadcast();
     return true;

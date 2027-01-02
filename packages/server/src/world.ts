@@ -177,7 +177,7 @@ import {
   villagePosition,
   villagePositions,
 } from '@mmo/shared';
-import { AWAKENING_COSTS, AWAKENING_MAX_LEVEL, BONUS_MECHANIC_RULES, bonusInjectCost, bonusMechanicCooldown, bonusReforgeCost, bonusSkillModifiers, bonusSummary, isAwakenable, rollInjectedBonus, rollReforgeBonus, sanitizeAwakening } from '@mmo/shared';
+import { AWAKENING_COSTS, AWAKENING_MAX_LEVEL, BONUS_MECHANIC_RULES, EQUIPMENT_TOTAL_CAPS, bonusInjectCost, bonusMechanicCooldown, bonusReforgeCost, bonusSkillModifiers, bonusSummary, isAwakenable, rollInjectedBonus, rollReforgeBonus, sanitizeAwakening } from '@mmo/shared';
 import { addRune, mergeRunes, payRuneCraft, readRunePouch, rollBonusList, RUNE_MERGE_GOLD, runeCraftProblem, runeOpenCost, runeOpenProblem, runeSockets, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import {
   ACHIEVEMENTS, DAILY_CHEST_REWARDS, DAILY_GOALS, DAILY_STREAK_MILESTONES, IMPRINT_MILESTONES,
@@ -609,6 +609,7 @@ export class World {
       persist: snapshot => this.persistence?.platform?.(snapshot),
       spawnAllianceBoss: (allianceId, bossHp) => this.spawnAllianceBoss(allianceId, bossHp),
       despawnAllianceBoss: allianceId => this.despawnAllianceBoss(allianceId),
+      ...(this.bonusRandom ? { bonusRandom: this.bonusRandom } : {}),
     });
     this.chat = new WorldChat(this.players, this.aoi, characterId => {
       const party = this.parties.partyOf(characterId);
@@ -1182,7 +1183,10 @@ export class World {
     if (!p) return;
     let hp = this.duels.savedHp(p), mana = p.mana;
     // 周期存档可能排在换装事务之后。两者都按即将落库的装备截断，不能反过来影响当前战斗。
-    if (p.lootWrites && (!sameGemMap(p.equipmentGems, p.publishedGems) || EQUIP_SLOTS.some(slot => p.equipment[slot] !== p.publishedEquipment[slot]))) {
+    if (p.lootWrites && (!sameGemMap(p.equipmentGems, p.publishedGems) || EQUIP_SLOTS.some(slot =>
+      p.equipment[slot] !== p.publishedEquipment[slot] ||
+      !sameBonusList(p.equipmentBonus[slot], p.publishedBonus[slot]) ||
+      (p.equipmentAwaken[slot] ?? 0) !== (p.publishedAwaken[slot] ?? 0)))) {
       const points = sumAttributes(p.attributes, equipmentAttributes(p.classId, p.attributes, p.equipment, p.equipmentGems, p.equipmentBonus));
       const life = 1 + bonusSummary(p.equipmentBonus, p.equipment, p.classId, p.equipmentAwaken).lifePct;
       hp = Math.min(hp, Math.round(playerMaxHp(p.level, p.classId, points) * life));
@@ -1284,6 +1288,7 @@ export class World {
       delete p.publishedAffixes[slot];
       delete p.publishedBonus[slot];
       delete p.publishedGems[slot];
+      delete p.publishedAwaken[slot];
       p.publishedGems = cloneGemMap(p.publishedGems);
     }
     if (!removed) return false;
@@ -2023,7 +2028,8 @@ export class World {
       p.conn.send({ t: 'bonusPreview', index, item, candidates, ...(text ? { text } : {}) });
     };
     if (p.dead || p.disconnectedUntil !== null || p.lootWrites) { reply(null, '当前无法洗练，请稍后再试。'); return false; }
-    if (p.bonusPreview) { reply(null, '上一笔洗练预览尚未处理。'); return false; }
+    // 关闭面板或改选其他装备后，旧的冻结候选不能再让下一次预览永久失败。
+    p.bonusPreview = undefined;
     const stack = p.bag.slots[index];
     if (!stack || stack.item !== item || stack.count !== 1 || !ITEMS[item].slot) { reply(null, '装备已变化，请重新选择。'); return false; }
     const cost = bonusReforgeCost(item, locked.length);
@@ -2046,7 +2052,7 @@ export class World {
   /** 预览确认：apply 为 true 替换候选，否则保留原词条；预览时已扣的费用不返还。 */
   bonusResolve(id: number, apply: boolean): boolean {
     const p = this.players.get(id);
-    if (!p) return false;
+    if (!p || p.dead || p.disconnectedUntil !== null || p.lootWrites) return false;
     const preview = p.bonusPreview;
     if (!preview) { p.conn.send({ t: 'bonusPreview', index: 0, item: 'sword', candidates: null, text: '没有待处理的洗练预览。' }); return false; }
     const stack = p.bag.slots[preview.index];
@@ -3062,8 +3068,9 @@ export class World {
     const stats = pvp ? p.pvpStats : p.stats;
     const bonus = stats.bonus;
     const spec = bonusSkillModifiers(p.publishedBonus, p.publishedEquipment, p.classId, skill, 4, pvp);
-    const result = effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown,
-      ((bonus?.cooldownReduction ?? 0) + (stats.cooldownReduction ?? 0) + spec.cooldown));
+    const cooldownReduction = Math.min(EQUIPMENT_TOTAL_CAPS.cooldownReduction,
+      (bonus?.cooldownReduction ?? 0) + (stats.cooldownReduction ?? 0) + spec.cooldown);
+    const result = effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown, cooldownReduction);
     const skillReduction = stats.skillCostReduction ?? 0;
     const reduce = (cost: number | undefined) => cost === undefined ? undefined : Math.max(0, Math.round(cost * (1 - skillReduction)));
     return { ...result, power: result.power * (1 + spec.damage + spec.effect),
@@ -3347,7 +3354,7 @@ export class World {
   private revivePlayer(target: Player, healer: Player, now: number): void {
     target.dead = false;
     target.respawnAt = 0;
-    target.hp = Math.max(1, Math.round(target.maxHp * REVIVE_HEAL_FRACTION));
+    target.hp = Math.max(1, Math.round(target.maxHp * REVIVE_HEAL_FRACTION * (1 + (target.stats.healingReceived ?? 0))));
     target.reviveInvulnerableUntil = now + REVIVE_INVULNERABLE_MS;
     target.pendingPvpDeath = undefined;
     target.pvpRespawn = undefined;
@@ -3886,7 +3893,7 @@ export class World {
     state.globalUntil = now + 400;
     const mates = this.allies(p).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || a.id - b.id);
     const recipient = mates[0] ?? p;
-    const amount = Math.min(recipient.maxHp - recipient.hp, Math.round(recipient.maxHp * .25 * def.power));
+    const amount = Math.min(recipient.maxHp - recipient.hp, Math.round(recipient.maxHp * .25 * def.power * (1 + (recipient.stats.healingReceived ?? 0))));
     if (amount > 0) { recipient.hp += amount; this.messages.broadcastNear(recipient.id, { t: 'heal', id: recipient.id, amount }); }
     if (skillRankOf(p.skillRanks, skill) >= 3) recipient.profession.wardUntil = Math.max(recipient.profession.wardUntil ?? 0, now + 4000);
     if (skillRankOf(p.skillRanks, skill) >= 5) recipient.frostUntil = undefined;
@@ -4088,6 +4095,11 @@ export class World {
     if (--seq.remaining <= 0) state.sequence = undefined;
   }
 
+  private resourceRegenBonus(p: Player): number {
+    return Math.min(EQUIPMENT_TOTAL_CAPS.resourceRegen,
+      (p.stats.bonus?.resourceRegen ?? 0) + (p.stats.resourceRegen ?? 0));
+  }
+
   private tickProfession(p: Player, now: number): void {
     if (p.dead || p.disconnectedUntil !== null) return;
     const s = p.profession;
@@ -4100,13 +4112,14 @@ export class World {
     }
     if (p.classId === 'archer' && now >= p.nextManaRegenAt) {
       p.nextManaRegenAt = now + 1000;
-      setFocus(p, p.focus + 4);
+      setFocus(p, p.focus + 4 * (1 + this.resourceRegenBonus(p)));
     }
     if ((p.classId === 'adventurer' || p.classId === 'knight') && now >= p.nextManaRegenAt) {
       p.nextManaRegenAt = now + 1000;
       if (now - p.lastCombatAt >= REGEN_DELAY_MS) {
-        if (p.classId === 'adventurer') this.addRage(p, 12);
-        else this.addHoly(p, 12);
+        const amount = Math.round(12 * (1 + this.resourceRegenBonus(p)));
+        if (p.classId === 'adventurer') this.addRage(p, amount);
+        else this.addHoly(p, amount);
       }
     }
   }
@@ -4310,7 +4323,7 @@ export class World {
             !(target.kind === 'monster' && target.monsterKind === 'ancientDragon') &&
             (!duel || this.duels.pair(p.id, target.id, now))) {
             const slowMs = skill === 'frostNova' ? def.durationMs : (pvp ? MAGE.frostPlayerMs : MAGE.frostMonsterMs);
-            target.frostUntil = Math.max(target.frostUntil ?? 0, now + slowMs * (1 + effects.controlPct));
+            target.frostUntil = Math.max(target.frostUntil ?? 0, now + this.controlMs(target, slowMs * (1 + effects.controlPct), pvp));
             this.broadcastEffects(target, now);
           }
           if (!target.dead && skill === 'flameStorm' && target.kind === 'monster') {
@@ -4352,7 +4365,7 @@ export class World {
       const old = p.mana;
       p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana +
         ((now - p.lastCombatAt >= REGEN_DELAY_MS ? MAGE.idleRegen : MAGE.combatRegen) + p.stats.mage.manaRegen)
-        * (1 + (p.stats.bonus?.resourceRegen ?? 0) + (p.stats.resourceRegen ?? 0)));
+        * (1 + this.resourceRegenBonus(p)));
       if (p.mana !== old) this.sendMana(p);
     }
     const cast = p.mageCast;
@@ -4693,7 +4706,7 @@ export class World {
       const restored = Math.round(def.manaRestore * (1 + p.stats.mage.manaPotionBonus));
       p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana + restored); this.stats.manaPotionsUsed++;
     } else if (def.heal) {
-      const amount = Math.min(def.heal, p.maxHp - p.hp);
+      const amount = Math.min(Math.round(def.heal * (1 + (p.stats.healingReceived ?? 0))), p.maxHp - p.hp);
       p.hp += amount;
       healAmount = amount;
       this.addHealThreat(p, p, amount, now);
@@ -4817,6 +4830,7 @@ export class World {
       sameGemList(stackGemList(before[i]), stackGemList(slot)) && (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0) &&
       (before[i]?.blessing ?? 0) === (slot?.blessing ?? 0) &&
       (before[i]?.openedSockets ?? 0) === (slot?.openedSockets ?? 0) &&
+      (before[i]?.bound === false) === (slot?.bound === false) &&
       sameAffixes(before[i]?.affixes, slot?.affixes) && sameBonusList(before[i]?.bonus, slot?.bonus))) {
       this.sendInventory(p);
     } else this.commitInventory(p);
@@ -4860,6 +4874,7 @@ export class World {
     p.bag = bag;
     const stack: LootStack = { ownerId: p.characterId, item: request.item, count: request.count,
       ...(discarded?.affixes?.length ? { affixes: [...discarded.affixes] } : {}),
+      ...(discarded?.bonus?.length ? { bonus: discarded.bonus.map(entry => ({ ...entry })) } : {}),
       ...packGemFields(stackGemList(discarded)),
       ...(discarded?.enhance ? { enhance: discarded.enhance } : {}),
       ...(discarded?.blessing ? { blessing: discarded.blessing } : {}),
@@ -5882,7 +5897,7 @@ export class World {
       if (p.disconnectedUntil !== null || p.motion) continue;
       if (p.rationsUntil && now >= (p.nextRationAt ?? Infinity)) {
         if (now <= p.rationsUntil) {
-          const amount = Math.min(3, p.maxHp - p.hp);
+          const amount = Math.min(Math.round(3 * (1 + (p.stats.healingReceived ?? 0))), p.maxHp - p.hp);
           if (amount > 0) { p.hp += amount; this.messages.broadcastNear(p.id, { t: 'heal', id: p.id, amount }); }
         }
         p.nextRationAt = now + 1000;
@@ -7747,7 +7762,7 @@ export class World {
           Math.min(milli, (MAX_TOTAL_XP - p.xp) * XP_SCALE - p.quests.xpRemainder));
         const sum = p.quests.xpRemainder + milli;
         p.quests.xpRemainder = sum % XP_SCALE;
-        if (sum >= XP_SCALE) this.awardXp(p, Math.floor(sum / XP_SCALE));
+        if (sum >= XP_SCALE) this.awardXp(p, Math.floor(sum / XP_SCALE), undefined, true);
         else this.checkpoint(p);
       }
       if (contribution.damage >= monster.maxHp * MONSTER_QUEST_CREDIT_RATIO) {
@@ -7950,10 +7965,10 @@ export class World {
     }
   }
 
-  private addXp(p: Player, amount: number, source?: 'weekly' | 'dragon' | 'story' | 'contract'): boolean {
+  private addXp(p: Player, amount: number, source?: 'weekly' | 'dragon' | 'story' | 'contract', bonusApplied = false): boolean {
     if (amount <= 0 || p.xp >= MAX_TOTAL_XP) return false;
     const allianceBonus = this.platforms.allianceXpBonus(p.characterId);
-    const equipBonus = p.stats.bonus?.experienceGain ?? 0;
+    const equipBonus = bonusApplied ? 0 : p.stats.bonus?.experienceGain ?? 0;
     if (allianceBonus > 0 || equipBonus > 0) amount = Math.round(amount * (1 + allianceBonus) * (1 + equipBonus));
     if (source) this.growth.xp(p, source, Math.min(amount * XP_SCALE, (MAX_TOTAL_XP - p.xp) * XP_SCALE - p.quests.xpRemainder));
     const oldLevel = p.level;
@@ -7995,8 +8010,8 @@ export class World {
     this.sendResources(p);
   }
 
-  private awardXp(p: Player, amount: number, source?: 'story' | 'contract'): void {
-    if (!this.addXp(p, amount, source)) return;
+  private awardXp(p: Player, amount: number, source?: 'story' | 'contract', bonusApplied = false): void {
+    if (!this.addXp(p, amount, source, bonusApplied)) return;
     if (p.level !== p.publishedLevel) {
       this.publishLevel(p);
       this.sendQuests(p);

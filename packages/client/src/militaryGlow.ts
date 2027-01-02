@@ -130,7 +130,7 @@ export class MilitaryGlow {
   }
 
   private buildRings(): void {
-    if (this.pieces < 5 || this.rings.length) return;
+    if (this.pieces < 6 || this.rings.length) return;
     const count = this.choice.glow.rings;
     for (let i = 0; i < count; i++) {
       const [geometry, material] = ringResources(this.choice.set, i, this.choice.glow.color);

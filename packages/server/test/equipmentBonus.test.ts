@@ -117,6 +117,70 @@ describe('装备随机特殊属性的世界链路', () => {
     expect(afterDismantle.slots.some((stack) => stack?.item === 'quench_sand' && stack.count > 0)).toBe(true);
   });
 
+  it('洗练预览关闭或重新选择后可以重新发起，旧预览不会锁死后续操作', () => {
+    const conn = new FakeConn();
+    const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => 0);
+    const bonus: BonusAffix[] = [{ family: 'lifePct', tier: 2 }, { family: 'critRate', tier: 1 }];
+    const id = world.join('e', conn, 0, { x: 40.5, z: 40.5 }, undefined, { gold: 1000 }, null, {
+      characterId: 5, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'knight', xp: 10000,
+      slots: [
+        { item: 'knight_blade_2', count: 1, bonus },
+        { item: 'quench_sand', count: 10 },
+      ] as any,
+    });
+    expect(world.bonusReforgePreview(id, 0, 'knight_blade_2', [0])).toBe(true);
+    expect(world['players'].get(id)?.bonusPreview).toBeDefined();
+    // 不调用 bonusResolve，直接重新预览新候选；旧预览作废而不是永久拒绝。
+    expect(world.bonusReforgePreview(id, 0, 'knight_blade_2', [])).toBe(true);
+    expect(world.bonusResolve(id, true)).toBe(true);
+    expect(world['players'].get(id)?.bonusPreview).toBeUndefined();
+  });
+
+  it('资源回复词条同时作用于怒气、圣能与专注恢复', () => {
+    const make = (classId: 'adventurer' | 'knight' | 'archer') => {
+      const conn = new FakeConn();
+      const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1);
+      const id = world.join('回复', conn, 0, { x: 40.5, z: 40.5 }, undefined, undefined, null, {
+        characterId: 20, faction: 'stonewatch', appearance: defaultAppearance('male'), classId, xp: MAX_TOTAL_XP,
+        equipment: { chest: classId === 'archer' ? 'shadow_chest' : classId === 'knight' ? 'templar_chest' : 'breaker_chest' },
+        equipmentBonus: { chest: [{ family: 'resourceRegen', tier: 3 }] },
+      });
+      const p = world['players'].get(id)!;
+      p.rage = 0; p.holy = 0; p.focus = 0; p.mana = 0; p.lastCombatAt = -Infinity; p.nextManaRegenAt = 1000;
+      world.tick(1000);
+      return p;
+    };
+    expect(make('adventurer').rage).toBe(13);
+    expect(make('knight').holy).toBe(13);
+    expect(make('archer').focus).toBeCloseTo(4.24);
+  });
+
+  it('回春符文提高药水回复，经验词条在单次奖励中只乘一次', () => {
+    const conn = new FakeConn();
+    const world = new World(emptyMap(256), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1);
+    const id = world.join('回复测试', conn, 0, { x: 40.5, z: 40.5 }, undefined, undefined, null, {
+      characterId: 23, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'adventurer', xp: 0,
+      equipment: { mainHand: 'blade_5' },
+      equipmentAffixes: { mainHand: [{ kind: 'bloom', tier: 3 }] },
+      slots: [{ item: 'potion', count: 1 }, { item: 'breaker_chest', count: 1 }],
+    });
+    const p = world['players'].get(id)!;
+    p.hp = 50; p.nextPotionAt = 0;
+    expect(world.useItem(id, 'potion', 1000, 0)).toBe(true);
+    expect(p.hp).toBe(94);
+
+    const xp = world.join('经验测试', new FakeConn(), 0, { x: 40.5, z: 40.5 }, undefined, undefined, null, {
+      characterId: 24, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'adventurer', xp: 0,
+      equipment: { chest: 'breaker_chest' },
+      equipmentBonus: { chest: [{ family: 'experienceGain', tier: 3 }] },
+    });
+    const xpPlayer = world['players'].get(xp)!;
+    const before = xpPlayer.xp;
+    expect(world['addXp'](xpPlayer, 100, 'story')).toBe(true);
+    expect(xpPlayer.xp - before).toBe(103);
+  });
+
   it('PvP 中随机词条战斗数值减半、探索类归零并作用到实际攻击', () => {
     const aConn = new FakeConn(), bConn = new FakeConn();
     const world = new World(emptyMap(256), () => .99, undefined, undefined, undefined, undefined, () => .99);

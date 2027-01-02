@@ -1094,7 +1094,8 @@ export class Game {
         this.relics.panel.inventory({ gold: msg.gold, slots: msg.slots });
         this.interactions.runes(msg.runes ?? {});
         const forged = this.interactions.inventory({ gold: msg.gold, slots: msg.slots }, msg.lostInPvp,
-          msg.equipment, msg.equipmentEnhance, msg.weaponGem, msg.equipmentAffixes, msg.equipmentBlessing ?? {}, msg.equipmentGems ?? {}, msg.equipmentSockets ?? {});
+          msg.equipment, msg.equipmentEnhance, msg.weaponGem, msg.equipmentAffixes, msg.equipmentBlessing ?? {},
+          msg.equipmentGems ?? {}, msg.equipmentSockets ?? {}, msg.equipmentBonus ?? {}, msg.equipmentAwaken ?? {});
         this.onInventory(msg, msg.equipment, msg.lostInPvp, forged, msg.discarded, msg.equipmentAffixes ?? {}, msg.runes ?? {}, msg.warehouseChange, msg.equipmentEnhance ?? {}, msg.weaponGem, msg.equipmentBonus ?? {}, msg.equipmentBlessing ?? {}, msg.equipmentSockets ?? {}, msg.equipmentGems ?? {}, msg.equipmentAwaken ?? {});
         break;
       }

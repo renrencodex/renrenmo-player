@@ -1,6 +1,6 @@
 import { rankEmblem, rankRequirement } from './militaryBadge';
 import {
-  affixValue, attackProfile, BONUS_AFFIX_DEFS, bonusValue as bonusAffixValue, EQUIPMENT_SETS, meetsRank,
+  affixValue, attackProfile, BONUS_AFFIX_DEFS, bonusValue as bonusAffixValue, EQUIPMENT_TOTAL_CAPS, EQUIPMENT_SETS, meetsRank,
   ATTRIBUTE_KEYS, attributeStats, equipmentAttributes,
   CLASS_NAMES, attackDamage, matchesEquipped, SPARK_MAX_STACKS, SPARK_LIFETIME_MS,
   isNativeClassItem,
@@ -17,12 +17,12 @@ import {
   levelDamage,
   QUALITY_NAMES,
   setInfoFor,
-  sameAffixes, sameGemList, gemSocketCount, isAwakenable, awakeningDescription,
+  sameAffixes, sameGemList, sameBonusList, gemSocketCount, isAwakenable, awakeningDescription, sanitizeAwakening, sanitizeBlessing, sanitizeOpenedSockets, equipmentGemsWithItem,
   SLOT_NAMES,
   threatRuneBonus,
   SKILLS,
 } from '@mmo/shared';
-import type { Affix, AffixMap, AttributePoints, AwakenMap, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, Quality } from '@mmo/shared';
+import type { Affix, AffixMap, AttributePoints, AwakenMap, BlessingMap, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, Quality, SocketMap } from '@mmo/shared';
 import { ATTRIBUTE_LABELS, itemAttributes, itemIcon, uiText, weaponRangeLabel } from './ui';
 import { weaponEnchantment } from './enchantments';
 
@@ -98,6 +98,10 @@ export interface ItemTooltipRequest {
   gems?: readonly GemId[];
   /** 巨龙传奇觉醒阶数。 */
   awaken?: number;
+  /** 强化失败累计的祝福值层数。 */
+  blessing?: number;
+  /** 已额外开启的符文孔数。 */
+  openedSockets?: number;
 }
 
 function tooltipGems(request: Pick<ItemTooltipRequest, 'gem' | 'gems'>): GemId[] {
@@ -111,21 +115,55 @@ const AFFIX_LABELS = { critRate: '暴击率', critDamage: '暴击伤害', lifest
 
 /** 试穿按所选格的强化和符文预览，即使同款也可能改变战斗属性。 */
 export function equipmentPreview(equipment: Equipment, affixes: AffixMap, enhances: EnhanceMap,
-  candidate?: ItemTooltipRequest, gem?: GemId, bonus: BonusMap = {}) {
+  candidate?: ItemTooltipRequest, gem?: GemId, bonus: BonusMap = {},
+  equippedGems?: GemMap, equippedAwaken?: AwakenMap, equippedBlessing?: BlessingMap, equippedSockets?: SocketMap) {
   const slot = candidate && ITEMS[candidate.item].slot;
-  if (!candidate || !slot || candidate.equipped || matchesEquipped(equipment, affixes, enhances, candidate, { gem }, bonus))
-    return { equipment, affixes, enhances, ...(Object.keys(bonus).length ? { bonus } : {}), gem, slot: undefined };
+  if (!candidate || !slot || candidate.equipped || matchesEquipped(equipment, affixes, enhances, candidate, { gem },
+    bonus, equippedBlessing ?? {}, equippedSockets ?? {}, equippedGems, equippedAwaken))
+    return { equipment, affixes, enhances, ...(Object.keys(bonus).length ? { bonus } : {}),
+      ...(equippedGems ? { gems: equippedGems } : {}), ...(equippedAwaken ? { awaken: equippedAwaken } : {}),
+      ...(equippedBlessing ? { blessing: equippedBlessing } : {}), ...(equippedSockets ? { sockets: equippedSockets } : {}),
+      gem, slot: undefined };
   const next = equipmentWithItem(equipment, candidate.item);
   const levels = { ...enhances };
   for (const key of EQUIP_SLOTS) if (!next[key]) delete levels[key];
   if (candidate.enhance) levels[slot] = candidate.enhance;
   else delete levels[slot];
+  const candidateGems = tooltipGems(candidate);
+  const nextGems = equippedGems ? equipmentGemsWithItem(equipment, equippedGems, candidate.item, candidateGems) : undefined;
+  let nextAwaken: AwakenMap | undefined;
+  if (equippedAwaken) {
+    nextAwaken = { ...equippedAwaken };
+    for (const key of EQUIP_SLOTS) if (!next[key]) delete nextAwaken[key];
+    if (isAwakenable(candidate.item)) {
+      const level = sanitizeAwakening(candidate.awaken);
+      if (level) nextAwaken[slot] = level; else delete nextAwaken[slot];
+    } else delete nextAwaken[slot];
+  }
+  const nextBonus = equipmentBonusWithItem(equipment, bonus, candidate.item, candidate.bonus ?? []);
+  let nextBlessing: BlessingMap | undefined;
+  if (equippedBlessing) {
+    nextBlessing = { ...equippedBlessing };
+    for (const key of EQUIP_SLOTS) if (!next[key]) delete nextBlessing[key];
+    const stacks = sanitizeBlessing(candidate.blessing);
+    if (stacks) nextBlessing[slot] = stacks; else delete nextBlessing[slot];
+  }
+  let nextSockets: SocketMap | undefined;
+  if (equippedSockets) {
+    nextSockets = { ...equippedSockets };
+    for (const key of EQUIP_SLOTS) if (!next[key]) delete nextSockets[key];
+    const opened = sanitizeOpenedSockets(candidate.openedSockets);
+    if (opened) nextSockets[slot] = opened; else delete nextSockets[slot];
+  }
   return {
     equipment: next,
-    gem: slot === 'mainHand' ? candidate.gem : next.mainHand ? gem : undefined,
+    gem: slot === 'mainHand' ? candidate.gem ?? candidateGems[0] : next.mainHand ? nextGems?.mainHand?.[0] ?? gem : undefined,
+    ...(nextGems ? { gems: nextGems } : {}),
+    ...(nextAwaken ? { awaken: nextAwaken } : {}),
+    ...(nextBlessing ? { blessing: nextBlessing } : {}),
+    ...(nextSockets ? { sockets: nextSockets } : {}),
     affixes: equipmentAffixesWithItem(equipment, affixes, candidate.item, candidate.affixes),
-    ...(() => { const nextBonus = equipmentBonusWithItem(equipment, bonus, candidate.item, candidate.bonus ?? []);
-      return Object.keys(nextBonus).length ? { bonus: nextBonus } : {}; })(),
+    ...(Object.keys(nextBonus).length ? { bonus: nextBonus } : {}),
     enhances: levels, slot,
   };
 }
@@ -141,9 +179,18 @@ export function equipmentSlotTooltipRequest(
   bonusMap?: import('@mmo/shared').BonusMap, candidateBonus?: readonly BonusAffix[],
   candidateGems?: readonly GemId[], equippedGems?: GemMap,
   awakenMap?: AwakenMap, candidateAwaken?: number,
+  extra?: { equippedBlessing?: number; candidateBlessing?: number; equippedSockets?: number; candidateSockets?: number },
 ): ItemTooltipRequest | null {
+  const blessingMap = extra && (extra.equippedBlessing || extra.candidateBlessing)
+    ? { ...(extra.equippedBlessing ? { [slot]: extra.equippedBlessing } : {}) } : undefined;
+  const socketMap = extra && (extra.equippedSockets || extra.candidateSockets)
+    ? { ...(extra.equippedSockets ? { [slot]: extra.equippedSockets } : {}) } : undefined;
   const preview = equipmentPreview(equipment, affixes, enhances,
-    candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem, gems: candidateGems }, equippedGem, bonusMap);
+    candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance, gem: candidateGem,
+      gems: candidateGems, awaken: candidateAwaken,
+      ...(extra?.candidateBlessing ? { blessing: extra.candidateBlessing } : {}),
+      ...(extra?.candidateSockets ? { openedSockets: extra.candidateSockets } : {}) },
+    equippedGem, bonusMap, equippedGems, awakenMap, blessingMap, socketMap);
   const item = preview.equipment[slot];
   if (!item) return null;
   const itemAffixes = preview.affixes[slot];
@@ -155,10 +202,13 @@ export function equipmentSlotTooltipRequest(
   const gem = listed[0] ?? (candidateNow ? undefined : slot === 'mainHand' ? preview.gem : undefined);
   const itemBonus = candidateNow && candidateBonus?.length ? candidateBonus : bonusMap?.[slot];
   const awaken = candidateNow ? candidateAwaken : awakenMap?.[slot];
+  const blessing = candidateNow ? extra?.candidateBlessing : extra?.equippedBlessing;
+  const openedSockets = candidateNow ? extra?.candidateSockets : extra?.equippedSockets;
   return { item, ...(gem && { gem }), ...(listed.length ? { gems: [...listed] } : {}),
     equipped: preview.slot !== slot, ...(itemAffixes ? { affixes: itemAffixes } : {}),
     ...(level ? { enhance: level } : {}), ...(itemBonus?.length ? { bonus: itemBonus } : {}),
-    ...(awaken && isAwakenable(item) ? { awaken } : {}) };
+    ...(awaken && isAwakenable(item) ? { awaken } : {}),
+    ...(blessing ? { blessing } : {}), ...(openedSockets ? { openedSockets } : {}) };
 }
 
 type TooltipOwner = object | string | number;
@@ -187,11 +237,11 @@ function reduction(armor: number): number {
 
 /** 换装前后分别计算整套装备的有效总值，避免把超出敏捷上限的部分算作收益。 */
 function attributeChanges(equipment: Equipment, gem: GemId | undefined, preview: ReturnType<typeof equipmentPreview>,
-  level: number, classId?: CharacterClass, allocation?: AttributePoints): ItemTooltipComparison[] {
+  level: number, classId?: CharacterClass, allocation?: AttributePoints, gems?: GemMap): ItemTooltipComparison[] {
   if (!preview.slot || !classId || !allocation) return [];
-  const totals = (gear: Equipment, socket?: GemId) =>
+  const totals = (gear: Equipment, socket?: GemId | GemMap) =>
     attributeStats(classId, level, allocation, equipmentAttributes(classId, allocation, gear, socket)).total;
-  const before = totals(equipment, gem), after = totals(preview.equipment, preview.gem);
+  const before = totals(equipment, gems ?? gem), after = totals(preview.equipment, preview.gems ?? preview.gem);
   return ATTRIBUTE_KEYS.filter(key => before[key] !== after[key]).map(key => ({
     label: ATTRIBUTE_LABELS[key], before: String(before[key]), after: String(after[key]),
     delta: signed(after[key] - before[key]), tone: after[key] > before[key] ? 'good' : 'bad',
@@ -217,13 +267,20 @@ export function buildItemTooltip(
   equippedGem?: GemId,
   allocation?: AttributePoints,
   equippedBonus: BonusMap = {},
+  equippedGems?: GemMap,
+  equippedAwaken?: AwakenMap,
+  equippedBlessing?: BlessingMap,
+  equippedSockets?: SocketMap,
 ): ItemTooltipModel {
   const { item } = request;
   const def = ITEMS[item];
   const enhance = request.enhance ?? 0;
   const bonus = enhanceBonuses(enhance);
   const crossClass = !!(def.slot && classId && !isNativeClassItem(classId, item));
-  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request, equippedGem, equippedBonus);
+  const equippedGemMap: GemMap = equippedGems ?? (equippedGem ? { mainHand: [equippedGem] } : {});
+  const equippedAwakenMap: AwakenMap = equippedAwaken ?? {};
+  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request, equippedGem, equippedBonus,
+    equippedGemMap, equippedAwakenMap, equippedBlessing, equippedSockets);
   const setInfo = setInfoFor(item, preview.equipment);
   const stats: ItemTooltipStat[] = [];
   const gemSlots = gemSocketCount(item), requestGems = tooltipGems(request);
@@ -242,6 +299,8 @@ export function buildItemTooltip(
     const detail = affix.attribute ? `（${ATTRIBUTE_LABELS[affix.attribute]}）` : affix.skill ? `（${SKILLS[affix.skill]?.name ?? affix.skill}）` : '';
     stats.push({ label: '特殊属性', value: `${def.name}${detail} ${text}` });
   }
+  if (request.openedSockets) stats.push({ label: '额外符文孔', value: `+${request.openedSockets}` });
+  if (request.blessing) stats.push({ label: '强化祝福', value: `${request.blessing} 层（下次成功率 +${request.blessing * 10}%）` });
   const enchantment = weaponEnchantment(item);
   if (enchantment) stats.push({ label: '附魔', value: enchantment.name });
   if (def.weapon) {
@@ -286,14 +345,15 @@ export function buildItemTooltip(
 
   let status: string | undefined;
   let comparison: ItemTooltipModel['comparison'];
-  const comparisons = attributeChanges(equipment, equippedGem, preview, level, classId, allocation);
+  const comparisons = attributeChanges(equipment, equippedGem, preview, level, classId, allocation, equippedGemMap);
   if (def.slot) {
     if (request.equipped) status = '当前已装备';
     else if (def.set?.startsWith('mil_') && def.classOnly && classId && def.classOnly !== classId) status = '当前职业不可穿戴';
     else if (!preview.slot) status = '已装备同款';
     else {
-      const before = combatStats(equipment, equippedAffixes, equippedEnhance, classId, level, 0, equippedBonus);
-      const after = combatStats(preview.equipment, preview.affixes, preview.enhances, classId, level, 0, (preview.bonus ?? {}));
+      const before = combatStats(equipment, equippedAffixes, equippedEnhance, classId, level, 0, equippedBonus, equippedGemMap, equippedAwakenMap);
+      const after = combatStats(preview.equipment, preview.affixes, preview.enhances, classId, level, 0,
+        preview.bonus ?? {}, preview.gems ?? equippedGemMap, preview.awaken ?? equippedAwakenMap);
       const values = [
         {
           label: '攻击力', before: levelDamage(before.damage, level), after: levelDamage(after.damage, level),
@@ -327,6 +387,27 @@ export function buildItemTooltip(
           label,
           before: before[key] * 100, after: after[key] * 100,
           format: (value: number) => `${number(value, digits)}%`, suffix: '%', lowerIsBetter: false,
+        });
+      }
+      const totalCooldown = (stats: typeof before) => Math.min(EQUIPMENT_TOTAL_CAPS.cooldownReduction,
+        stats.cooldownReduction + (stats.bonus?.cooldownReduction ?? 0));
+      const totalRegen = (stats: typeof before) => Math.min(EQUIPMENT_TOTAL_CAPS.resourceRegen,
+        stats.resourceRegen + (stats.bonus?.resourceRegen ?? 0));
+      for (const [label, beforeValue, afterValue] of [
+        ['技能冷却缩减', totalCooldown(before), totalCooldown(after)],
+        ['资源回复', totalRegen(before), totalRegen(after)],
+        ['受到伤害降低', before.damageReduction, after.damageReduction],
+        ['护甲穿透', before.pierce, after.pierce],
+        ['低血目标增伤', before.executeDamage, after.executeDamage],
+        ['技能消耗降低', before.skillCostReduction ?? 0, after.skillCostReduction ?? 0],
+        ['受治疗加成', before.healingReceived ?? 0, after.healingReceived ?? 0],
+        ['低血减伤', before.bonus?.lowHealthReduction ?? 0, after.bonus?.lowHealthReduction ?? 0],
+        ['控制抵抗', before.bonus?.controlResistance ?? 0, after.bonus?.controlResistance ?? 0],
+        ['移动速度', before.bonus?.moveSpeed ?? 0, after.bonus?.moveSpeed ?? 0],
+      ] as const) {
+        values.push({
+          label, before: beforeValue * 100, after: afterValue * 100,
+          format: (value: number) => `${number(value)}%`, suffix: '%', lowerIsBetter: false,
         });
       }
       values.push({
@@ -394,9 +475,11 @@ export function buildItemTooltip(
             enhanceName(ITEMS[equipment[slot]!].name, equippedEnhance[slot] ?? 0)).join('、') } : {}),
         };
       }
-      if (preview.gem !== equippedGem) {
-        const before = equippedGem ? ITEMS[equippedGem].name : '空';
-        const after = preview.gem ? ITEMS[preview.gem].name : '空';
+      const beforeGems = equippedGemMap[def.slot] ?? (def.slot === 'mainHand' && equippedGem ? [equippedGem] : []);
+      const afterGems = preview.gems?.[def.slot] ?? (preview.gem ? [preview.gem] : []);
+      if (!sameGemList(beforeGems, afterGems)) {
+        const before = beforeGems.length ? beforeGems.map(gem => ITEMS[gem].name).join('、') : '空';
+        const after = afterGems.length ? afterGems.map(gem => ITEMS[gem].name).join('、') : '空';
         status = `宝石孔：${before} → ${after}`;
       } else if (!comparisons.length) status = '战斗属性无变化';
     }
@@ -518,6 +601,10 @@ export class ItemTooltip {
   private affixes: AffixMap = {};
   private bonusMap: BonusMap = {};
   private gem?: GemId;
+  private gems: GemMap = {};
+  private awakenMap: AwakenMap = {};
+  private blessingMap: BlessingMap = {};
+  private socketMap: SocketMap = {};
   private allocation?: AttributePoints;
   private enhances: EnhanceMap = {};
   private classId?: CharacterClass;
@@ -546,8 +633,18 @@ export class ItemTooltip {
   }
 
   setEquipment(equipment: Equipment, affixes: AffixMap = {}, enhances: EnhanceMap = {}, gem?: GemId,
-    bonus: BonusMap = {}): void {
-    this.gem = gem;
+    bonus: BonusMap = {}, gems?: GemMap, awaken?: AwakenMap,
+    blessing?: BlessingMap, sockets?: SocketMap): void {
+    const nextGems: GemMap = {};
+    if (gems) {
+      for (const [slot, list] of Object.entries(gems) as [EquipSlot, readonly GemId[]][])
+        if (list?.length) nextGems[slot] = [...list];
+    } else if (gem) nextGems.mainHand = [gem];
+    this.gems = nextGems;
+    this.gem = nextGems.mainHand?.[0] ?? gem;
+    this.awakenMap = { ...(awaken ?? {}) };
+    this.blessingMap = { ...(blessing ?? {}) };
+    this.socketMap = { ...(sockets ?? {}) };
     this.equipment = { ...equipment };
     this.affixes = { ...affixes };
     this.bonusMap = { ...bonus };
@@ -567,18 +664,18 @@ export class ItemTooltip {
   }
 
   attributeChanges(preview: ReturnType<typeof equipmentPreview>): ItemTooltipComparison[] {
-    return attributeChanges(this.equipment, this.gem, preview, this.level, this.classId, this.allocation);
+    return attributeChanges(this.equipment, this.gem, preview, this.level, this.classId, this.allocation, this.gems);
   }
 
   createComparison(request: ItemTooltipRequest): HTMLElement | null {
     return renderItemComparison(buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances,
-      this.classId, this.rank, this.gem, this.allocation, this.bonusMap));
+      this.classId, this.rank, this.gem, this.allocation, this.bonusMap, this.gems, this.awakenMap, this.blessingMap, this.socketMap));
   }
 
   /** 只有确实发生试穿替换（含空部位首次装备）时才返回对比数据，供弹窗展示。 */
   comparisonModel(request: ItemTooltipRequest): ItemTooltipModel | null {
     const model = buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances,
-      this.classId, this.rank, this.gem, this.allocation, this.bonusMap);
+      this.classId, this.rank, this.gem, this.allocation, this.bonusMap, this.gems, this.awakenMap, this.blessingMap, this.socketMap);
     return model.comparison ? model : null;
   }
 
@@ -617,8 +714,11 @@ export class ItemTooltip {
       const changed = this.active.request.item !== request.item ||
         this.active.request.count !== request.count || this.active.request.equipped !== request.equipped ||
         this.active.request.enhance !== request.enhance || this.active.request.gem !== request.gem ||
+        this.active.request.awaken !== request.awaken || this.active.request.blessing !== request.blessing ||
+        this.active.request.openedSockets !== request.openedSockets ||
         !sameGemList(tooltipGems(this.active.request), tooltipGems(request)) ||
-        !sameAffixes(this.active.request.affixes, request.affixes);
+        !sameAffixes(this.active.request.affixes, request.affixes) ||
+        !sameBonusList(this.active.request.bonus, request.bonus);
       this.active = { owner, request, placement };
       if (changed) this.render(request);
       this.position(placement);
@@ -680,9 +780,12 @@ export class ItemTooltip {
   }
 
   private render(request: ItemTooltipRequest): void {
-    if (request.equipped && ITEMS[request.item].weapon) request = { ...request, gem: this.gem };
+    if (request.equipped && ITEMS[request.item].weapon) {
+      const gems = this.gems.mainHand ?? (this.gem ? [this.gem] : []);
+      request = { ...request, ...(gems.length ? { gems: [...gems], gem: gems[0] } : { gem: this.gem }) };
+    }
     const model = buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances,
-      this.classId, this.rank, this.gem, this.allocation, this.bonusMap);
+      this.classId, this.rank, this.gem, this.allocation, this.bonusMap, this.gems, this.awakenMap, this.blessingMap, this.socketMap);
     this.element.dataset.quality = model.quality;
     if (model.set) this.element.dataset.set = 'true';
     else delete this.element.dataset.set;

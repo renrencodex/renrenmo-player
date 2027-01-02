@@ -131,5 +131,15 @@ describe('技能点与技能等级', () => {
     const offClassWeapon = combatStats({ mainHand: 'blade_5' }, { mainHand: [{ kind: 'critRate', tier: 3 }] }, { mainHand: 10 }, 'mage', 15);
     expect(offClassWeapon.mage.spellPower).toBe(0);
     expect(offClassWeapon.critRate).toBe(0.05);
+    // 宝石也只在原生职业装备位生效，跨职业穿戴只保留基础护甲。
+    const crossGem = { chest: ['gem_amber_3', 'gem_purple_3'] as const };
+    const magePlain = combatStats({ chest: 'dragon_plate' }, {}, {}, 'mage', 30);
+    const mageGem = combatStats({ chest: 'dragon_plate' }, {}, {}, 'mage', 30, 0, {}, crossGem);
+    expect(mageGem.armor).toBe(magePlain.armor);
+    expect(mageGem.critRate).toBe(magePlain.critRate);
+    const knightPlain = combatStats({ chest: 'dragon_plate' }, {}, {}, 'knight', 30);
+    const knightGem = combatStats({ chest: 'dragon_plate' }, {}, {}, 'knight', 30, 0, {}, crossGem);
+    expect(knightGem.armor).toBeGreaterThan(knightPlain.armor);
+    expect(knightGem.critRate).toBeCloseTo(knightPlain.critRate + .015);
   });
 });

@@ -1,6 +1,6 @@
 import { rankRequirement } from './militaryBadge';
 import { meetsRank, canEquip, bagRoom, bagTotals, ITEMS, matchesEquipped, prepareEquipFromBag, sellProblem } from '@mmo/shared';
-import type { CharacterClass, AffixMap, Bag, EnhanceMap, Equipment, EquipSlot, ItemId } from '@mmo/shared';
+import type { AffixMap, AwakenMap, Bag, BlessingMap, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, SocketMap } from '@mmo/shared';
 
 export type BagActionId = 'detail' | 'equip' | 'use' | 'sell' | 'move' | 'unequip' | 'discard' | 'shortcut';
 export interface BagAction {
@@ -23,7 +23,12 @@ export function itemContextActions(options: {
   item: ItemId;
   index?: number;
   enhances?: EnhanceMap;
-  gem?: import('@mmo/shared').GemId;
+  gem?: GemId;
+  bonus?: BonusMap;
+  blessing?: BlessingMap;
+  sockets?: SocketMap;
+  gems?: GemMap;
+  awaken?: AwakenMap;
   alive: boolean;
   canUse: boolean;
   canUseReason?: string;
@@ -40,8 +45,10 @@ export function itemContextActions(options: {
     const index = options.index ?? bag.slots.findIndex(stack => stack?.item === item);
     const candidate = bag.slots[index];
     const enhances = options.enhances ?? {};
-    const same = candidate?.item === item && matchesEquipped(gear, affixes, enhances, candidate, { gem: options.gem });
-    const room = !!prepareEquipFromBag(bag, gear, affixes, item, index, enhances, { gem: options.gem });
+    const same = candidate?.item === item && matchesEquipped(gear, affixes, enhances, candidate,
+      { gem: options.gem }, options.bonus ?? {}, options.blessing ?? {}, options.sockets ?? {}, options.gems, options.awaken);
+    const room = !!prepareEquipFromBag(bag, gear, affixes, item, index, enhances, { gem: options.gem },
+      options.bonus ?? {}, options.blessing ?? {}, options.sockets ?? {}, options.gems, options.awaken);
     const classBlocked = !!def.set?.startsWith('mil_') && def.classOnly !== classId;
     actions.push(action('equip', '穿戴', alive && allowed && !same && room,
       classBlocked ? '当前职业不可穿戴' :

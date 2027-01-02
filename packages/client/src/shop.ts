@@ -276,8 +276,9 @@ export class ShopPanel {
     button.setAttribute('aria-label', [action + name, `价格 ${price} 金币`, hint].filter(Boolean).join('，'));
     this.tooltip.bind(button, () => ({ item: id, count: stack?.count ?? this.items[id] ?? 0,
       ...(stack?.gem ? { gem: stack.gem } : {}), ...(stack && stackGemList(stack).length ? { gems: stackGemList(stack) } : {}),
-      ...(stack?.affixes?.length ? { affixes: stack.affixes } : {}),
-      ...(stack?.enhance ? { enhance: stack.enhance } : {}) }));
+      ...(stack?.affixes?.length ? { affixes: stack.affixes } : {}), ...(stack?.bonus?.length ? { bonus: stack.bonus } : {}),
+      ...(stack?.enhance ? { enhance: stack.enhance } : {}), ...(stack?.blessing ? { blessing: stack.blessing } : {}),
+      ...(stack?.openedSockets ? { openedSockets: stack.openedSockets } : {}), ...(stack?.awaken ? { awaken: stack.awaken } : {}) }));
     const count = uiText('bag-count', '');
     const priceBox = document.createElement('span');
     priceBox.className = 'shop-price';

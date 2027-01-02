@@ -1346,7 +1346,9 @@ export class PlatformPanel {
         b.append(itemIcon(stack.item), node('span', 'platform-bag-label', stackName(stack)), node('span', 'platform-bag-count', `×${stack.count}`));
         b.onclick = () => {
           this.sellDraft.slot = index;
-          this.sellDraft.count = String(stackGemList(stack).length || stack.affixes?.length || (stack.enhance ?? 0) > 0 ? stack.count : 1);
+          const special = Boolean(stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length ||
+            (stack.enhance ?? 0) > 0 || stack.blessing || stack.openedSockets || stack.awaken || stack.bound === false);
+          this.sellDraft.count = String(special ? stack.count : 1);
           this.buildMarketSellSheet();
         };
         grid.append(b);
@@ -1362,7 +1364,8 @@ export class PlatformPanel {
       this.sheetBody.append(form);
       return;
     }
-    const special = Boolean(stackGemList(chosen).length || chosen.affixes?.length || (chosen.enhance ?? 0) > 0);
+    const special = Boolean(stackGemList(chosen).length || chosen.affixes?.length || chosen.bonus?.length ||
+      (chosen.enhance ?? 0) > 0 || chosen.blessing || chosen.openedSockets || chosen.awaken || chosen.bound === false);
     const preview = node('p', 'platform-note');
     const updatePreview = (): void => {
       const priceValue = positiveInt(this.sellDraft.price);

@@ -125,7 +125,7 @@ describe('矿石与铁匠', () => {
     expect(gemCombatStats({ mainHand: ['gem_purple_3', 'gem_blue_2'], chest: ['gem_amber_3', 'gem_cyan_1'] }))
       .toEqual({ critRate: .015, armorPct: .03, cooldownReduction: .005, skillCostReduction: .02 });
     expect(gemCombatStats(['gem_blue_3', 'gem_blue_3', 'gem_blue_3']).skillCostReduction).toBe(.06);
-    const gear = { mainHand: 'blade_1', chest: 'dragon_plate' } as const;
+    const gear = { mainHand: 'blade_1', chest: 'dragon_mail' } as const;
     const plain = combatStats(gear, {}, {}, 'adventurer', 30);
     const gemmed = combatStats(gear, {}, {}, 'adventurer', 30, 0, {},
       { mainHand: ['gem_purple_2'], chest: ['gem_cyan_2', 'gem_amber_3'] });
