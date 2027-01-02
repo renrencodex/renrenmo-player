@@ -1,5 +1,6 @@
 import { loadMilitary } from './militaryStore';
 import { loadPlatformState, PlatformStateWriter } from './platformStore';
+import { loadSpringLeaderboard, SpringLeaderboardWriter } from './springLeaderboardStore';
 import { CHARACTER_CLASSES, type CharacterClass, type ReshapeOffer } from '@mmo/shared';
 import { planReshape, confirmReshape, claimParcel } from './reshape';
 import { isRelicConflict, loadRelics, relicWorldKey } from './relicStore';
@@ -24,6 +25,7 @@ import {
   GAME_PROTOCOL_VERSION,
   MONSTER_COUNT,
   monsterPopulation,
+  springFestivalAt,
   TICK_MS,
   villagePosition,
   villagePositions,
@@ -134,6 +136,7 @@ async function main(): Promise<void> {
   });
   const characters = new CharacterStore(pool, config.saveConcurrency);
   const platformWriter = new PlatformStateWriter(pool);
+  const springLeaderboardWriter = new SpringLeaderboardWriter(pool);
   const findChatCharacter = (name: string) => characters.findChatCharacterId(name);
   /** 在线玩家，按账号索引。同一个账号同一时间只能有一个连接在世界里。 */
   const online = new Map<number, OnlinePlayer>();
@@ -171,8 +174,13 @@ async function main(): Promise<void> {
       characters.queueDragonBattle(battle, settledAt => confirm(settledAt === null ? null : settledAt - performance.timeOrigin));
       scheduleSave(0);
     },
+    springLeaderboard(year, entries) {
+      springLeaderboardWriter.enqueue(year, entries);
+    },
   }, compute);
   world.platforms.restore(await loadPlatformState(pool));
+  const springLeaderboardYear = springFestivalAt(Date.now())?.year ?? new Date(Date.now() + 8 * 3_600_000).getUTCFullYear();
+  world.restoreSpringLeaderboard(springLeaderboardYear, await loadSpringLeaderboard(pool, springLeaderboardYear));
   world.restoreBuildings(await loadWorldBuildings(pool, map.seed));
   world.military.ledger.restore(await loadMilitary(pool));
   const personalNodes = (map.sites?.objects ?? []).filter(o => o.mine && !MINES[o.mine].shared).map(o => o.id);
@@ -801,7 +809,7 @@ async function main(): Promise<void> {
           if (client.player) world.springAction(client.player.playerId, msg.op, msg.a, msg.b);
           break;
         case 'mount':
-          if (client.player) world.mountAction(client.player.playerId, msg.on, now);
+          if (client.player) world.mountAction(client.player.playerId, msg.on, now, msg.mount);
           break;
         case 'platform':
         case 'market':
@@ -1047,6 +1055,11 @@ async function main(): Promise<void> {
       await platformWriter.flush();
     } catch (err) {
       console.error(`[platform] 关服写入失败：${errorText(err)}`);
+    }
+    try {
+      await springLeaderboardWriter.flush();
+    } catch (err) {
+      console.error(`[spring] 关服写入失败：${errorText(err)}`);
     }
     await Promise.allSettled([pool.end(), redis.close()]);
     process.exit(0);

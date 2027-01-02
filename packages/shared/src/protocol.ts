@@ -62,9 +62,9 @@ import { FESTIVAL_OPS } from './festival';
 import { readBuildingClear, readBuildingInterior, readBuildingPlace, readBuildingRemove, readBuildingSync } from './buildingProtocol';
 import type { BuildingBlueprintId } from './buildingCatalog';
 import type { BuildingChunkMessage, BuildingClearedMessage, BuildingRemovedMessage, BuildingResultMessage, BuildingUpdatedMessage, BuildingPlaceRequest, BuildingRemoveRequest, BuildingInteriorRequest, BuildingClearRequest, BuildingSyncRequest } from './buildingProtocol';
-import type { FestivalErrorReason, FestivalOp, FrameId, MountId, TitleId } from './festival';
+import type { BackId, FestivalErrorReason, FestivalOp, FrameId, MountId, TitleId } from './festival';
 import { SPRING_OPS } from './springFestival';
-import type { SpringErrorReason, SpringEventView, SpringFxMessage, SpringOp, SpringSelfView } from './springFestival';
+import type { SpringErrorReason, SpringEventView, SpringFxMessage, SpringLeaderboardEntry, SpringOp, SpringSelfView } from './springFestival';
 import {
   ALLIANCE_APPLY_NOTE_MAX, ALLIANCE_CHAT_MAX, ALLIANCE_JOIN_MODES, ALLIANCE_MOTTO_MAX,
   BOUNTY_DESC_MAX, BOUNTY_KINDS, BOUNTY_MAX_GOLD, BOUNTY_TITLE_MAX,
@@ -178,6 +178,8 @@ export interface CharacterInfo {
   monsterShieldUntil?: number;
   /** 春节活动怪物：年兽或祟，用于客户端使用对应外观。 */
   eventKind?: 'nian' | 'su';
+  /** 活动怪物变体：多祟之夜的盗火祟。 */
+  eventVariant?: 'thief';
   /** 玩家建角时确认的阵营和造型。 */
   faction?: Faction;
   appearance?: Appearance;
@@ -189,9 +191,10 @@ export interface CharacterInfo {
   equipmentEnhance?: EnhanceMap;
   /** 玩家当前骑乘的新年坐骑；省略表示未骑乘。 */
   mount?: MountId;
-  /** 佩戴的头像框与称号，供头顶名牌和人物面板显示。 */
+  /** 佩戴的头像框、称号与背饰，供头顶名牌和人物面板显示。 */
   frame?: FrameId;
   title?: TitleId;
+  back?: BackId;
 }
 
 /** 地上的物品进入视野时下发的信息。它不会动，所以不出现在快照里，消失时和其他实体一样收到 leave。 */
@@ -446,7 +449,7 @@ export type ClientMsg =
   /** 春节活动意图：灯谜、祈福、红包、商店、爆竹与点亮长明灯。 */
   | { t: 'spring'; op: SpringOp; a?: number; b?: number }
   /** 上马或下马；服务端复核存活、脱战与是否已拥有坐骑。 */
-  | { t: 'mount'; on: boolean }
+  | { t: 'mount'; on: boolean; mount?: MountId }
   /** 两种持续方向输入使用相同的收包计时，点地和追击不带标记。 */
   | { t: 'moveTo'; x: number; z: number; keyboard?: true; joystick?: true }
   /** id 为 0 表示取消攻击。stopMove 表示这次点选还要取消先前的跑跳续行。 */
@@ -595,6 +598,7 @@ export type ServerMsg =
   | { t: 'springSelf'; self: SpringSelfView }
   | { t: 'springFx'; fx: SpringFxMessage }
   | { t: 'springNotice'; text: string }
+  | { t: 'springBoard'; entries: SpringLeaderboardEntry[] }
   | { t: 'marketState'; state: MarketState }
   | { t: 'bountyState'; state: BountyState }
   | { t: 'allianceState'; state: AllianceState }
@@ -606,7 +610,7 @@ export type ServerMsg =
   /** 骑乘状态变化，可靠广播给视野内的玩家。 */
   | { t: 'mountState'; id: number; mount: MountId | null }
   /** 佩戴的头像框与称号变化。 */
-  | { t: 'styleState'; id: number; frame: FrameId | null; title: TitleId | null }
+  | { t: 'styleState'; id: number; frame: FrameId | null; title: TitleId | null; back: BackId | null }
   | ({ t: 'skillState' } & SkillState)
   | { t: 'skillError'; skill: SkillId; reason: SkillErrorReason; busyReason?: SkillBusyReason }
   | { t: 'ultimateError'; reason: SkillErrorReason }
@@ -1082,8 +1086,15 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       }
       return null;
     }
-    case 'mount':
-      return typeof m.on === 'boolean' && Object.keys(m).length === 2 ? { t: 'mount', on: m.on } : null;
+    case 'mount': {
+      if (typeof m.on !== 'boolean') return null;
+      const keys = Object.keys(m);
+      if (keys.some((key) => key !== 't' && key !== 'on' && key !== 'mount')) return null;
+      if (m.mount !== undefined && m.mount !== 'newyear' && m.mount !== 'spring') return null;
+      if (m.on && m.mount === undefined && keys.length !== 2) return null;
+      if (!m.on && keys.length !== 2) return null;
+      return { t: 'mount', on: m.on, ...(m.on && m.mount !== undefined ? { mount: m.mount as MountId } : {}) };
+    }
     case 'target': {
       if (!Number.isSafeInteger(m.id) || (m.id as number) < 0) return null;
       if (m.seq !== undefined && (!Number.isSafeInteger(m.seq) || (m.seq as number) <= 0)) return null;

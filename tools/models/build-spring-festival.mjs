@@ -316,3 +316,132 @@ fs.mkdirSync(uiDir, { recursive: true });
 await sharp(Buffer.from(frameSvg)).png().toFile(path.join(uiDir, 'spring-frame.png'));
 await sharp(Buffer.from(titleSvg)).png().toFile(path.join(uiDir, 'spring-title.png'));
 console.log('已生成春节头像框与称号图片');
+
+// 春节坐骑「瑞狮踏春」：红金醒狮造型，自带 Idle / Walk / Gallop 动作。
+const mountNodes = [
+  { name: 'Body', pos: [0, 1.15, 0], parts: [
+    { mat: 'MountRed', geom: sphere(0.52, [0, 0, 0], [1.0, 0.82, 1.35]) },
+    { mat: 'MountGold', geom: torus(0.46, 0.07, [0, 0.12, 0.36], [Math.PI / 2, 0, 0]) },
+    { mat: 'MountCream', geom: sphere(0.38, [0, 0.18, 0.08], [0.95, 0.45, 1.25]) },
+    { mat: 'MountGold', geom: box(0.66, 0.08, 0.52, [0, 0.38, -0.12]) },
+    { mat: 'MountRed', geom: box(0.72, 0.1, 0.58, [0, 0.31, -0.12]) },
+  ] },
+  { name: 'Head', parent: 'Body', pos: [0, 0.42, 0.72], parts: [
+    { mat: 'MountGold', geom: sphere(0.4, [0, 0, 0], [1.0, 0.95, 0.9]) },
+    { mat: 'MountRed', geom: sphere(0.32, [0, 0.02, 0.28], [0.92, 0.8, 0.8]) },
+    { mat: 'MountGold', geom: torus(0.37, 0.12, [0, 0.12, -0.1], [0, 0, 0]) },
+    { mat: 'MountGold', geom: torus(0.26, 0.06, [0, 0.18, -0.2], [0.5, 0, 0]) },
+    { mat: 'MountCream', geom: sphere(0.18, [0, -0.12, 0.42], [1.2, 0.7, 0.6]) },
+    { mat: 'MountDeep', geom: sphere(0.09, [0, -0.04, 0.58]) },
+    { mat: 'MountEye', geom: sphere(0.065, [-0.18, 0.1, 0.35]) },
+    { mat: 'MountEye', geom: sphere(0.065, [0.18, 0.1, 0.35]) },
+    { mat: 'MountGold', geom: sphere(0.13, [-0.26, 0.34, -0.02]) },
+    { mat: 'MountGold', geom: sphere(0.13, [0.26, 0.34, -0.02]) },
+    { mat: 'MountCream', geom: sphere(0.07, [-0.26, 0.34, 0.07]) },
+    { mat: 'MountCream', geom: sphere(0.07, [0.26, 0.34, 0.07]) },
+  ] },
+  { name: 'LegFL', parent: 'Body', pos: [-0.32, -0.32, 0.4], parts: [
+    { mat: 'MountRed', geom: cyl(0.14, 0.11, 0.62, [0, -0.31, 0]) },
+    { mat: 'MountGold', geom: box(0.28, 0.16, 0.34, [0, -0.64, 0.05]) },
+  ] },
+  { name: 'LegFR', parent: 'Body', pos: [0.32, -0.32, 0.4], parts: [
+    { mat: 'MountRed', geom: cyl(0.14, 0.11, 0.62, [0, -0.31, 0]) },
+    { mat: 'MountGold', geom: box(0.28, 0.16, 0.34, [0, -0.64, 0.05]) },
+  ] },
+  { name: 'LegBL', parent: 'Body', pos: [-0.34, -0.32, -0.42], parts: [
+    { mat: 'MountRed', geom: cyl(0.15, 0.11, 0.62, [0, -0.31, 0]) },
+    { mat: 'MountGold', geom: box(0.28, 0.16, 0.34, [0, -0.64, -0.03]) },
+  ] },
+  { name: 'LegBR', parent: 'Body', pos: [0.34, -0.32, -0.42], parts: [
+    { mat: 'MountRed', geom: cyl(0.15, 0.11, 0.62, [0, -0.31, 0]) },
+    { mat: 'MountGold', geom: box(0.28, 0.16, 0.34, [0, -0.64, -0.03]) },
+  ] },
+  { name: 'Tail', parent: 'Body', pos: [0, 0.18, -0.62], parts: [
+    { mat: 'MountRed', geom: cyl(0.09, 0.05, 0.55, [0, 0.15, -0.22], [-1.0, 0, 0]) },
+    { mat: 'MountGold', geom: sphere(0.16, [0, 0.34, -0.46]) },
+    { mat: 'MountGlow', geom: sphere(0.09, [0, 0.42, -0.52]) },
+  ] },
+];
+const mountAnims = (anim, TAU) => {
+  anim('Idle', 2.2, 20, ({ rot, move }) => {
+    move('Body', () => 0, t => 1.15 + 0.035 * Math.sin(TAU * t), () => 0);
+    rot('Head', t => 0.05 * Math.sin(TAU * t + .3), t => 0.1 * Math.sin(TAU * t * .5), 0);
+    rot('Tail', 0, t => 0.3 * Math.sin(TAU * t * .5), 0);
+  });
+  const gait = (name, duration, frames, amp, freq) => anim(name, duration, frames, ({ rot, move }) => {
+    const w = TAU * freq;
+    const swing = (p) => t => amp * Math.sin(w * t + p);
+    rot('LegFL', swing(0), 0, 0); rot('LegFR', swing(Math.PI), 0, 0);
+    rot('LegBL', swing(Math.PI), 0, 0); rot('LegBR', swing(0), 0, 0);
+    move('Body', () => 0, t => 1.15 + 0.06 * Math.abs(Math.sin(w * t)), () => 0);
+    rot('Tail', t => 0.06 * Math.sin(w * 2 * t), t => 0.22 * Math.sin(w * t), 0);
+  });
+  gait('Walk', 1.0, 16, 0.4, 1);
+  gait('Gallop', 0.65, 12, 0.65, 1);
+  gait('Move', 0.65, 12, 0.65, 1);
+};
+const mountBytes = await makeModel(path.join(modelsDir, 'mount_spring.glb'), mountNodes,
+  { MountRed: 0xc73328, MountGold: 0xefbf58, MountCream: 0xfff0cc, MountDeep: 0x2a1512, MountEye: 0x2a1512, MountGlow: 0xffd36a }, mountAnims);
+
+// 背饰「福灯锦囊」：小锦囊与发光福灯，挂在角色背后。
+const backNodes = [
+  { name: 'Back', pos: [0, 0, 0], parts: [
+    { mat: 'BackRed', geom: sphere(0.16, [0, 0, 0], [1.0, 1.2, 0.7]) },
+    { mat: 'BackGold', geom: torus(0.12, 0.025, [0, 0.08, 0.02], [Math.PI / 2, 0, 0]) },
+    { mat: 'BackGold', geom: cyl(0.02, 0.02, 0.18, [0, 0.22, 0.02]) },
+    { mat: 'BackGold', geom: sphere(0.1, [0.17, 0.22, 0.02]) },
+    { mat: 'BackGlow', geom: sphere(0.085, [0.17, 0.22, 0.02]) },
+    { mat: 'BackGold', geom: cyl(0.025, 0.025, 0.22, [0.17, 0.08, 0.02]) },
+    { mat: 'BackRed', geom: cyl(0.03, 0.015, 0.14, [0.17, -0.04, 0.02]) },
+  ] },
+];
+const backBytes = await makeModel(path.join(modelsDir, 'back_spring_lantern.glb'), backNodes,
+  { BackRed: 0xb62a22, BackGold: 0xefbf58, BackGlow: 0xffd36a }, () => {});
+console.log(`春节坐骑 ${(mountBytes / 1024).toFixed(1)} KiB，背饰 ${(backBytes / 1024).toFixed(1)} KiB`);
+
+// 称号升级「驱年宗师」：鎏金描边与双狮纹。
+const masterTitleSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="96" viewBox="0 0 256 96">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffbe0"/><stop offset="42%" stop-color="#ffd873"/><stop offset="100%" stop-color="#b76a14"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="12" width="240" height="70" rx="8" fill="rgba(70,10,10,.72)" stroke="url(#gold)" stroke-width="2.5"/>
+  <path d="M28 34 C40 24 52 28 56 38 M228 34 C216 24 204 28 200 38" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+  <text x="128" y="65" text-anchor="middle" font-family="WenQuanYi Micro Hei, sans-serif" font-weight="700" font-size="48"
+    fill="url(#gold)" stroke="#4a0e0d" stroke-width="4" paint-order="stroke" letter-spacing="3">驱年宗师</text>
+  <path d="M22 82 H234" stroke="url(#gold)" stroke-width="3" opacity=".9"/>
+  <circle cx="22" cy="82" r="5" fill="#ffe08a"/><circle cx="234" cy="82" r="5" fill="#ffe08a"/>
+</svg>`;
+await sharp(Buffer.from(masterTitleSvg)).png().toFile(path.join(uiDir, 'springMaster-title.png'));
+
+// 年兽与祟的目标头像（目标框与活动面板使用）。
+const nianPortraitSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="62%"><stop offset="0%" stop-color="#7d241a"/><stop offset="100%" stop-color="#240b09"/></radialGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffe9a6"/><stop offset="100%" stop-color="#b76a14"/></linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="22" fill="url(#bg)"/>
+  <g fill="none" stroke="url(#g)" stroke-width="6" stroke-linecap="round">
+    <path d="M62 72 C48 48 56 34 72 30 M130 72 C144 48 136 34 120 30"/>
+    <path d="M40 102 C54 92 66 96 74 108 M152 102 C138 92 126 96 118 108"/>
+  </g>
+  <circle cx="96" cy="104" r="46" fill="#b52c20" stroke="url(#g)" stroke-width="6"/>
+  <circle cx="78" cy="94" r="8" fill="#fff1b8"/><circle cx="114" cy="94" r="8" fill="#fff1b8"/>
+  <path d="M72 122 Q96 140 120 122 Q96 152 72 122Z" fill="url(#g)"/>
+  <circle cx="96" cy="54" r="9" fill="url(#g)"/>
+</svg>`;
+const suPortraitSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="62%"><stop offset="0%" stop-color="#3d2c2a"/><stop offset="100%" stop-color="#140b0b"/></radialGradient>
+  </defs>
+  <rect width="192" height="192" rx="22" fill="url(#bg)"/>
+  <path d="M60 66 L72 38 L86 64 M132 66 L120 38 L106 64" fill="#d6a24c" stroke="#3a1f1c" stroke-width="4"/>
+  <circle cx="96" cy="108" r="44" fill="#3a1f1c" stroke="#d6a24c" stroke-width="5"/>
+  <circle cx="80" cy="100" r="7" fill="#ffd978"/><circle cx="112" cy="100" r="7" fill="#ffd978"/>
+  <path d="M82 128 Q96 138 110 128" fill="none" stroke="#ff6b3a" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="96" cy="146" r="7" fill="#ff6b3a"/>
+</svg>`;
+await sharp(Buffer.from(nianPortraitSvg)).png().toFile(path.join(uiDir, 'spring-nian.png'));
+await sharp(Buffer.from(suPortraitSvg)).png().toFile(path.join(uiDir, 'spring-su.png'));
+console.log('已生成春节坐骑、背饰、宗师称号与年兽/祟头像');

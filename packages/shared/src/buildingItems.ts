@@ -26,4 +26,5 @@ export const BUILDING_ITEM_MATERIALS: Readonly<Partial<Record<ItemId, BuildingMa
 export const BUILDING_BLUEPRINT_ITEM_IDS: Readonly<Partial<Record<ItemId, BuildingBlueprintId>>> = {
   blueprint_ember: 'ember',
   blueprint_spring: 'spring',
+  blueprint_spring_garden: 'springGarden',
 };

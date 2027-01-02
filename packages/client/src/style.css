@@ -7151,10 +7151,14 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 /* 春节「年兽闹春」活动：HUD、面板与外观。 */
 .unit-portrait-frame.spring { background-image: url('/ui/spring-frame.png'); }
 .unit-title.spring { width: 58px; }
+.unit-title.springMaster { width: 68px; }
+.unit-title.springMaster img { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 3px #000c); }
+.menu-title-preview.springMaster img { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 2px #000a); }
 .unit-title.spring img { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 3px #000c); }
 .menu-title-preview.spring img { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 2px #000a); }
 @media (max-width: 690px), (orientation: landscape) and (max-height: 520px) {
   .unit-title.spring { width: 46px; }
+  .unit-title.springMaster { width: 54px; }
 }
 .spring-hud {
   position: absolute; top: calc(var(--hud-top) + 64px); left: 50%; z-index: 4;
@@ -7209,6 +7213,15 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   color: #ffe4a8; background: #40211a; font: 600 14px/1 var(--font-display);
 }
 .spring-fx-text { color: #ffd98b; font: 700 13px var(--font-hud); text-shadow: 0 1px 3px #000; }
+.spring-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
+.spring-nav-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.spring-nav-btn { min-height: 30px; padding: 3px 10px; font-size: 12px; }
+.spring-leaderboard { margin: 0; padding-left: 20px; display: grid; gap: 3px; color: #f4e3bb; font-size: 12px; }
+.spring-leaderboard-row { display: flex; justify-content: space-between; gap: 12px; }
+.spring-leaderboard-score { color: #ffd58a; }
+@media (pointer: coarse) {
+  .spring-cracker-btn, .spring-nav-btn { min-height: 40px; padding: 6px 12px; font-size: 13px; }
+}
 @media (max-width: 520px) {
   .spring-hud { top: auto; bottom: 150px; width: calc(100vw - 16px); }
   #hud.has-boss .spring-hud { top: auto; }
@@ -7218,5 +7231,5 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 @media (orientation: landscape) and (max-height: 520px) {
   .spring-hud { top: calc(var(--below-units) + 48px); width: min(360px, calc(100vw - 180px)); }
   .spring-boss-status { padding: 2px 8px; }
-  .spring-cracker-btn { min-height: 30px; padding: 2px 10px; font-size: 12px; }
+  .spring-cracker-btn { min-height: 36px; padding: 2px 10px; font-size: 12px; }
 }

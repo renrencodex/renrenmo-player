@@ -1,6 +1,6 @@
 import { loadMapFont, mapFont } from './mapFonts';
 import { MAP_MONSTER_ELITE, MAP_MONSTER_RARE, MAP_SIZE, REGULAR_MONSTER_KINDS, portals, teleportCost, TELEPORT_QUEST_GOLD, type ChestState, type GameMap, type MapMonsterMark, type Point, type PvpStateView, type TeleportCost, type TeleportQuestState, type WorldObject } from '@mmo/shared';
-import type { QuestMarker } from './minimap';
+import type { QuestMarker, SpringMapMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
 import { monsterMark, oreMark, riftMark, woodlandMark } from './worldMapArt';
 import { paintMapLabels } from './worldMapLabels';
@@ -56,6 +56,7 @@ function mapLegend() {
   item('伐木场', ctx => woodlandMark(ctx, 'timber', true));
   item('营火', ctx => woodlandMark(ctx, 'hearth', true));
   item('冷却中', ctx => oreMark(ctx, 'normal', false));
+  item('春节活动', ctx => { ctx.fillStyle = '#ff6a4a'; ctx.strokeStyle = '#2b1b12'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(0, -5.5); ctx.lineTo(5.5, 0); ctx.lineTo(0, 5.5); ctx.lineTo(-5.5, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); });
   item('普通怪', ctx => monsterMark(ctx, 'wolf', 1, 0));
   item('稀有/梗怪', ctx => monsterMark(ctx, 'demon', 23, MAP_MONSTER_ELITE | MAP_MONSTER_RARE));
   return legend;
@@ -71,6 +72,7 @@ export class WorldMapPanel {
   private view: ParchmentView | null = null;
   private readonly ctx = this.canvas.getContext('2d');
   private questMarkers: readonly QuestMarker[] = [];
+  private springMarkers: readonly SpringMapMarker[] = [];
   private player: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private yaw = 0;
   private lastPlayerPaint = 0;
@@ -304,6 +306,7 @@ export class WorldMapPanel {
   }
 
   setQuestMarkers(markers: readonly QuestMarker[]): void { this.questMarkers = markers; if (this.open) this.draw(); }
+  setSpringMarkers(markers: readonly SpringMapMarker[]): void { this.springMarkers = markers; if (this.open) this.draw(); }
 
   setPlayer(x: number, z: number, yaw: number): void {
     if (x === this.player.x && z === this.player.z && yaw === this.yaw &&
@@ -534,6 +537,7 @@ export class WorldMapPanel {
     this.hitPortal = undefined;
     if (this.teleportSession) this.drawPortals(ctx, side, scale);
     this.drawPvp(ctx, side, scale);
+    this.drawSpringMarkers(ctx, side, scale);
     const now = this.clock();
     this.lastSecond = Math.floor(now / 1000);
     if (!markers.length) return;
@@ -628,6 +632,46 @@ export class WorldMapPanel {
         ctx.lineWidth = 3; ctx.strokeStyle = '#3a2412'; ctx.strokeText(text, marker.x, y);
         ctx.fillStyle = '#fff0c8'; ctx.fillText(text, marker.x, y);
       }
+    }
+    ctx.restore();
+  }
+
+  private drawSpringMarkers(ctx: CanvasRenderingContext2D, side: number, scale: number): void {
+    if (!this.springMarkers.length) return;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.font = mapFont('hud', 10);
+    for (const marker of this.springMarkers) {
+      const x = side / 2 + (marker.x - this.center.x) * scale;
+      const z = side / 2 + (marker.z - this.center.z) * scale;
+      if (x < -20 || z < -20 || x > side + 20 || z > side + 20) continue;
+      const color = marker.kind === 'nian' ? '#ff6a4a'
+        : marker.kind === 'bless' ? '#ffd36a'
+          : marker.kind === 'riddle' ? '#7ee4ee'
+            : marker.kind === 'redPacket' ? '#ff5a4a' : '#ff9ad6';
+      ctx.save();
+      ctx.translate(x, z);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#2b1b12';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      if (marker.kind === 'nian') {
+        ctx.moveTo(0, -8); ctx.lineTo(8, 0); ctx.lineTo(0, 8); ctx.lineTo(-8, 0); ctx.closePath();
+      } else if (marker.kind === 'riddle') {
+        ctx.moveTo(0, -7.5); ctx.lineTo(7, 6); ctx.lineTo(-7, 6); ctx.closePath();
+      } else if (marker.kind === 'redPacket') {
+        ctx.rect(-5.5, -6, 11, 12);
+      } else {
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.stroke();
+      if (marker.kind === 'bless' || marker.kind === 'redPacket') {
+        ctx.fillStyle = '#fff3c4';
+        ctx.beginPath(); ctx.arc(0, 0, 1.8, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
     }
     ctx.restore();
   }

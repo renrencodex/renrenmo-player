@@ -27,11 +27,11 @@ const PORT = Number(process.env.PREVIEW_PORT ?? 8791);
 const SEED = Number(process.env.PREVIEW_SEED ?? 20261127);
 /** 设置 PREVIEW_NEWYEAR=1 时把预览时间固定在元旦活动第 2 天（2027-01-02 10:00 北京时间），并预置积分与任务进度。 */
 const NEWYEAR_PREVIEW = process.env.PREVIEW_NEWYEAR === '1';
-/** 设置 PREVIEW_SPRING=1 时把预览时间固定在 2027-02-01 21:15（北京时间），年兽闹春正在进行。 */
+/** 设置 PREVIEW_SPRING=1 时把预览时间固定在 2027-02-07 21:15（北京时间），高潮期年兽闹春正在进行。 */
 const SPRING_PREVIEW = process.env.PREVIEW_SPRING === '1';
 /** 设置 PREVIEW_OUTDOOR=1 时把预览角色出生点移到北门外的野外，便于机器人压测。 */
 const PREVIEW_OUTDOOR = process.env.PREVIEW_OUTDOOR === '1';
-const PREVIEW_NOW = SPRING_PREVIEW ? Date.UTC(2027, 1, 1, 13, 15, 0) : Date.UTC(2027, 0, 2, 2, 0, 0);
+const PREVIEW_NOW = SPRING_PREVIEW ? Date.UTC(2027, 1, 7, 13, 15, 0) : Date.UTC(2027, 0, 2, 2, 0, 0);
 const previewWallClock = NEWYEAR_PREVIEW || SPRING_PREVIEW ? () => PREVIEW_NOW : () => performance.timeOrigin + performance.now();
 
 const map = generateMap(SEED);

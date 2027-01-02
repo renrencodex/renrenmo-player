@@ -26,6 +26,7 @@ export const SOUND_IDS = [
   'gunshot', 'reloadStart', 'reloadEnd', 'spellCast', 'spellImpact', 'shieldBreak', 'bowString',
   'mineIron', 'mineRich', 'mineSilver', 'mineCore',
   'chopWood', 'splitWood', 'treeFall',
+  'springCracker', 'springDrum', 'springGong', 'springLion',
 ] as const;
 
 export type SoundId = (typeof SOUND_IDS)[number];
@@ -234,6 +235,37 @@ const RECIPES: Record<SoundId, Layer[]> = {
   click: [
     { type: 'sine', from: 1500, to: 1100, duration: 0.04, decay: 0.01, gain: 0.7 },
     { type: 'noise', pass: 'band', from: 3000, q: 1, duration: 0.012, decay: 0.004, gain: 0.2 },
+  ],
+  // 春节爆竹：一串急促的爆破声，最后留一点低频回响。
+  springCracker: [
+    { type: 'noise', pass: 'band', from: 2600, to: 1400, q: .55, duration: .06, attack: .0005, decay: .008, gain: 1 },
+    { type: 'noise', pass: 'low', from: 900, to: 240, duration: .09, attack: .001, decay: .016, gain: .65 },
+    { type: 'noise', pass: 'high', from: 3600, at: .07, duration: .05, attack: .0005, decay: .007, gain: .55 },
+    { type: 'noise', pass: 'band', from: 2200, to: 1000, q: .6, at: .13, duration: .055, attack: .0005, decay: .008, gain: .75 },
+    { type: 'noise', pass: 'low', from: 700, to: 180, at: .14, duration: .11, attack: .001, decay: .02, gain: .45 },
+    { type: 'sine', from: 150, to: 70, at: .2, duration: .2, decay: .05, gain: .25 },
+  ],
+  // 春节锣鼓：低沉的鼓面被敲响。
+  springDrum: [
+    { type: 'sine', from: 120, to: 58, duration: .38, attack: .003, decay: .11, gain: .85 },
+    { type: 'sine', from: 240, to: 116, duration: .28, attack: .002, decay: .07, gain: .3 },
+    { type: 'noise', pass: 'low', from: 800, to: 220, duration: .08, attack: .001, decay: .015, gain: .4 },
+  ],
+  // 春节铜锣：非整数泛音叠出金属余振。
+  springGong: [
+    { type: 'sine', from: 512, duration: .9, attack: .002, decay: .24, gain: .55 },
+    { type: 'sine', from: 512 * 1.48, duration: .78, attack: .002, decay: .18, gain: .32 },
+    { type: 'sine', from: 512 * 2.31, duration: .62, attack: .002, decay: .13, gain: .22 },
+    { type: 'noise', pass: 'high', from: 4200, duration: .06, attack: .001, decay: .01, gain: .25 },
+    { type: 'noise', pass: 'band', from: 1600, q: 1.2, at: .01, duration: .3, decay: .09, gain: .12 },
+  ],
+  // 醒狮锣鼓点：鼓、镲、小锣交错，像舞狮巡游经过。
+  springLion: [
+    ...arpeggio('sine', [118, 98, 132], .17, { duration: .22, attack: .003, decay: .065, gain: .7 }),
+    { type: 'noise', pass: 'high', from: 5200, duration: .16, attack: .002, decay: .035, gain: .32 },
+    { type: 'noise', pass: 'high', from: 4800, at: .17, duration: .13, attack: .002, decay: .03, gain: .26 },
+    { type: 'sine', from: 920, at: .34, duration: .42, attack: .003, decay: .13, gain: .32 },
+    { type: 'sine', from: 920 * 1.51, at: .34, duration: .34, attack: .003, decay: .09, gain: .18 },
   ],
 };
 

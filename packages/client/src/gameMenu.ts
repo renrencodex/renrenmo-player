@@ -1,6 +1,6 @@
-import { ANCIENT_DRAGON, AVATAR_HAIRSTYLES, BODY_TYPE_NAMES, FACTION_NAMES, FRAME_NAMES, MODEL_NAMES, MOUNT_NAMES, MONSTERS, MONSTER_AFFIXES, PVP_DISCONNECT_MS, REGULAR_MONSTER_KINDS, SKIN_TONES, TITLE_NAMES, monsterLevelTitle, monsterResistances, skinToneFor, VILLAGE_NAMES } from '@mmo/shared';
+import { ANCIENT_DRAGON, AVATAR_HAIRSTYLES, BACK_NAMES, BODY_TYPE_NAMES, FACTION_NAMES, FRAME_NAMES, MODEL_NAMES, MOUNT_NAMES, MONSTERS, MONSTER_AFFIXES, PVP_DISCONNECT_MS, REGULAR_MONSTER_KINDS, SKIN_TONES, TITLE_NAMES, monsterLevelTitle, monsterResistances, skinToneFor, VILLAGE_NAMES } from '@mmo/shared';
 import type { DamageTag, MonsterAffixId } from '@mmo/shared';
-import type { CharacterProfile, FrameId, MountId, TitleId } from '@mmo/shared';
+import type { BackId, CharacterProfile, FrameId, MountId, TitleId } from '@mmo/shared';
 import type { CameraRig } from './camera';
 import { DEFAULT_SETTINGS, VOLUME_KEYS, VOLUME_LABELS } from './settings';
 import { controlPreset, matchingControlPreset } from './controlPresets';
@@ -20,6 +20,8 @@ export interface MenuStyleSummary {
   titles: readonly TitleId[];
   mount: MountId | null;
   mounts: readonly MountId[];
+  back: BackId | null;
+  backs: readonly BackId[];
 }
 
 export class GameMenu {
@@ -35,13 +37,14 @@ export class GameMenu {
   onEditActions?: () => void;
   onSelectFrame?: (frame: FrameId | null) => void;
   onSelectTitle?: (title: TitleId | null) => void;
-  onMount?: (on: boolean) => void;
+  onSelectBack?: (back: BackId | null) => void;
+  onMount?: (mount: MountId | null) => void;
   onChange?: (change: Partial<GameSettings>) => void;
   readonly password: PasswordForm;
   private readonly styleRoot: HTMLElement;
   private readonly frameOverlay: HTMLElement;
   private readonly titlePreview: HTMLElement;
-  private styleState: MenuStyleSummary = { frame: null, title: null, frames: [], titles: [], mount: null, mounts: [] };
+  private styleState: MenuStyleSummary = { frame: null, title: null, frames: [], titles: [], mount: null, mounts: [], back: null, backs: [] };
   private styleNote: HTMLElement | null = null;
   private readonly sfxEnabled: HTMLInputElement;
   private readonly soundToggle: HTMLButtonElement;
@@ -237,8 +240,8 @@ export class GameMenu {
 
   setStyle(style: MenuStyleSummary | null): void {
     this.styleState = style
-      ? { frame: style.frame, title: style.title, frames: [...style.frames], titles: [...style.titles], mount: style.mount, mounts: [...style.mounts] }
-      : { frame: null, title: null, frames: [], titles: [], mount: null, mounts: [] };
+      ? { frame: style.frame, title: style.title, frames: [...style.frames], titles: [...style.titles], mount: style.mount, mounts: [...style.mounts], back: style.back, backs: [...style.backs] }
+      : { frame: null, title: null, frames: [], titles: [], mount: null, mounts: [], back: null, backs: [] };
     this.renderStyle();
   }
 
@@ -250,14 +253,14 @@ export class GameMenu {
   }
 
   private renderStyle(): void {
-    const { frame, title, frames, titles, mount, mounts } = this.styleState;
+    const { frame, title, frames, titles, mount, mounts, back, backs } = this.styleState;
     const frameShown = frame === 'newyear' || frame === 'spring';
     this.frameOverlay.hidden = !frameShown;
     this.frameOverlay.classList.toggle('newyear', frame === 'newyear');
     this.frameOverlay.classList.toggle('spring', frame === 'spring');
     this.titlePreview.className = 'menu-title-preview';
     this.titlePreview.replaceChildren();
-    if (title === 'newyear' || title === 'spring') {
+    if (title === 'newyear' || title === 'spring' || title === 'springMaster') {
       const img = document.createElement('img');
       img.src = `${import.meta.env.BASE_URL}ui/${title}-title.png`;
       img.alt = TITLE_NAMES[title];
@@ -275,7 +278,7 @@ export class GameMenu {
     const head = document.createElement('div');
     head.className = 'menu-style-head';
     const heading = document.createElement('strong');
-    heading.textContent = '头像框、称号与坐骑';
+    heading.textContent = '头像框、称号、背饰与坐骑';
     const hint = document.createElement('span');
     hint.textContent = '在「岁启新元」或「年兽闹春」活动兑换，活动结束后仍可在这里佩戴或骑乘';
     head.append(heading, hint);
@@ -294,11 +297,17 @@ export class GameMenu {
         equipped ? `卸下称号 ${TITLE_NAMES[id]}` : `佩戴称号 ${TITLE_NAMES[id]}`,
         () => this.onSelectTitle?.(equipped ? null : id)));
     }
+    for (const id of Object.keys(BACK_NAMES) as BackId[]) {
+      const owned = backs.includes(id), equipped = back === id;
+      list.append(this.styleRow('背饰', BACK_NAMES[id], equipped, owned, equipped ? '卸下' : '佩戴',
+        equipped ? `卸下背饰 ${BACK_NAMES[id]}` : `佩戴背饰 ${BACK_NAMES[id]}`,
+        () => this.onSelectBack?.(equipped ? null : id)));
+    }
     for (const id of Object.keys(MOUNT_NAMES) as MountId[]) {
       const owned = mounts.includes(id), riding = mount === id;
       list.append(this.styleRow('坐骑', MOUNT_NAMES[id], riding, owned, riding ? '下马' : '骑乘',
         riding ? `解除骑乘 ${MOUNT_NAMES[id]}` : `骑乘 ${MOUNT_NAMES[id]}`,
-        () => this.onMount?.(!riding), '骑乘中'));
+        () => this.onMount?.(riding ? null : id), '骑乘中'));
     }
     fragment.append(list);
     const note = document.createElement('p');

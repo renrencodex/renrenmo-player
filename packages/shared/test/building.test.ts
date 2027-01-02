@@ -228,6 +228,10 @@ describe('营建协议校验', () => {
     expect(BUILDING_BLUEPRINT_ITEM_IDS.blueprint_ember).toBe('ember');
     expect(ITEMS.blueprint_ember).toMatchObject({ name: '余烬大屋图纸', stackSize: 1, usable: true, useEffect: 'buildingBlueprint' });
     expect(ITEMS.blueprint_ember.buyPrice).toBeUndefined();
+    expect(BUILDING_BLUEPRINT_ITEM_IDS.blueprint_spring_garden).toBe('springGarden');
+    expect(ITEMS.blueprint_spring_garden).toMatchObject({ name: '花灯庭院图纸', stackSize: 1, usable: true, useEffect: 'buildingBlueprint' });
+    expect(ITEMS.spring_firework).toMatchObject({ name: '春节烟花', stackSize: 10, usable: true, useEffect: 'firework' });
+    expect(availableBuildingParts(['base', 'springGarden'])).toEqual(expect.arrayContaining(['spring_arch', 'spring_screen', 'spring_firework_rack']));
 
     const placeInterior = {
       t: 'buildingInterior', requestId: 4, buildingId: '11111111-2222-3333-4444-555555555555',

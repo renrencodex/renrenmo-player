@@ -4,7 +4,7 @@
 
 **《人人大陆·裂隙余烬》**（《人人大陆1》）是 [人人Codex 平台](https://renrencodex.com/) 开发的开源产品，主要用于技术交流和品牌推广。这是一款奇幻冒险 3D 网页 MMO 原型，采用 pnpm workspaces 单仓库，全部用 TypeScript 编写。
 
-项目目前处于原型阶段，当前游戏版本为 **v1.68.0**（工作区代码版本，线上版本以实际部署与游戏性能栏为准）。近期更新和老角色注意事项见[版本说明](docs/RELEASE_NOTES.md)。
+项目目前处于原型阶段，当前游戏版本为 **v1.69.0**（工作区代码版本，线上版本以实际部署与游戏性能栏为准）。近期更新和老角色注意事项见[版本说明](docs/RELEASE_NOTES.md)。
 
 > **文档入口：完整开发文档、新人阅读路线和全部功能文档见 [docs/README.md](docs/README.md)。**
 > 玩家规则速查：[玩家图鉴](docs/reference/player-catalog.md)；成长测算：[升级与装备成长](docs/reference/growth-balance.md)；故事设定：[主线设定](docs/reference/story-setting.md)与[故事全文](docs/reference/rift-embers.md)。

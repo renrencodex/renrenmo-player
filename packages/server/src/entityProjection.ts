@@ -64,6 +64,7 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
     if (e.mount) out.mount = e.mount;
     if (e.quests.meta.frame) out.frame = e.quests.meta.frame;
     if (e.quests.meta.title) out.title = e.quests.meta.title;
+    if (e.quests.meta.back) out.back = e.quests.meta.back;
     if (e.military) out.military = e.military;
     if (e.firearm.reloadUntil !== null) out.reloadUntil = e.firearm.reloadUntil;
     if (e.targetId) out.combatTargetId = e.targetId;
@@ -78,6 +79,7 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
   } else {
     out.monsterKind = e.monsterKind;
     if (e.eventKind) out.eventKind = e.eventKind;
+    if (e.eventVariant) out.eventVariant = e.eventVariant;
     if (e.bossCast) out.cast = e.bossCast;
     if (e.castInfo) out.monsterCast = { ...e.castInfo };
     if (e.affixes?.length) out.monsterAffixes = [...e.affixes];

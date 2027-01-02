@@ -105,6 +105,7 @@ export function itemModelRef(id: ItemId): ItemModelRef {
     mat_plank: 'item_wood_log.glb', mat_plaster: 'item_pouch.glb', mat_stone: 'item_whetstone.glb',
     mat_brick: 'item_refined_iron.glb', mat_tile: 'item_old_book.glb', mat_iron: 'item_refined_iron.glb',
     mat_glass: 'item_bottle.glb', blueprint_ember: 'item_scroll.glb', blueprint_spring: 'item_scroll.glb',
+    blueprint_spring_garden: 'item_scroll.glb', spring_firework: 'item_torch.glb',
     quench_sand: 'item_pouch.glb', unbind_voucher: 'item_scroll.glb', dragon_soul_crystal: 'item_rift_crystal.glb',
   };
   if (buildingMaterialModel[id]) return { file: buildingMaterialModel[id]! };

@@ -38,6 +38,10 @@ const MIX: Record<SoundId, { gain: number; jitter: number }> = {
   unequip: { gain: 0.4, jitter: 0.03 },
   trade: { gain: 0.45, jitter: 0.04 },
   click: { gain: 0.25, jitter: 0 },
+  springCracker: { gain: 0.5, jitter: 0.04 },
+  springDrum: { gain: 0.42, jitter: 0.03 },
+  springGong: { gain: 0.38, jitter: 0.02 },
+  springLion: { gain: 0.42, jitter: 0.03 },
 };
 
 /** 离自己 distance 远的声音还剩多大音量：脚边是 1，越远越小，到 HEARING_DISTANCE 正好是 0。 */

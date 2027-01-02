@@ -4,7 +4,7 @@ import { FestivalPanel } from './festivalPanel';
 import { SpringPanel } from './springPanel';
 import { DailyPanel } from './dailyPanel';
 import { PlatformPanel } from './platformPanel';
-import { FESTIVAL_ERRORS, SPRING_ERRORS, MOUNT_SPEED_FACTOR, RUNE_IDS, runeName, parseRuneId, killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
+import { FESTIVAL_ERRORS, SPRING_ERRORS, SPRING_ARENA, SPRING_LANTERNS, SPRING_RED_PACKET_LANTERNS, SPRING_RIDDLE_STANDS, springFestivalAt, springBlessSpotFor, springParadePosition, springRedPacketChances, MOUNT_SPEED_FACTOR, RUNE_IDS, runeName, parseRuneId, killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { SkillRangePreview } from './skillRangePreview';
@@ -72,6 +72,7 @@ import type {
   MapMonsterMark,
   MonsterKind,
   MonsterSpawn,
+  BackId,
   MountId,
   Point,
   PvpStateView,
@@ -143,6 +144,9 @@ interface Remote {
   frame?: FrameId | null;
   title?: TitleId | null;
   mount?: MountId | null;
+  back?: BackId | null;
+  eventKind?: 'nian' | 'su';
+  eventVariant?: 'thief';
   military?: MilitaryBadge;
   restAt?: Point;
   view: EntityView;
@@ -361,6 +365,11 @@ export class Game {
   private selfFrame: FrameId | null = null;
   private selfTitle: TitleId | null = null;
   private selfMount: MountId | null = null;
+  private selfBack: BackId | null = null;
+  private springTargetId = 0;
+  private springMarkersAt = 0;
+  private springMarkerSignature = '';
+  private springLionAt = 0;
   private appearanceAvailableShown?: boolean;
   private appearanceNoteShown = '';
   private selfView: EntityView | null = null;
@@ -531,11 +540,41 @@ export class Game {
     this.spring = new SpringPanel(hud, msg => net.send(msg), () => this.questState, () => this.springEvent, () => this.springSelf, () => Date.now());
     this.spring.onBadge = ready => hud.setSpringNotice(ready);
     this.spring.onPhase = active => hud.setSpringPhase(active);
+    this.spring.onNavigate = (x, z, name) => { this.spring.close(); this.quest?.navigatePoint({ x, z }, name); };
     this.spring.syncNow();
     hud.onSpring = () => this.spring.show();
     hud.onSpringCracker = () => {
       if (this.selfDead) return;
-      net.send({ t: 'spring', op: 'cracker', a: this.selectedId || 0 });
+      const target = this.springTargetId || (this.remotes.get(this.selectedId)?.eventKind ? this.selectedId : 0);
+      net.send({ t: 'spring', op: 'cracker', a: target });
+    };
+    hud.onSpringLantern = () => {
+      if (this.selfDead || !this.selfView || !this.springSelf?.carryingWick) return;
+      const pos = this.selfView.root.position;
+      let best = -1, nearest = Infinity;
+      this.springEvent?.lanterns.forEach((lit, index) => {
+        if (lit) return;
+        const lantern = SPRING_LANTERNS[index];
+        if (!lantern) return;
+        const d = Math.hypot(pos.x - lantern.x, pos.z - lantern.z);
+        if (d <= SPRING_ARENA.lanternLitRadius + 0.6 && d < nearest) { nearest = d; best = index; }
+      });
+      if (best < 0) { this.interactions.notify('靠近熄灭的长明灯再点灯。'); return; }
+      net.send({ t: 'spring', op: 'lantern', a: best });
+    };
+    hud.onSpringTarget = () => {
+      if (this.selfDead || !this.selfView) return;
+      const pos = this.selfView.root.position;
+      const targets = [...this.remotes.entries()]
+        .filter(([, remote]) => !remote.dead && remote.eventKind)
+        .map(([id, remote]) => ({ id, remote, d: Math.hypot(remote.x - pos.x, remote.z - pos.z) }))
+        .sort((a, b) => a.d - b.d);
+      if (!targets.length) { this.interactions.notify('附近没有可投掷爆竹的年兽或祟。'); return; }
+      const current = targets.findIndex((entry) => entry.id === this.springTargetId);
+      const next = targets[(current + 1) % targets.length]!;
+      this.springTargetId = next.id;
+      this.hud.setSpringCrackerTarget(next.remote.name);
+      this.interactions.notify(`爆竹目标：${next.remote.name}`);
     };
     this.daily = new DailyPanel(hud, msg => net.send(msg), () => this.questState);
     this.daily.onBadge = ready => hud.setDailyNotice(ready);
@@ -543,8 +582,9 @@ export class Game {
     this.platform = new PlatformPanel(hud, msg => net.send(msg), () => this.lastBag);
     hud.onPlatform = page => this.platform.show(page);
     hud.onSelectFrame = frame => net.send({ t: 'festival', op: 'selectFrame', a: frame === 'newyear' ? 1 : frame === 'spring' ? 2 : 0 });
-    hud.onSelectTitle = title => net.send({ t: 'festival', op: 'selectTitle', a: title === 'newyear' ? 1 : title === 'river' ? 2 : title === 'spring' ? 3 : 0 });
-    hud.onMount = on => net.send({ t: 'mount', on });
+    hud.onSelectTitle = title => net.send({ t: 'festival', op: 'selectTitle', a: title === 'newyear' ? 1 : title === 'river' ? 2 : title === 'spring' ? 3 : title === 'springMaster' ? 4 : 0 });
+    hud.onSelectBack = back => net.send({ t: 'festival', op: 'selectBack', a: back === 'springLantern' ? 1 : 0 });
+    hud.onMount = mount => net.send(mount ? { t: 'mount', on: true, mount } : { t: 'mount', on: false });
     this.interactions.onRelicBagReady = () => {
       if (this.relics.carriedUntil) this.showCarrier(this.selfId,this.relics.carriedUntil);
       for (const [id,r] of this.remotes) if (r.relicUntil) this.showCarrier(id,r.relicUntil);
@@ -758,10 +798,50 @@ export class Game {
     const frames = meta?.frames ?? (this.selfFrame ? [this.selfFrame] : []);
     const titles = meta?.titles ?? (this.selfTitle ? [this.selfTitle] : []);
     const mounts = meta?.mounts ?? (this.selfMount ? [this.selfMount] : []);
-    const signature = JSON.stringify([this.selfFrame, this.selfTitle, this.selfMount, frames, titles, mounts]);
+    const backs = meta?.backs ?? (this.selfBack ? [this.selfBack] : []);
+    const signature = JSON.stringify([this.selfFrame, this.selfTitle, this.selfMount, this.selfBack, frames, titles, mounts, backs]);
     if (signature === this.menuStyleSignature) return;
     this.menuStyleSignature = signature;
-    this.hud.setMenuStyle({ frame: this.selfFrame, title: this.selfTitle, frames, titles, mount: this.selfMount, mounts });
+    this.hud.setMenuStyle({ frame: this.selfFrame, title: this.selfTitle, frames, titles, mount: this.selfMount, mounts, back: this.selfBack, backs });
+  }
+
+  /** 每半秒刷新一次春节动态地图标记，进度、日期与舞狮位置变化都会反映到小地图和世界地图。 */
+  private updateSpringMarkers(now: number): void {
+    if (now < this.springMarkersAt) return;
+    this.springMarkersAt = now + 500;
+    const state = this.questState?.spring;
+    const wall = Date.now();
+    const info = springFestivalAt(wall);
+    const markers: import('./minimap').SpringMapMarker[] = [];
+    const paradeNow = springParadePosition(wall);
+    if (paradeNow && this.selfView && now >= this.springLionAt) {
+      const pos = this.selfView.root.position;
+      if (Math.hypot(pos.x - paradeNow.x, pos.z - paradeNow.z) <= 45) {
+        this.springLionAt = now + 6_000;
+        this.playAt('springLion', paradeNow.x, paradeNow.z, false);
+      }
+    }
+    if (state && info) {
+      markers.push({ x: SPRING_ARENA.center.x, z: SPRING_ARENA.center.z, kind: 'nian', label: '年兽场地' });
+      const stand = SPRING_RIDDLE_STANDS[1]!;
+      markers.push({ x: stand.x, z: stand.z, kind: 'riddle', label: '灯谜阵' });
+      if (!state.blessed) {
+        const spot = springBlessSpotFor(wall);
+        markers.push({ x: spot.x, z: spot.z, kind: 'bless', label: spot.name });
+      }
+      if (springRedPacketChances(state) > state.redPacketOpened.length) {
+        const opened = new Set(state.redPacketOpened);
+        for (const lantern of SPRING_RED_PACKET_LANTERNS) {
+          if (!opened.has(lantern.index)) markers.push({ x: lantern.x, z: lantern.z, kind: 'redPacket', label: lantern.name });
+        }
+      }
+      const parade = springParadePosition(wall);
+      if (parade) markers.push({ x: parade.x, z: parade.z, kind: 'parade', label: '舞狮巡游' });
+    }
+    const signature = markers.map((m) => `${m.kind}:${Math.round(m.x * 10)}:${Math.round(m.z * 10)}`).join('|');
+    if (signature === this.springMarkerSignature) return;
+    this.springMarkerSignature = signature;
+    this.hud.setSpringMarkers(markers);
   }
 
   handleMessage(msg: ServerMsg): void {
@@ -884,27 +964,43 @@ export class Game {
         this.world.springFestival?.setEvent(msg.event);
         this.hud.setSpringEvent(msg.event);
         this.spring?.setEvent(msg.event);
+        if (!msg.event.active || !this.springSelf?.inArena) {
+          this.springTargetId = 0;
+          this.hud.setSpringCrackerTarget(null);
+        }
         break;
       case 'springSelf':
         this.springSelf = msg.self;
+        this.world.springFestival?.setSelf(msg.self);
         this.hud.setSpringSelf(msg.self);
         this.spring?.setSelf(msg.self);
+        if (!msg.self.inArena) {
+          this.springTargetId = 0;
+          this.hud.setSpringCrackerTarget(null);
+        }
         break;
       case 'springNotice':
         if (this.spring?.open) this.spring.notice(msg.text);
         else this.interactions.notify(msg.text);
         break;
+      case 'springBoard':
+        this.spring?.setLeaderboard(msg.entries);
+        this.world.springFestival?.setLeaderboard(msg.entries);
+        break;
       case 'springFx': {
         const fx = msg.fx;
+        this.world.springFestival?.showFx(fx);
         if (fx.text) this.floating.spawn(fx.x, 2.4, fx.z, fx.text, 'spring-fx-text');
-        const cue: Cue = fx.kind === 'cracker' || fx.kind === 'swallowBreak' ? 'burst'
+        const cue: Cue = fx.kind === 'cracker' || fx.kind === 'swallowBreak' ? 'springCracker'
+          : fx.kind === 'firework' || fx.kind === 'finale' ? 'springCracker'
           : fx.kind === 'shieldBreak' || fx.kind === 'suSteal' ? 'shieldBreak'
             : fx.kind === 'ground' || fx.kind === 'pillar' ? 'slam'
               : fx.kind === 'charge' ? 'charge'
                 : fx.kind === 'relight' ? 'chestUnlock'
                   : fx.kind === 'nianDefeat' || fx.kind === 'nianEscape' || fx.kind === 'swallow' ? 'roar'
-                    : fx.kind === 'redPacketLucky' || fx.kind === 'newYear' ? 'rare'
-                      : fx.kind === 'riddleOk' ? 'discover' : 'click';
+                    : fx.kind === 'redPacketLucky' || fx.kind === 'newYear' ? 'springGong'
+                      : fx.kind === 'riddleOk' ? 'springDrum'
+                        : fx.kind === 'bag' ? 'pickup' : 'click';
         this.playAt(cue, fx.x, fx.z, false);
         if (fx.kind === 'countdown' || fx.kind === 'newYear') {
           if (fx.text) {
@@ -927,6 +1023,8 @@ export class Game {
         if (msg.id === this.selfId) {
           this.selfFrame = msg.frame;
           this.selfTitle = msg.title;
+          this.selfBack = msg.back;
+          this.selfView?.setBack?.(this.selfBack);
           this.hud.setOwnStyle(this.selfFrame, this.selfTitle);
           this.syncMenuStyle();
         } else {
@@ -934,7 +1032,9 @@ export class Game {
           if (r) {
             r.frame = msg.frame;
             r.title = msg.title;
+            r.back = msg.back;
             r.view.setTitle?.(msg.title);
+            r.view.setBack?.(msg.back);
             if (msg.id === this.selectedId) this.targetHonor(r);
           }
         }
@@ -1240,6 +1340,12 @@ export class Game {
         this.festival?.setState(msg.state);
         this.spring?.setState(msg.state);
         this.world?.springFestival?.setState(msg.state);
+        const back = msg.state.meta.back ?? null;
+        if (back !== this.selfBack) {
+          this.selfBack = back;
+          this.selfView?.setBack?.(back);
+          this.syncMenuStyle();
+        }
         this.daily?.setState(msg.state);
         const frame = msg.state.meta.frame, title = msg.state.meta.title;
         if (frame !== this.selfFrame || title !== this.selfTitle) {
@@ -1552,6 +1658,9 @@ export class Game {
     this.hud.onFestival = null;
     this.hud.onSpring = null;
     this.hud.onSpringCracker = null;
+    this.hud.onSpringLantern = null;
+    this.hud.onSpringTarget = null;
+    this.hud.onSelectBack = null;
     this.hud.onDaily = null;
     this.hud.onPlatform = null;
     this.hud.onSelectFrame = null;
@@ -1563,6 +1672,10 @@ export class Game {
     this.daily?.dispose();
     this.springEvent = null;
     this.springSelf = null;
+    this.springTargetId = 0;
+    this.springMarkerSignature = '';
+    this.hud.setSpringMarkers([]);
+    this.selfBack = null;
     this.world?.springFestival?.setEvent(null);
     this.world?.springFestival?.setState(null);
     this.hud.setDailyNotice(false);
@@ -1680,8 +1793,10 @@ export class Game {
       this.selfFrame = info.kind === 'player' ? info.frame ?? null : null;
       this.selfTitle = info.kind === 'player' ? info.title ?? null : null;
       this.selfMount = info.kind === 'player' ? info.mount ?? null : null;
+      this.selfBack = info.kind === 'player' ? info.back ?? null : null;
       this.selfView.setTitle?.(this.selfTitle ?? undefined);
       this.selfView.setMount?.(this.selfMount);
+      this.selfView.setBack?.(this.selfBack);
       this.hud.setOwnStyle?.(this.selfFrame, this.selfTitle);
       this.syncMenuStyle();
       this.refreshSelfSpeed();
@@ -1721,6 +1836,8 @@ export class Game {
               ? ANCIENT_DRAGON.combatRadius
               : info.monsterKind ? MONSTERS[info.monsterKind].combatRadius : 0,
         monsterKind: info.monsterKind,
+        eventKind: info.eventKind,
+        eventVariant: info.eventVariant,
         combatTargetId: info.combatTargetId,
       };
       remote.view.setReducedDetail(this.quality.lowDetail);
@@ -1733,8 +1850,10 @@ export class Game {
       remote.frame = info.frame ?? null;
       remote.title = info.title ?? null;
       remote.mount = info.mount ?? null;
+      remote.back = info.back ?? null;
       remote.view.setTitle?.(remote.title ?? undefined);
       remote.view.setMount?.(remote.mount);
+      remote.view.setBack?.(remote.back);
       remote.view.setMilitary?.(info.military);
     }
     remote.combatTargetId = info.combatTargetId;
@@ -3178,21 +3297,31 @@ export class Game {
     this.hud.showTarget(remote.name, remote.hp, remote.maxHp, remote.kind === 'player' ? {
       kind: 'player', id, faction: remote.faction, portrait: remote.view.portrait, hostile: remote.faction !== this.selfFaction,
       duelling: this.duelSession.opponentId === id,
-    } : { kind: 'monster', monsterKind: remote.monsterKind, level: remote.view.characterLevel, affixes: remote.monsterAffixes }, automatic);
+    } : {
+      kind: 'monster', monsterKind: remote.monsterKind, level: remote.view.characterLevel, affixes: remote.monsterAffixes,
+      ...(remote.eventKind ? { eventKind: remote.eventKind } : {}),
+      ...(remote.eventVariant ? { eventVariant: remote.eventVariant } : {}),
+    }, automatic);
     this.targetHonor(remote);
     this.showTargetAttacker(remote);
     if (changed) {
       this.resetThreat();
-      this.portraits.queue.bind('target', remote.kind === 'player'
-        ? { kind: 'player', name: remote.name, appearance: remote.view.characterAppearance } : monsterPortraitRequest(remote.monsterKind, remote.view.characterLevel),
-        image => this.hud.setTargetPortrait(image));
+      if (remote.eventKind) {
+        this.portraits.queue.bind('target', null, () => {});
+        const asset = remote.eventKind === 'nian' ? 'spring-nian.png' : 'spring-su.png';
+        this.hud.setTargetPortrait(`${import.meta.env.BASE_URL}ui/${asset}`);
+      } else {
+        this.portraits.queue.bind('target', remote.kind === 'player'
+          ? { kind: 'player', name: remote.name, appearance: remote.view.characterAppearance } : monsterPortraitRequest(remote.monsterKind, remote.view.characterLevel),
+          image => this.hud.setTargetPortrait(image));
+      }
     }
   }
 
   /** 目标框里显示这只怪正在打谁；看的不是怪物时什么都不显示。 */
   private showTargetAttacker(remote: Remote): void {
     const id = remote.kind === 'monster' ? remote.combatTargetId ?? 0 : 0;
-    const label = remote.monsterKind === 'ancientDragon' ? '普攻目标' : '正在攻击';
+    const label = remote.monsterKind === 'ancientDragon' || remote.eventKind === 'nian' ? '普攻目标' : '正在攻击';
     const name = id === this.selfId ? '你' : this.remotes.get(id)?.name ?? '其他玩家';
     this.hud.setTargetAttacker(id === 0 ? null : label + '：' + name);
   }
@@ -3642,6 +3771,7 @@ export class Game {
   private readonly frame = (): void => {
     const now = performance.now();
     if (!this.pacer.due(now, frameIntervalMs(this.frameRate))) return;
+    this.updateSpringMarkers(now);
     // 切到后台再回来时 dt 会很大，限制一下避免一步跨太远。
     const dt = Math.min(0.1, (now - this.lastFrameAt) / 1000);
     this.lastFrameAt = now;

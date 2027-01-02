@@ -53,6 +53,11 @@ export const BUILDING_BLUEPRINTS = {
     name: '灯火归桥',
     limited: true,
   },
+  springGarden: {
+    id: 'springGarden',
+    name: '花灯庭院',
+    limited: true,
+  },
 } as const satisfies Record<string, BuildingBlueprintDef>;
 
 export type BuildingBlueprintId = keyof typeof BUILDING_BLUEPRINTS;
@@ -108,7 +113,10 @@ export type BuildingPartShape =
   | 'fence'
   | 'lamp'
   | 'sign'
-  | 'banner';
+  | 'banner'
+  | 'arch'
+  | 'screen'
+  | 'rack';
 
 export type BuildingPartCategory = 'structure' | 'floor' | 'roof' | 'opening' | 'decor';
 
@@ -229,6 +237,21 @@ export const BUILDING_PARTS = {
     id: 'spring_couplet', name: '春联挂幅', blueprint: 'spring', category: 'decor', shape: 'banner',
     size: [1, 2, 1], movement: false, sight: false,
     materials: ['wood'], units: 2,
+  },
+  spring_arch: {
+    id: 'spring_arch', name: '花灯拱门', blueprint: 'springGarden', category: 'decor', shape: 'arch',
+    size: [3, 3, 1], movement: true, sight: false,
+    materials: ['wood', 'stone', 'iron'], units: 6, extra: { glass: 2 },
+  },
+  spring_screen: {
+    id: 'spring_screen', name: '灯影屏风', blueprint: 'springGarden', category: 'decor', shape: 'screen',
+    size: [2, 2, 1], movement: true, sight: true,
+    materials: ['wood', 'plaster'], units: 4,
+  },
+  spring_firework_rack: {
+    id: 'spring_firework_rack', name: '烟花架', blueprint: 'springGarden', category: 'decor', shape: 'rack',
+    size: [2, 2, 1], movement: true, sight: false,
+    materials: ['wood', 'iron'], units: 4,
   },
 } as const satisfies Record<string, BuildingPartDef>;
 

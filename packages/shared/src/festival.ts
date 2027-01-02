@@ -17,16 +17,19 @@ export const NEWYEAR_ID = 'newyear2027';
 export const NEWYEAR_NAME = '岁启新元';
 
 export type FrameId = 'newyear' | 'spring';
-export type TitleId = 'newyear' | 'river' | 'spring';
-export type MountId = 'newyear';
+export type TitleId = 'newyear' | 'river' | 'spring' | 'springMaster';
+export type MountId = 'newyear' | 'spring';
+export type BackId = 'springLantern';
 /** 坐骑只提供移速加成；不参与攻击、防御、生命、法力、回复、掉落或经验计算。 */
 export const MOUNT_SPEED_FACTOR = 1.2;
-export const MOUNT_NAMES: Record<MountId, string> = { newyear: '岁焰瑞牛' };
-export const MOUNT_MODELS: Record<MountId, string> = { newyear: '/models/mount_newyear.glb' };
+export const MOUNT_NAMES: Record<MountId, string> = { newyear: '岁焰瑞牛', spring: '瑞狮踏春' };
+export const MOUNT_MODELS: Record<MountId, string> = { newyear: '/models/mount_newyear.glb', spring: '/models/mount_spring.glb' };
+export const BACK_NAMES: Record<BackId, string> = { springLantern: '福灯锦囊' };
+export const BACK_MODELS: Record<BackId, string> = { springLantern: '/models/back_spring_lantern.glb' };
 export const FRAME_NAMES: Record<FrameId, string> = { newyear: '岁启金环', spring: '瑞狮迎春' };
-export const TITLE_NAMES: Record<TitleId, string> = { newyear: '岁启新元', river: '河谷铭者', spring: '驱年人' };
+export const TITLE_NAMES: Record<TitleId, string> = { newyear: '岁启新元', river: '河谷铭者', spring: '驱年人', springMaster: '驱年宗师' };
 export const FRAME_ASSETS: Record<FrameId, string> = { newyear: '/ui/newyear-frame.png', spring: '/ui/spring-frame.png' };
-export const TITLE_ASSETS: Record<TitleId, string | null> = { newyear: '/ui/newyear-title.png', river: null, spring: '/ui/spring-title.png' };
+export const TITLE_ASSETS: Record<TitleId, string | null> = { newyear: '/ui/newyear-title.png', river: null, spring: '/ui/spring-title.png', springMaster: '/ui/springMaster-title.png' };
 
 export interface RewardItem {
   id: ItemId;
@@ -45,7 +48,7 @@ export interface FestivalReward {
 export const FESTIVAL_OPS = [
   'dailyGoal', 'dailyChest', 'dailyStreak', 'achieve', 'imprint', 'monthly', 'weeklyBonus',
   'newyearSign', 'newyearFortune', 'newyearTask', 'newyearClaimAll', 'newyearShop', 'newyearWorld',
-  'selectFrame', 'selectTitle',
+  'selectFrame', 'selectTitle', 'selectBack',
 ] as const;
 export type FestivalOp = (typeof FESTIVAL_OPS)[number];
 
@@ -618,6 +621,8 @@ export interface MetaState {
   title: TitleId | null;
   mounts: MountId[];
   mount: MountId | null;
+  backs: BackId[];
+  back: BackId | null;
   monthly: MonthlyState;
   daily: DailyState;
 }
@@ -627,7 +632,7 @@ export function createMetaState(now = Date.now()): MetaState {
     counters: { kills: 0, elites: 0, collects: 0, skills: 0, chests: 0, weekly: 0, contracts: 0, enhances: 0, dragons: 0 },
     activeDays: 0, streak: 0, lastActiveDay: '', streakClaimed: [],
     achievements: [], imprintClaimed: [],
-    frames: [], titles: [], frame: null, title: null, mounts: [], mount: null,
+    frames: [], titles: [], frame: null, title: null, mounts: [], mount: null, backs: [], back: null,
     monthly: { month: beijingMonthKey(now), weeks: [], claimed: false },
     daily: createDailyState(now),
   };
@@ -657,11 +662,15 @@ export function readMetaState(value: unknown, now = Date.now()): MetaState {
   const achievements = Array.isArray(input.achievements) ? [...new Set(input.achievements.filter((k) => validAchievements.has(k)))] : [];
   const imprintClaimed = IMPRINT_MILESTONES.map((m) => m.points)
     .filter((points) => Array.isArray(input.imprintClaimed) && input.imprintClaimed.includes(points));
-  const mounts = (Array.isArray(input.mounts) ? input.mounts : []).filter((id, i, list): id is MountId => id === 'newyear' && list.indexOf(id) === i);
+  const knownMounts: readonly MountId[] = ['newyear', 'spring'];
+  const mounts = knownMounts.filter((id) => Array.isArray(input.mounts) && input.mounts.includes(id));
   const knownFrames: readonly FrameId[] = ['newyear', 'spring'];
   const frames: FrameId[] = knownFrames.filter((id) => Array.isArray(input.frames) && input.frames.includes(id));
   if (input.frame === 'newyear' || input.frame === 'spring') { if (!frames.includes(input.frame)) frames.push(input.frame); }
-  const titles: TitleId[] = (['newyear', 'river', 'spring'] as const).filter((id) => Array.isArray(input.titles) && input.titles.includes(id));
+  const knownTitles: readonly TitleId[] = ['newyear', 'river', 'spring', 'springMaster'];
+  const titles: TitleId[] = knownTitles.filter((id) => Array.isArray(input.titles) && input.titles.includes(id));
+  const knownBacks: readonly BackId[] = ['springLantern'];
+  const backs: BackId[] = knownBacks.filter((id) => Array.isArray(input.backs) && input.backs.includes(id));
   const lastActiveDay = typeof input.lastActiveDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.lastActiveDay) ? input.lastActiveDay : '';
   const meta: MetaState = {
     counters: readCounters(input.counters),
@@ -671,16 +680,19 @@ export function readMetaState(value: unknown, now = Date.now()): MetaState {
     streakClaimed: DAILY_STREAK_MILESTONES.map((m) => m.day).filter((day) => Array.isArray(input.streakClaimed) && input.streakClaimed.includes(day)),
     achievements, imprintClaimed, frames, titles,
     frame: input.frame === 'newyear' || input.frame === 'spring' ? input.frame : null,
-    title: input.title === 'newyear' || input.title === 'river' || input.title === 'spring' ? input.title : null,
+    title: knownTitles.includes(input.title as TitleId) ? input.title as TitleId : null,
     mounts,
-    mount: input.mount === 'newyear' ? 'newyear' : null,
+    mount: knownMounts.includes(input.mount as MountId) ? input.mount as MountId : null,
+    backs,
+    back: knownBacks.includes(input.back as BackId) ? input.back as BackId : null,
     monthly: readMonthlyState(input.monthly, now),
     daily: readDailyState(input.daily, now),
   };
   // 未解锁的外观不允许被旧档或伪造数据装备。
   if (meta.frame && !frameUnlocked(meta, meta.frame)) meta.frame = null;
   if (meta.title && !titleUnlocked(meta, meta.title)) meta.title = null;
-  if (meta.mount && !mountOwned(meta)) meta.mount = null;
+  if (meta.mount && !mountOwned(meta, meta.mount)) meta.mount = null;
+  if (meta.back && !backUnlocked(meta, meta.back)) meta.back = null;
   refreshStreak(meta, now);
   return meta;
 }
@@ -703,8 +715,12 @@ export function titleUnlocked(meta: MetaState, id: TitleId): boolean {
   return meta.titles.includes(id);
 }
 
-export function mountOwned(meta: MetaState): boolean {
-  return meta.mounts.includes('newyear');
+export function mountOwned(meta: MetaState, id: MountId = 'newyear'): boolean {
+  return meta.mounts.includes(id);
+}
+
+export function backUnlocked(meta: MetaState, id: BackId): boolean {
+  return meta.backs.includes(id);
 }
 
 /** 记录一次事件：同时累积印记计数、今日晨钟进度与元旦每日活动任务；返回是否有变化。 */

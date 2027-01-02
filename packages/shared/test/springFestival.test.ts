@@ -5,8 +5,9 @@ import {
   readSpringState, refreshSpringState, springBeijingDate, springBlessSpotFor, springBuffActive, springDailyRiddles,
   springFestivalAt, springFestivalWindow, springParadePosition, springRedPacketChances, springRedPacketDatesStarted,
   springRiddlePool, SPRING_LANTERNS, SPRING_PILLARS, SPRING_ARENA, SPRING_PARADE, SPRING_NIAN,
+  springNianScaleFactor, SPRING_CONTRIBUTION, SPRING_NIAN_REWARDS,
 } from '../src/springFestival';
-import { frameUnlocked, titleUnlocked, readMetaState } from '../src/festival';
+import { backUnlocked, frameUnlocked, mountOwned, titleUnlocked, readMetaState } from '../src/festival';
 
 const HOUR = 3_600_000;
 
@@ -36,11 +37,14 @@ describe('春节活动时间轴与农历换算', () => {
     expect(addDateDays(info.cny, 6)).toBe('2027-02-12');
   });
 
-  it('年兽每晚 21:15 一场，除夕只开 23:30 守岁场，元宵为收官场', () => {
+  it('预热期只开庙会与年兽预告，高潮期起每晚 21:15 一场，除夕只开 23:30 守岁场，元宵为收官场', () => {
     const info = springFestivalWindow(2027)!;
-    const normalStart = springBeijingDayStart('2027-02-01') + (21 * 60 + 15) * 60_000;
+    const warmupStart = springBeijingDayStart('2027-02-01') + (21 * 60 + 15) * 60_000;
+    expect(activeSpringNianSession(warmupStart + 1000)).toBeNull();
+    expect(nextSpringNianSession(warmupStart)?.kind).toBe('eve');
+    const normalStart = springBeijingDayStart('2027-02-07') + (21 * 60 + 15) * 60_000;
     const session = activeSpringNianSession(normalStart + 1000)!;
-    expect(session).toMatchObject({ date: '2027-02-01', kind: 'normal', start: normalStart, end: normalStart + 12 * 60_000 });
+    expect(session).toMatchObject({ date: '2027-02-07', kind: 'normal', start: normalStart, end: normalStart + 12 * 60_000 });
     expect(session.modifier).toBeTruthy();
     expect(nextSpringNianSession(normalStart - 1000)?.start).toBe(normalStart);
     expect(activeSpringNianSession(normalStart + 12 * 60_000)).toBeNull();
@@ -54,6 +58,22 @@ describe('春节活动时间轴与农历换算', () => {
     const lantern = springBeijingDayStart('2027-02-20') + (21 * 60 + 15) * 60_000;
     expect(activeSpringNianSession(lantern + 1000)).toMatchObject({ kind: 'lantern', modifier: null });
     expect(info.end).toBeGreaterThan(lantern);
+  });
+
+  it('年兽按参与人数缩放，阶段护盾门槛与单次伤害上限写入共享规则', () => {
+    expect(springNianScaleFactor(1)).toBe(0.6);
+    expect(springNianScaleFactor(4)).toBe(0.6);
+    expect(springNianScaleFactor(5)).toBe(1);
+    expect(springNianScaleFactor(12)).toBe(1);
+    expect(springNianScaleFactor(13)).toBe(1.3);
+    expect(SPRING_NIAN.phaseGates).toEqual([0.7, 0.4, 0.1]);
+    expect(SPRING_NIAN.maxHitRatio).toBeGreaterThan(0);
+    expect(SPRING_NIAN.lanternFinaleMs).toBeGreaterThan(0);
+    expect(SPRING_CONTRIBUTION.pillarLure).toBeGreaterThan(0);
+    expect(SPRING_CONTRIBUTION.bagPickup).toBeGreaterThan(0);
+    expect(SPRING_NIAN_REWARDS.partyBonus).toBeGreaterThan(0);
+    expect(SPRING_NIAN_REWARDS.noDamageBonus).toBeGreaterThan(0);
+    expect(SPRING_NIAN_REWARDS.lanternBonus).toBeGreaterThan(0);
   });
 
   it('场地坐标落在标准地图可走空地，四盏灯、两根铜柱与舞台常量完整', () => {
@@ -144,12 +164,41 @@ describe('春节存档、增益与外观', () => {
     expect(state.redPacketOpened).toEqual([]);
   });
 
-  it('商店包含头像框、称号、图纸、年夜饭与材料，永久外观可佩戴', () => {
-    expect(SPRING_SHOP.map((item) => item.id)).toEqual(['frame', 'title', 'blueprint', 'dinner', 'refinedIron', 'riftCrystal', 'ember', 'goldKey', 'greaterPotion']);
-    const meta = readMetaState({ frames: ['spring'], titles: ['spring'], frame: 'spring', title: 'spring' }, Date.now());
+  it('商店包含头像框、称号与升级、坐骑、背饰、两张图纸、烟花、年夜饭与材料，永久外观可佩戴', () => {
+    expect(SPRING_SHOP.map((item) => item.id)).toEqual([
+      'frame', 'title', 'titleUpgrade', 'mount', 'back', 'blueprint', 'blueprintGarden', 'firework',
+      'dinner', 'refinedIron', 'riftCrystal', 'ember', 'goldKey', 'greaterPotion',
+    ]);
+    const meta = readMetaState({
+      frames: ['spring'], titles: ['spring', 'springMaster'], frame: 'spring', title: 'springMaster',
+      mounts: ['newyear', 'spring'], mount: 'spring', backs: ['springLantern'], back: 'springLantern',
+    }, Date.now());
     expect(frameUnlocked(meta, 'spring')).toBe(true);
     expect(titleUnlocked(meta, 'spring')).toBe(true);
+    expect(titleUnlocked(meta, 'springMaster')).toBe(true);
+    expect(mountOwned(meta, 'newyear')).toBe(true);
+    expect(mountOwned(meta, 'spring')).toBe(true);
+    expect(backUnlocked(meta, 'springLantern')).toBe(true);
     expect(meta.frame).toBe('spring');
-    expect(meta.title).toBe('spring');
+    expect(meta.title).toBe('springMaster');
+    expect(meta.mount).toBe('spring');
+    expect(meta.back).toBe('springLantern');
+    // 未解锁的外观与背饰会被清洗掉。
+    const clean = readMetaState({ titles: ['springMaster'], title: 'springMaster', backs: ['springLantern'], back: 'springLantern' }, Date.now());
+    expect(clean.title).toBe('springMaster');
+    expect(clean.back).toBe('springLantern');
+    const forged = readMetaState({ title: 'springMaster', back: 'springLantern', mount: 'spring' }, Date.now());
+    expect(forged.title).toBeNull();
+    expect(forged.back).toBeNull();
+    expect(forged.mount).toBeNull();
+  });
+
+  it('守岁礼年份随存档保留，防止服务器重启重复领取', () => {
+    const day = springBeijingDayStart('2027-02-06') + HOUR;
+    const state = readSpringState({ newYearGiftYear: 2027, currency: 20 }, day);
+    expect(state.newYearGiftYear).toBe(2027);
+    expect(state.currency).toBe(20);
+    const legacy = readSpringState({ currency: 0 }, day);
+    expect(legacy.newYearGiftYear).toBe(0);
   });
 });

@@ -123,6 +123,42 @@ function pieceGeometry(piece: BuildingPiece): RawGeometry[] {
     case 'banner':
       raw.push({ geometry: box(0.72, sy * 0.88, 0.06), material: piece.material });
       break;
+    case 'arch': {
+      const post = 0.18;
+      raw.push(
+        { geometry: box(post, sy * 0.94, post, -sx / 2 + post / 2, 0, 0), material: piece.material },
+        { geometry: box(post, sy * 0.94, post, sx / 2 - post / 2, 0, 0), material: piece.material },
+        { geometry: box(sx * 0.96, 0.2, 0.24, 0, sy * 0.44, 0), material: piece.material },
+        { geometry: box(0.26, 0.34, 0.26, 0, sy * 0.28, 0), material: 'glass' },
+        { geometry: box(0.34, 0.08, 0.34, 0, sy * 0.44, 0), material: 'glass' },
+      );
+      break;
+    }
+    case 'screen': {
+      raw.push(
+        { geometry: box(sx * 0.94, 0.14, 0.18, 0, sy * 0.44, 0), material: piece.material },
+        { geometry: box(sx * 0.94, 0.14, 0.18, 0, -sy * 0.44, 0), material: piece.material },
+        { geometry: box(0.14, sy * 0.9, 0.18, -sx * 0.42, 0, 0), material: piece.material },
+        { geometry: box(0.14, sy * 0.9, 0.18, sx * 0.42, 0, 0), material: piece.material },
+        { geometry: box(sx * 0.78, sy * 0.74, 0.06), material: 'glass' },
+      );
+      break;
+    }
+    case 'rack': {
+      raw.push(
+        { geometry: box(sx * 0.94, 0.14, 0.3, 0, -sy * 0.42, 0), material: piece.material },
+        { geometry: box(0.12, sy * 0.86, 0.12, -sx * 0.4, 0, 0), material: piece.material },
+        { geometry: box(0.12, sy * 0.86, 0.12, sx * 0.4, 0, 0), material: piece.material },
+        { geometry: box(sx * 0.86, 0.1, 0.12, 0, sy * 0.4, 0), material: piece.material },
+      );
+      for (let i = 0; i < 3; i++) {
+        raw.push({
+          geometry: new THREE.CylinderGeometry(0.07, 0.09, sy * 0.55, 8).translate(-sx * 0.25 + i * sx * 0.25, -sy * 0.08, 0),
+          material: 'glass',
+        });
+      }
+      break;
+    }
   }
   return raw;
 }

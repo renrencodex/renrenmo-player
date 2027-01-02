@@ -48,7 +48,7 @@ describe('World', () => {
     const conn = new FakeConn();
     const id = world.join('  小明 ', conn, 1000, { x: 100, z: 100 });
 
-    const [welcome, inv, firearm, progression, attributes, talents, quests, festivalWorld, skills, pvpState, merit, skillLevels, rage, ultimate, mailState, enter, ...rest] = conn.take();
+    const [welcome, inv, firearm, progression, attributes, talents, quests, festivalWorld, skills, pvpState, merit, springBoard, skillLevels, rage, ultimate, mailState, enter, ...rest] = conn.take();
     expect(rest).toEqual([]);
     expect(pvpState).toMatchObject({ t: 'pvpState', state: { heat: 0, wanted: [], frontline: null, nextFrontlineAt: 0 } });
     expect(welcome).toEqual({ t: 'welcome', selfId: id, seed: 4242, mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION, serverTime: 1000, dayPhaseMs: 450_000, monsterSpawns: [], characterId: id });
@@ -63,6 +63,7 @@ describe('World', () => {
     expect(quests).toMatchObject({ t: 'quests', state: { storyChapter: 0, active: [] } });
     expect(festivalWorld).toEqual({ t: 'festivalWorld', sparks: 0 });
     expect(merit).toEqual({ t: 'merit', balance: 0, earned: 0 });
+    expect(springBoard).toEqual({ t: 'springBoard', entries: [] });
     expect(skills).toEqual({ t: 'skillState', cooldowns: {}, effects: [] });
     expect(mailState).toMatchObject({ t: 'mailState', state: { inbox: [], sent: [], unread: 0, unclaimed: 0 } });
     expect(enter).toEqual({

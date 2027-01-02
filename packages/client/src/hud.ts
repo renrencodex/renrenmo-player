@@ -12,7 +12,7 @@ import {
   PVP_HEAT, SKILLS, ULTIMATES, ULTIMATE_CHARGE_MAX, ULTIMATE_LEVEL, isWantedHeat, totalXpForLevel, xpForNextLevel,
 } from '@mmo/shared';
 import type {
-  AffixMap, AvatarModel, AwakenMap, Bag, BlessingMap, BonusMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, GemId, GemMap, Inventory, ItemId, MapMonsterMark, MonsterKind, NewyearPhase, Point, PvpStateView, SkillId, SkillState, SocketMap,
+  AffixMap, AvatarModel, AwakenMap, Bag, BlessingMap, BonusMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, GemId, GemMap, Inventory, ItemId, MapMonsterMark, MonsterKind, MountId, NewyearPhase, Point, PvpStateView, SkillId, SkillState, SocketMap,
   SpringEventView, SpringSelfView,
   PartyRecruitApplicant, PartyRecruitPost, PartyState, TeleportQuestState, WorldObject,
 } from '@mmo/shared';
@@ -34,7 +34,7 @@ import type { GameSettings } from './settings';
 import { ItemTooltip } from './itemTooltip';
 import { Minimap, type MinimapMonster } from './minimap';
 import { WorldMapPanel } from './worldMap';
-import type { QuestMarker } from './minimap';
+import type { QuestMarker, SpringMapMarker } from './minimap';
 import { QuestTrackerLayout } from './questLayout';
 import type { Affix, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, FrameId, RuneErrorReason, RunePouch, RuneTarget, TitleId } from '@mmo/shared';
 import { TITLE_NAMES } from '@mmo/shared';
@@ -62,7 +62,7 @@ export interface HudData {
 const UPDATE_MS = 500;
 const BANNER_NOTICE_MS = 4000;
 
-export type TargetIdentity = { kind: 'monster'; monsterKind?: MonsterKind; level?: number; affixes?: readonly MonsterAffixId[] }
+export type TargetIdentity = { kind: 'monster'; monsterKind?: MonsterKind; level?: number; affixes?: readonly MonsterAffixId[]; eventKind?: 'nian' | 'su'; eventVariant?: 'thief' }
   | { kind: 'player'; id: number; portrait: AvatarModel; faction?: Faction; hostile: boolean; duelling?: boolean };
 
 /** 自己和当前目标共用血条结构，生命值由快照决定。 */
@@ -114,7 +114,7 @@ class UnitFrame {
     this.frameOverlay.classList.toggle('spring', frame === 'spring');
     this.title.className = 'unit-title';
     this.title.replaceChildren();
-    if (title === 'newyear' || title === 'spring') {
+    if (title === 'newyear' || title === 'spring' || title === 'springMaster') {
       const img = document.createElement('img');
       img.src = `${import.meta.env.BASE_URL}ui/${title}-title.png`;
       img.alt = TITLE_NAMES[title];
@@ -302,8 +302,11 @@ export class Hud {
   onSelectFrame: ((frame: FrameId | null) => void) | null = null;
   onSpring: (() => void) | null = null;
   onSpringCracker: (() => void) | null = null;
+  onSpringLantern: (() => void) | null = null;
+  onSpringTarget: (() => void) | null = null;
   onSelectTitle: ((title: TitleId | null) => void) | null = null;
-  onMount: ((on: boolean) => void) | null = null;
+  onSelectBack: ((back: import('@mmo/shared').BackId | null) => void) | null = null;
+  onMount: ((mount: MountId | null) => void) | null = null;
   onEquip: ((item: ItemId, index: number, requestId: number) => boolean) | null = null;
   onSort: (() => void) | null = null;
   onSwap: ((from: number, to: number) => void) | null = null;
@@ -409,6 +412,7 @@ export class Hud {
   private springEvent: SpringEventView | null = null;
   private springSelf: SpringSelfView | null = null;
   private springBuffExpiresAt = 0;
+  private springTargetName = '';
   private dailyNotice = false;
   private festivalPhase: NewyearPhase = 'before';
   private readonly bountyButton = document.createElement('button');
@@ -433,6 +437,8 @@ export class Hud {
   private readonly springLanterns = document.createElement('div');
   private readonly springBuffChip = uiText('spring-buff-chip', '');
   private readonly springCrackerButton = document.createElement('button');
+  private readonly springLanternButton = document.createElement('button');
+  private readonly springTargetButton = document.createElement('button');
   private frames = 0;
   private lastUpdate = 0;
   private currentHp = 0;
@@ -645,7 +651,10 @@ export class Hud {
     // 春节活动 HUD：年兽首领栏、爆竹按钮和新春纳福倒计时。
     this.springHud.className = 'spring-hud';
     this.springHud.hidden = true;
-    this.springHud.append(this.springBoss, this.springBuffChip, this.springCrackerButton);
+    const springActions = document.createElement('div');
+    springActions.className = 'spring-actions';
+    springActions.append(this.springTargetButton, this.springLanternButton, this.springCrackerButton);
+    this.springHud.append(this.springBoss, this.springBuffChip, springActions);
     this.springBoss.hidden = true;
     this.springBoss.className = 'spring-boss-status';
     this.springBoss.append(this.springBossName, this.springBossBar, this.springBossText, this.springLanterns);
@@ -671,6 +680,18 @@ export class Hud {
     this.springCrackerButton.hidden = true;
     this.springCrackerButton.title = '投掷爆竹（消耗 1 枚，优先命中当前锁定目标或最近年兽/祟）';
     this.springCrackerButton.addEventListener('click', () => this.onSpringCracker?.());
+    this.springLanternButton.type = 'button';
+    this.springLanternButton.className = 'spring-cracker-btn spring-lantern-btn';
+    this.springLanternButton.hidden = true;
+    this.springLanternButton.textContent = '就近点灯';
+    this.springLanternButton.title = '走到熄灭的长明灯旁点亮它';
+    this.springLanternButton.addEventListener('click', () => this.onSpringLantern?.());
+    this.springTargetButton.type = 'button';
+    this.springTargetButton.className = 'spring-cracker-btn spring-target-btn';
+    this.springTargetButton.hidden = true;
+    this.springTargetButton.textContent = '目标：自动';
+    this.springTargetButton.title = '切换爆竹目标（年兽/祟）';
+    this.springTargetButton.addEventListener('click', () => this.onSpringTarget?.());
     (this.springHud as HTMLElement).dataset.spring = '';
     this.pvpButton.type = 'button';
     this.pvpButton.className = 'hud-button hud-frontline';
@@ -719,7 +740,8 @@ export class Hud {
     };
     this.menu.onSelectFrame = frame => this.onSelectFrame?.(frame);
     this.menu.onSelectTitle = title => this.onSelectTitle?.(title);
-    this.menu.onMount = on => this.onMount?.(on);
+    this.menu.onSelectBack = back => this.onSelectBack?.(back);
+    this.menu.onMount = mount => this.onMount?.(mount);
 
     this.worldMap.element.id = 'world-map';
     this.worldMap.onClose = () => this.closeMap();
@@ -1009,8 +1031,15 @@ export class Hud {
       this.springHud.hidden = true;
       this.springBoss.hidden = true;
       this.springCrackerButton.hidden = true;
+      this.springLanternButton.hidden = true;
+      this.springTargetButton.hidden = true;
       this.springBuffChip.hidden = true;
+      this.springTargetName = '';
     }
+  }
+  setSpringCrackerTarget(name: string | null): void {
+    this.springTargetName = name ?? '';
+    this.updateSpringHud();
   }
   setSpringEvent(event: SpringEventView | null): void {
     this.springEvent = event;
@@ -1024,9 +1053,12 @@ export class Hud {
   private updateSpringHud(): void {
     const event = this.springEvent;
     const active = !!event?.active;
-    this.springHud.hidden = !(active || this.springBuffExpiresAt > 0 || this.springSelf?.inArena);
-    this.springBoss.hidden = !active;
-    if (event && active) {
+    const self = this.springSelf;
+    // 离开场地后不再保留旧的首领栏；增益倒计时仍独立显示。
+    const showBoss = active && (!self || self.inArena);
+    this.springHud.hidden = !(active || this.springBuffExpiresAt > 0 || self?.inArena);
+    this.springBoss.hidden = !showBoss;
+    if (event && showBoss) {
       const percent = event.maxHp > 0 ? Math.max(0, Math.min(1, event.hp / event.maxHp)) : 0;
       updateMeterFill(this.springBossFill, Math.round(percent * 100) / 100);
       const lamps = event.lanterns.map((lit, index) => {
@@ -1035,19 +1067,27 @@ export class Hud {
         return lit ? '亮' : '灭';
       }).join('');
       const modifierName = event.modifier ? ({ greedy: '贪食', manySu: '多祟', thickHide: '厚皮' } as const)[event.modifier] : '';
-      updateText(this.springBossName, `年兽 · 第 ${event.phase} 阶段${modifierName ? ` · ${modifierName}` : ''}`);
-      const state = event.escaping ? `逃跑中 ${Math.ceil(event.escapeInMs / 1000)} 秒`
-        : event.swallowInMs > 0 ? `吞福读条 ${Math.ceil(event.swallowInMs / 1000)} 秒！用爆竹打断`
-          : event.staggerInMs > 0 ? `硬直 ${Math.ceil(event.staggerInMs / 1000)} 秒`
-            : `年气 ${event.shield}/${event.maxShield} · 长明灯 ${lamps}`;
+      const scale = event.scalePct && event.scalePct !== 100 ? ` · ${event.scalePct}%` : '';
+      updateText(this.springBossName, `年兽 · 第 ${event.phase} 阶段${modifierName ? ` · ${modifierName}` : ''}${scale}`);
+      const state = event.finaleInMs > 0 ? `元宵灯阵 ${Math.ceil(event.finaleInMs / 1000)} 秒！点亮四灯`
+        : event.escaping ? `逃跑中 ${Math.ceil(event.escapeInMs / 1000)} 秒`
+          : event.swallowInMs > 0 ? `吞福读条 ${Math.ceil(event.swallowInMs / 1000)} 秒！用爆竹打断`
+            : event.staggerInMs > 0 ? `硬直 ${Math.ceil(event.staggerInMs / 1000)} 秒`
+              : `年气 ${event.shield}/${event.maxShield} · 长明灯 ${lamps}`;
       updateText(this.springBossText, `${state} · 剩余 ${Math.ceil(event.endsInMs / 1000)} 秒`);
     }
-    const self = this.springSelf;
-    if (self && active) {
-      this.springCrackerButton.hidden = !self.inArena;
+    if (self && active && self.inArena) {
+      this.springCrackerButton.hidden = false;
       this.springCrackerButton.disabled = self.charges <= 0;
       this.springCrackerButton.textContent = `爆竹 ${self.charges}/${self.maxCharges}${self.carryingWick ? ' · 灯芯' : ''}`;
-    } else this.springCrackerButton.hidden = true;
+      this.springLanternButton.hidden = !self.carryingWick;
+      this.springTargetButton.hidden = false;
+      this.springTargetButton.textContent = this.springTargetName ? `目标：${this.springTargetName}` : '目标：自动';
+    } else {
+      this.springCrackerButton.hidden = true;
+      this.springLanternButton.hidden = true;
+      this.springTargetButton.hidden = true;
+    }
     const buffLeft = Math.max(0, this.springBuffExpiresAt - performance.now());
     this.springBuffChip.hidden = buffLeft <= 0;
     if (buffLeft > 0) {
@@ -1180,6 +1220,11 @@ export class Hud {
     this.worldMap.setQuestMarkers(markers);
   }
 
+  setSpringMarkers(markers: readonly SpringMapMarker[]): void {
+    this.minimap.setSpringMarkers(markers);
+    this.worldMap.setSpringMarkers(markers);
+  }
+
   setTreasureHint(x: number, z: number, until: number): void {
     this.minimap.setTreasureHint({ x, z }, until);
   }
@@ -1262,7 +1307,7 @@ export class Hud {
     this.targetMenu.setTarget(player && name !== this.selfName ? name : null, player?.id);
     this.target.name.textContent = name;
     this.target.portrait.dataset.portrait = player?.portrait ?? 'monster';
-    if (identity.kind === 'monster' && identity.monsterKind) this.target.portrait.dataset.monsterKind = identity.monsterKind;
+    if (identity.kind === 'monster' && identity.monsterKind && !identity.eventKind) this.target.portrait.dataset.monsterKind = identity.monsterKind;
     else delete this.target.portrait.dataset.monsterKind;
     this.target.element.classList.toggle('pvp-target', player?.hostile === true);
     this.target.element.classList.toggle('friendly', player?.hostile === false && !player.duelling);
@@ -1285,6 +1330,18 @@ export class Hud {
 
   /** 目标怪物特点与弱点，玩家不用打开图鉴也能看出怎么针对。 */
   private setTargetTraits(identity: TargetIdentity): void {
+    if (identity.kind === 'monster' && identity.eventKind === 'nian') {
+      updateText(this.targetTraits, 'Lv.25 春节首领 · 年气护盾需爆竹击破 · 吞福可打断 · 引撞铜柱可眩晕 · 护盾未破时生命不会跌破阶段门槛');
+      this.targetTraits.hidden = false;
+      return;
+    }
+    if (identity.kind === 'monster' && identity.eventKind === 'su') {
+      updateText(this.targetTraits, identity.eventVariant === 'thief'
+        ? 'Lv.25 盗火祟 · 抢灯更快 · 爆竹一击可灭 · 击杀掉落灯芯'
+        : 'Lv.25 祟 · 会偷走长明灯灯芯 · 爆竹一击可灭 · 击杀掉落灯芯');
+      this.targetTraits.hidden = false;
+      return;
+    }
     if (identity.kind !== 'monster' || !identity.monsterKind) { updateText(this.targetTraits, ''); this.targetTraits.hidden = true; return; }
     const kind = identity.monsterKind;
     if (kind === 'ancientDragon') {

@@ -1,13 +1,15 @@
 import {
-  SPRING_BUFF, SPRING_CURRENCY_NAME, SPRING_ERRORS, SPRING_EVENT_NAME, SPRING_NIAN_MODIFIERS, SPRING_NIAN_REWARDS,
-  SPRING_PARADE, SPRING_PHASE_TITLES, SPRING_RED_PACKET,
-  SPRING_RIDDLE_REWARDS, SPRING_SHOP, activeSpringNianSession, nextSpringNianSession,
+  SPRING_ARENA, SPRING_BUFF, SPRING_CURRENCY_NAME, SPRING_ERRORS, SPRING_EVENT_NAME, SPRING_NIAN_MODIFIERS,
+  SPRING_NIAN_REWARDS, SPRING_PARADE, SPRING_PHASE_TITLES, SPRING_RED_PACKET, SPRING_RED_PACKET_LANTERNS,
+  SPRING_RIDDLE_REWARDS, SPRING_RIDDLE_STANDS, SPRING_SHOP, activeSpringNianSession, nextSpringNianSession,
   nextSpringParadeShow, springBeijingDate, springBlessSpotFor, springDailyRiddles, springFestivalActive,
   springFestivalAt, springParadePosition, springRedPacketChances, springRedPacketDatesStarted,
 } from '@mmo/shared';
-import type { SpringErrorReason, SpringEventView, SpringOp, SpringSelfView, QuestSnapshot } from '@mmo/shared';
+import type {
+  SpringErrorReason, SpringEventView, SpringLeaderboardEntry, SpringOp, SpringSelfView, QuestSnapshot,
+} from '@mmo/shared';
 import type { Hud } from './hud';
-import { itemIcon, uiIcon } from './ui';
+import { itemIcon, uiIcon, updateText } from './ui';
 
 type PanelHud = Pick<Hud, 'onBeforePanelOpen' | 'hideItemTooltip' | 'closePanels' | 'setExternalPanel'>;
 export type SpringRequest = { t: 'spring'; op: SpringOp; a?: number; b?: number };
@@ -51,11 +53,17 @@ export class SpringPanel {
   private state: QuestSnapshot | null = null;
   private event: SpringEventView | null = null;
   private self: SpringSelfView | null = null;
+  private leaderboard: SpringLeaderboardEntry[] = [];
   private active: boolean | null = null;
   private messageTimer?: number;
   private readonly clockTimer: number;
+  private renderKey = '';
+  private liveStatus: HTMLElement | null = null;
+  private liveSelf: HTMLElement | null = null;
+  private liveBuff: HTMLElement | null = null;
   onBadge?: (ready: boolean) => void;
   onPhase?: (active: boolean) => void;
+  onNavigate?: (x: number, z: number, name: string) => void;
 
   constructor(
     private readonly hud: PanelHud,
@@ -98,6 +106,7 @@ export class SpringPanel {
     this.content.scrollTop = 0;
     this.dialog.showModal();
     this.hud.setExternalPanel(true);
+    this.renderKey = this.currentRenderKey(now);
     this.render();
   }
 
@@ -122,11 +131,16 @@ export class SpringPanel {
 
   setEvent(event: SpringEventView): void {
     this.event = event;
-    if (this.open) this.render();
+    if (this.open) this.updateLive();
   }
 
   setSelf(self: SpringSelfView): void {
     this.self = self;
+    if (this.open) this.updateLive();
+  }
+
+  setLeaderboard(entries: readonly SpringLeaderboardEntry[]): void {
+    this.leaderboard = [...entries];
     if (this.open) this.render();
   }
 
@@ -144,6 +158,15 @@ export class SpringPanel {
     this.messageTimer = window.setTimeout(() => { this.message.textContent = ''; this.messageTimer = undefined; }, 4200);
   }
 
+  /** 阶段、日期或场次状态变化时才整页重绘，避免 500ms 一次的首领推送打断点击。 */
+  private currentRenderKey(now: number): string {
+    const info = springFestivalAt(now);
+    const active = activeSpringNianSession(now);
+    const next = nextSpringNianSession(now);
+    const session = active ? `${active.date}:${active.kind}:${active.modifier ?? ''}` : next ? `next:${next.date}:${next.kind}` : 'none';
+    return `${info?.year ?? 0}:${info?.phase ?? ''}|${springBeijingDate(now)}|${session}`;
+  }
+
   private tick(force = false): void {
     const now = this.getNow();
     const active = springFestivalActive(now);
@@ -155,9 +178,16 @@ export class SpringPanel {
         if (this.open) this.close();
         return;
       }
-      if (this.open) this.render();
     }
-    if (!this.open) return;
+    if (!this.open) {
+      if (active) this.renderKey = this.currentRenderKey(now);
+      return;
+    }
+    const key = this.currentRenderKey(now);
+    if (force || key !== this.renderKey) {
+      this.renderKey = key;
+      this.render();
+    }
     for (const el of this.content.querySelectorAll<HTMLElement>('[data-spring-until]')) {
       const until = Number(el.dataset.springUntil);
       const label = el.dataset.springPrefix ?? '';
@@ -171,6 +201,9 @@ export class SpringPanel {
     this.event = this.getEvent();
     this.self = this.getSelf();
     const scroll = this.content.scrollTop;
+    this.liveStatus = null;
+    this.liveSelf = null;
+    this.liveBuff = null;
     if (!state) {
       this.content.replaceChildren(node('p', 'festival-empty', '正在读取春节活动进度…'));
       return;
@@ -183,9 +216,11 @@ export class SpringPanel {
     const page = node('div', 'festival-page spring-page');
     page.append(this.renderBanner(info, now, state));
     page.append(this.renderToday(info, now, state));
+    page.append(this.renderLeaderboard());
     page.append(this.renderShop(state));
     this.content.replaceChildren(page);
     this.content.scrollTop = scroll;
+    this.updateLive();
   }
 
   private renderBanner(info: NonNullable<ReturnType<typeof springFestivalAt>>, now: number, state: QuestSnapshot): HTMLElement {
@@ -199,6 +234,36 @@ export class SpringPanel {
     end.textContent = `距离活动结束 ${timeText(info.end - now)}`;
     banner.append(left, end);
     return banner;
+  }
+
+  private navButton(label: string, x: number, z: number, name: string): HTMLButtonElement {
+    const btn = button(label, () => this.onNavigate?.(x, z, name), 'festival-btn spring-nav-btn');
+    btn.disabled = !this.onNavigate;
+    return btn;
+  }
+
+  private renderNavigation(now: number, state: QuestSnapshot): HTMLElement {
+    const card = node('article', 'festival-card spring-card');
+    const main = node('div', 'festival-card-main');
+    main.append(node('div', 'festival-card-title', '动态标记与一键前往'));
+    main.append(node('div', 'festival-card-desc', '小地图和世界地图会标出年兽场地、今日福灯、灯谜阵、红包灯笼与舞狮位置；点下方按钮可直接寻路。'));
+    const row = node('div', 'spring-nav-row');
+    row.append(this.navButton('年兽场地', SPRING_ARENA.center.x, SPRING_ARENA.center.z, '迎炬门外年兽场地'));
+    const stand = SPRING_RIDDLE_STANDS[1]!;
+    row.append(this.navButton('灯谜阵', stand.x, stand.z, '东北广场灯谜阵'));
+    const spot = springBlessSpotFor(now);
+    if (!state.spring.blessed) row.append(this.navButton(`今日福灯·${spot.name}`, spot.x, spot.z, spot.name));
+    const opened = new Set(state.spring.redPacketOpened);
+    const lantern = SPRING_RED_PACKET_LANTERNS.find((entry) => !opened.has(entry.index));
+    if (lantern && springRedPacketChances(state.spring) > opened.size) {
+      row.append(this.navButton(`红包灯笼·${lantern.name}`, lantern.x, lantern.z, lantern.name));
+    }
+    const parade = springParadePosition(now);
+    if (parade) row.append(this.navButton('跟随舞狮', parade.x, parade.z, '舞狮巡游'));
+    row.append(this.navButton('初火台·驱年榜', 362, 362, '初火台'));
+    main.append(row);
+    card.append(main);
+    return card;
   }
 
   private renderToday(info: NonNullable<ReturnType<typeof springFestivalAt>>, now: number, state: QuestSnapshot): HTMLElement {
@@ -217,16 +282,15 @@ export class SpringPanel {
       const lines = node('div', 'festival-card-main');
       lines.append(node('div', 'festival-card-title', `${kind}进行中 · 迎炬门外`));
       lines.append(node('div', 'festival-card-desc',
-        `${modifier ? `今夜特性「${modifier.name}」：${modifier.desc} ` : ''}携带爆竹破盾、守长明灯、追祟抢灯芯；残血时别让年兽逃出年关。`));
-      if (event?.active) {
-        const status = node('div', 'spring-live-status');
-        status.textContent = `年兽 ${Math.ceil(event.hp)} / ${event.maxHp} · 年气 ${event.shield}/${event.maxShield} · 第 ${event.phase} 阶段 · 长明灯 ${event.lanterns.filter(Boolean).length}/4${event.escaping ? ' · 正在逃跑！' : ''}`;
-        lines.append(status);
-      }
-      if (this.self) {
-        const self = node('div', 'spring-self-line');
-        self.textContent = `爆竹 ${this.self.charges}/${this.self.maxCharges}${this.self.carryingWick ? ' · 携带灯芯' : ''}${this.self.buffRemainingMs > 0 ? ' · 新春纳福生效中' : ''}`;
-        lines.append(self);
+        `${modifier ? `今夜特性「${modifier.name}」：${modifier.desc} ` : ''}携带爆竹破盾、守长明灯、追祟抢灯芯；护盾未破时生命不会跌破阶段门槛，残血时别让年兽逃出年关。`));
+      const status = node('div', 'spring-live-status');
+      this.liveStatus = status;
+      lines.append(status);
+      const self = node('div', 'spring-self-line');
+      this.liveSelf = self;
+      lines.append(self);
+      if (event?.active && event.scalePct !== 100) {
+        lines.append(node('div', 'festival-card-desc', `当前场地附近 ${event.participants} 人，年兽生命与护盾缩放 ${event.scalePct}%。`));
       }
       const remain = node('span', 'spring-countdown');
       remain.dataset.springUntil = String(active.end);
@@ -236,22 +300,26 @@ export class SpringPanel {
       nianCard.append(lines);
     } else {
       const lines = node('div', 'festival-card-main');
-      lines.append(node('div', 'festival-card-title', next ? `下一场年兽：${clockText(next.start)}` : '今晚年兽已收场'));
+      const warmup = info.phase === 'warmup';
+      lines.append(node('div', 'festival-card-title', next
+        ? `${warmup ? '年兽预告' : '下一场年兽'}：${clockText(next.start)}`
+        : '今晚年兽已收场'));
       if (next) {
         const kind = next.kind === 'eve' ? '除夕守岁场 23:30' : next.kind === 'lantern' ? '元宵收官场 21:15' : '每晚 21:15';
         const mod = next.modifier ? SPRING_NIAN_MODIFIERS[next.modifier] : null;
-        lines.append(node('div', 'festival-card-desc', `${kind} · ${mod ? `今夜特性「${mod.name}」：${mod.desc}` : '特殊场次不套用夜间特性'}`));
+        lines.append(node('div', 'festival-card-desc', `${kind} · ${mod ? `今夜特性「${mod.name}」：${mod.desc}` : '特殊场次不套用夜间特性'}${warmup ? '。预热期先逛庙会攒年货，除夕 23:30 年兽才正式现身。' : ''}`));
         const count = node('span', 'spring-countdown');
         count.dataset.springUntil = String(next.start);
         count.dataset.springPrefix = '距离开场 ';
         count.textContent = `距离开场 ${timeText(next.start - now)}`;
         lines.append(count);
       } else {
-        lines.append(node('div', 'festival-card-desc', '活动期间每晚 21:15 年兽现身迎炬门外，除夕改为 23:30 守岁场。'));
+        lines.append(node('div', 'festival-card-desc', '活动期间除夕至元宵每晚 21:15 年兽现身迎炬门外，除夕改为 23:30 守岁场。'));
       }
       nianCard.append(lines);
     }
     section.append(nianCard);
+    section.append(this.renderNavigation(now, state));
 
     // 灯谜
     const riddles = springDailyRiddles(now, info);
@@ -306,11 +374,31 @@ export class SpringPanel {
     // 增益
     const buffCard = node('article', 'festival-card spring-buff-card');
     buffCard.append(node('div', 'festival-card-title', `${SPRING_BUFF.name} · ${SPRING_BUFF.desc}`));
-    const remaining = this.self?.buffRemainingMs ?? 0;
-    buffCard.append(node('div', 'festival-card-desc', remaining > 0
-      ? `当前剩余 ${timeText(remaining)}；重复获得取较晚到期时间，死亡不掉，下线照常计时。`
-      : `可通过每日福灯、连中三元、年夜饭或击退年兽获得；持续 30 分钟，不与其他属性增益叠加。`));
+    const buffDesc = node('div', 'festival-card-desc');
+    this.liveBuff = buffDesc;
+    buffCard.append(buffDesc);
     section.append(buffCard);
+    return section;
+  }
+
+  private renderLeaderboard(): HTMLElement {
+    const section = node('section', 'spring-section');
+    section.append(node('h3', 'festival-heading', '初火台 · 当期驱年榜'));
+    const card = node('article', 'festival-card spring-card');
+    const main = node('div', 'festival-card-main');
+    if (!this.leaderboard.length) {
+      main.append(node('div', 'festival-card-desc', '本期尚无人上榜；年兽场次贡献达标后，最高贡献会记入初火台榜牌。'));
+    } else {
+      const list = node('ol', 'spring-leaderboard');
+      this.leaderboard.slice(0, 10).forEach((entry) => {
+        const item = node('li', 'spring-leaderboard-row');
+        item.append(node('span', 'spring-leaderboard-name', entry.name), node('span', 'spring-leaderboard-score', `${Math.round(entry.score)} 贡献`));
+        list.append(item);
+      });
+      main.append(list);
+    }
+    card.append(main);
+    section.append(card);
     return section;
   }
 
@@ -320,6 +408,7 @@ export class SpringPanel {
     const grid = node('div', 'spring-shop-grid');
     SPRING_SHOP.forEach((item, index) => {
       const owned = item.unique && state.spring.owned.includes(item.id);
+      const missing = item.requires !== undefined && !state.spring.owned.includes(item.requires);
       const card = node('article', 'festival-card festival-shop-card');
       const icon = node('span', 'spring-shop-icon', item.icon);
       const main = node('div', 'festival-card-main');
@@ -328,15 +417,40 @@ export class SpringPanel {
       if (item.item) desc.append(itemIcon(item.item), document.createTextNode(` ${item.desc}`));
       else desc.textContent = item.desc;
       main.append(desc);
-      const action = button(owned ? '已拥有' : `${item.cost} 年货兑换`, () => this.act('shop', index), 'festival-btn');
-      action.disabled = owned || state.spring.currency < item.cost;
+      const label = owned ? '已拥有' : missing ? `需先拥有「${SPRING_SHOP.find((entry) => entry.id === item.requires)?.name ?? '前置奖励'}」` : `${item.cost} 年货兑换`;
+      const action = button(label, () => this.act('shop', index), 'festival-btn');
+      action.disabled = owned || missing || state.spring.currency < item.cost;
       card.append(icon, main, action);
       grid.append(card);
     });
     section.append(grid);
-    const note = node('p', 'festival-note', `年兽达标奖励：击退 ${SPRING_NIAN_REWARDS.success.currency} 年货（大捷再 +${SPRING_NIAN_REWARDS.greatVictoryBonus}）、${SPRING_NIAN_REWARDS.success.gold} 金币、${SPRING_NIAN_REWARDS.success.xp} 经验与 30 分钟「${SPRING_BUFF.name}」；年兽遁走达标 ${SPRING_NIAN_REWARDS.escape.currency} 年货。`);
+    const note = node('p', 'festival-note', `年兽达标奖励：击退 ${SPRING_NIAN_REWARDS.success.currency} 年货（大捷再 +${SPRING_NIAN_REWARDS.greatVictoryBonus}、元宵场再 +${SPRING_NIAN_REWARDS.lanternBonus}、无伤再 +${SPRING_NIAN_REWARDS.noDamageBonus}、组队达标再 +${SPRING_NIAN_REWARDS.partyBonus}）、${SPRING_NIAN_REWARDS.success.gold} 金币、${SPRING_NIAN_REWARDS.success.xp} 经验与 30 分钟「${SPRING_BUFF.name}」；年兽遁走达标 ${SPRING_NIAN_REWARDS.escape.currency} 年货。`);
     section.append(note);
     return section;
+  }
+
+  private updateLive(): void {
+    const event = this.event ?? this.getEvent();
+    const self = this.self ?? this.getSelf();
+    if (this.liveStatus) {
+      if (event?.active) {
+        const finale = event.finaleInMs > 0 ? ` · 元宵灯阵 ${Math.ceil(event.finaleInMs / 1000)} 秒！点亮四灯` : '';
+        updateText(this.liveStatus, `年兽 ${Math.ceil(event.hp)} / ${event.maxHp} · 年气 ${event.shield}/${event.maxShield} · 第 ${event.phase} 阶段 · 长明灯 ${event.lanterns.filter(Boolean).length}/4${finale}${event.escaping ? ' · 正在逃跑！' : ''} · 场地 ${event.participants} 人（${event.scalePct}%）`);
+      } else {
+        updateText(this.liveStatus, '年兽尚未现身，等待场次开始。');
+      }
+    }
+    if (this.liveSelf) {
+      updateText(this.liveSelf, self
+        ? `爆竹 ${self.charges}/${self.maxCharges}${self.carryingWick ? ' · 携带灯芯' : ''}${self.buffRemainingMs > 0 ? ' · 新春纳福生效中' : ''}`
+        : '正在读取自身活动状态…');
+    }
+    if (this.liveBuff) {
+      const remaining = self?.buffRemainingMs ?? 0;
+      updateText(this.liveBuff, remaining > 0
+        ? `当前剩余 ${timeText(remaining)}；重复获得取较晚到期时间，死亡不掉，下线照常计时。`
+        : '可通过每日福灯、连中三元、年夜饭或击退年兽获得；持续 30 分钟，不与其他属性增益叠加。');
+    }
   }
 
   private act(op: SpringOp, a?: number, b?: number): void {

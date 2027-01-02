@@ -125,6 +125,8 @@ export interface Player extends EntityBase {
   awaitingWarehouse?: true;
   /** 当前骑乘的坐骑；脱战、站定才可上下马，移动时提供速度加成。 */
   mount?: import('@mmo/shared').MountId;
+  /** 春节烟花最近一次使用时间，避免刷屏。 */
+  springFireworkAt?: number;
   relicId?: string;
   relicUntil?: number;
   firearm: FirearmState;
@@ -364,6 +366,8 @@ export interface Monster extends EntityBase {
   readonly kind: 'monster';
   /** 春节活动怪物：年兽或祟，由春节事件状态机单独驱动，不走普通怪物 AI。 */
   eventKind?: 'nian' | 'su';
+  /** 活动怪物变体：多祟之夜的盗火祟。 */
+  eventVariant?: 'thief';
   /** 联盟 Boss 所属联盟；只有该联盟成员可以索敌和造成伤害。 */
   allianceBoss?: number;
   /** 试炼场怪物所属的独立会话；开放世界怪物省略。 */

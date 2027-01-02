@@ -115,7 +115,8 @@
 ## 春节营建图纸「灯火归桥」
 
 - 2027 春节活动「年兽闹春」年货商店以 600 年货兑换「灯火归桥图纸」（物品 `blueprint_spring`，每个角色限购一次，可交易）；使用后消耗并永久解锁账号的 `spring` 蓝图，同一账号下角色共享。
-- 新部件：红灯笼（`spring_lantern`，挂灯造型）、福字牌（`spring_fu`，招牌造型）、春联挂幅（`spring_couplet`，挂幅造型），材料、体块限制、拆除返还与基础营建规则一致。详见[春节活动「年兽闹春」](../quests/spring-festival.md)。
+- 新部件：红灯笼（`spring_lantern`，挂灯造型）、福字牌（`spring_fu`，招牌造型）、春联挂幅（`spring_couplet`，挂幅造型），材料、体块限制、拆除返还与基础营建规则一致。
+- 年货商店另以 500 年货兑换「花灯庭院图纸」（`blueprint_spring_garden`，每个角色限购一次，可交易）；使用后消耗并永久解锁账号的 `springGarden` 蓝图，包含花灯拱门（`spring_arch`）、灯影屏风（`spring_screen`）和烟花架（`spring_firework_rack`）三个部件。详见[春节活动「年兽闹春」](../quests/spring-festival.md)。
 
 ## 关联文档
 

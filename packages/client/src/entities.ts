@@ -10,11 +10,11 @@ import { WorldLabel } from './worldLabels';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import {
   MONSTERS, MINING_MS, MOVE_SPEED, appearanceSeed, sameAppearance, skinToneFor, SKIN_TONES, PISTOL_RELOAD_MS,
-  JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, JUMP_REPLY_GRACE_MS, SKILLS, MOUNT_MODELS, TITLE_NAMES,
+  JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, JUMP_REPLY_GRACE_MS, SKILLS, MOUNT_MODELS, BACK_MODELS, TITLE_NAMES,
   AVATAR_BODY_SCALES, AVATAR_HAIR_ANCHORS, bodyAvailable, defaultAppearance, EQUIP_SLOTS, FACTION_NAMES, ITEMS,
 } from '@mmo/shared';
 import type {
-  ActiveEffect, Appearance, AvatarModel, CharacterClass, CharacterKind, Equipment, EquipSlot, Faction, MountId,
+  ActiveEffect, Appearance, AvatarModel, BackId, CharacterClass, CharacterKind, Equipment, EquipSlot, Faction, MountId,
   ItemId, MonsterKind, Point, SkillHitFx, TitleId, WeaponKind,
 } from '@mmo/shared';
 import { isBowShot, mountBowRelease, ProfessionPose } from './professionPose';
@@ -104,6 +104,7 @@ export interface EntityViewInfo {
   level?: number;
   monsterKind?: MonsterKind;
   eventKind?: 'nian' | 'su';
+  eventVariant?: 'thief';
   effects?: ActiveEffect[];
 }
 
@@ -431,6 +432,25 @@ function loadMountSource(id: MountId) {
   return loading;
 }
 
+const backSources = new Map<string, Promise<{ scene: THREE.Object3D } | null>>();
+/** 背饰模型只加载一次，各角色克隆后挂到背部骨骼。 */
+function loadBackSource(id: BackId) {
+  const url = `${import.meta.env.BASE_URL}${BACK_MODELS[id].replace(/^\//, '')}`;
+  let loading = backSources.get(url);
+  if (!loading) {
+    mountLoader ??= new GLTFLoader();
+    loading = mountLoader.loadAsync(url)
+      .then(gltf => ({ scene: gltf.scene }))
+      .catch((err: unknown) => {
+        console.warn('载入背饰模型失败', url, err);
+        backSources.delete(url);
+        return null;
+      });
+    backSources.set(url, loading);
+  }
+  return loading;
+}
+
 /**
  * 一个角色在场景里的样子：模型、动画、头顶的名字和血条。
  * 自己、其他玩家和怪物都用它，区别只在外观（见 Look）。
@@ -452,6 +472,9 @@ export class EntityView {
   private mountIdle?: THREE.AnimationAction;
   private mountRun?: THREE.AnimationAction;
   private mountLoadToken = 0;
+  private backId: BackId | null = null;
+  private backObject?: THREE.Object3D;
+  private backLoadToken = 0;
   private readonly baseName: string;
   private level: number;
   private speech?: SpeechBubble;
@@ -514,6 +537,7 @@ export class EntityView {
   private readonly npc: boolean;
   private readonly monsterKind?: MonsterKind;
   private readonly eventKind?: 'nian' | 'su';
+  private readonly eventVariant?: 'thief';
   private readonly creatureMaterials = new CreatureMaterials();
   private hpShown = NaN;
   private foreground = true;
@@ -677,6 +701,7 @@ export class EntityView {
     this.maxHp = info.maxHp;
     this.monsterKind = info.monsterKind;
     this.eventKind = info.eventKind;
+    this.eventVariant = info.eventVariant;
     this.baseName = info.name;
     this.level = info.level ?? 0;
 
@@ -886,7 +911,7 @@ export class EntityView {
     }
     const model = cloneSkinned(source.scene);
     const look = this.eventKind
-      ? { level: 0, scale: this.eventKind === 'nian' ? 1.15 : 1.0 }
+      ? { level: 0, scale: this.eventKind === 'nian' ? 1.15 : this.eventVariant === 'thief' ? 1.1 : 1.0 }
       : creatureLook(this.monsterKind!, this.level);
     model.scale.multiplyScalar(look.scale);
     this.height = source.height * look.scale;
@@ -1053,6 +1078,7 @@ export class EntityView {
       if (this.player) this.stridePose = StridePose.fromModel(model);
       this.bindPose = source.scene;
       this.attachRelicBag();
+      this.attachBack();
       this.refreshBaseLayers(true);
       // 身体合批先确认原始投影条件，再给实际参与绘制的网格配置深度材质。
       const programs = this.reflections?.surfaces.programs;
@@ -1337,7 +1363,7 @@ export class EntityView {
     const badge = document.createElement('span');
     badge.className = `name-title-badge name-title-${title}`;
     badge.title = TITLE_NAMES[title];
-    if (title === 'newyear' || title === 'spring') {
+    if (title === 'newyear' || title === 'spring' || title === 'springMaster') {
       const img = document.createElement('img');
       img.src = `${import.meta.env.BASE_URL}ui/${title}-title.png`;
       img.alt = TITLE_NAMES[title];
@@ -1392,6 +1418,42 @@ export class EntityView {
         this.mountRun.play();
       }
     });
+  }
+
+  /** 佩戴或卸下背饰；模型挂到背部骨骼，换装后自动重新挂回。 */
+  setBack(back?: BackId | null): void {
+    const next = back ?? null;
+    if (next === this.backId) {
+      if (next) this.attachBack();
+      return;
+    }
+    this.backId = next;
+    const token = ++this.backLoadToken;
+    this.backObject?.removeFromParent();
+    this.backObject = undefined;
+    if (!next) return;
+    void loadBackSource(next).then(source => {
+      if (token !== this.backLoadToken || this.disposed || !this.backId || !source) return;
+      const object = source.scene.clone(true);
+      object.traverse(obj => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        obj.frustumCulled = false;
+      });
+      this.backObject = object;
+      this.attachBack();
+    });
+  }
+
+  private attachBack(): void {
+    const object = this.backObject, bone = this.model?.getObjectByName('spine_02');
+    const rest = this.bindPose?.getObjectByName('spine_02');
+    if (!object || !bone || !rest) return;
+    rest.getWorldQuaternion(object.quaternion).invert();
+    object.position.set(0, -0.02, -0.3).applyQuaternion(object.quaternion);
+    bone.add(object);
+    this.shadowDirty = true;
   }
 
   private applyMountPose(bob = 0, lean = 0): void {
@@ -2328,6 +2390,8 @@ export class EntityView {
   dispose(): void {
     this.disposed = true;
     this.mountLoadToken++;
+    this.backLoadToken++;
+    this.backObject = undefined;
     this.mountMixer?.stopAllAction();
     this.mountMixer = undefined;
     this.mountIdle = undefined;
@@ -2349,6 +2413,7 @@ export class EntityView {
     this.outfitDirty = false;
     this.contacts = undefined;
     this.relicBag?.removeFromParent();
+    this.backObject?.removeFromParent();
     for (const slot of EQUIP_SLOTS) {
       this.stopEquipmentLoads[slot]?.();
       delete this.stopEquipmentLoads[slot];

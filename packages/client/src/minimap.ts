@@ -8,7 +8,7 @@ const RADIUS = 32;
 const SIDE = 256;
 const TERRAIN_SCALE = 1;
 const UPDATE_MS = 100;
-const DESCRIPTION = '查看世界地图。小地图中的青色圆环是安全区，金色方块是商人，青绿色标记是仓库，亮色三角是任务目标，彩色圆点是附近怪物，金紫色标记是精锐或稀有怪';
+const DESCRIPTION = '查看世界地图。小地图中的青色圆环是安全区，金色方块是商人，青绿色标记是仓库，亮色三角是任务目标，彩色圆点是附近怪物，金紫色标记是精锐或稀有怪，春节活动期间还会显示年兽场地、福灯、灯谜阵、红包灯笼与舞狮标记';
 
 // 在页面画布上设置字体或绘字会让浏览器同步处理本帧的标签和 HUD 样式。
 // 桥名固定，换图和字库就绪时各绘制一次，走动时只移动位图。
@@ -31,6 +31,12 @@ function bridgeLabel(name: string): HTMLCanvasElement | null {
 
 export interface QuestMarker extends Point {
   home?: boolean;
+}
+export type SpringMapMarkerKind = 'nian' | 'bless' | 'riddle' | 'redPacket' | 'parade';
+/** 春节活动动态标记，只由客户端根据当前进度与时间计算。 */
+export interface SpringMapMarker extends Point {
+  kind: SpringMapMarkerKind;
+  label?: string;
 }
 /** 小地图上的附近怪物标记，只来自 AOI 已同步的实体。 */
 export interface MinimapMonster extends Point {
@@ -58,6 +64,7 @@ export class Minimap {
   private merchants: Point[] = [];
   private warehouses: Point[] = [];
   private questMarkers: readonly QuestMarker[] = [];
+  private springMarkers: readonly SpringMapMarker[] = [];
   private monsters: readonly MinimapMonster[] = [];
   private treasureHint: (Point & { until: number }) | null = null;
   private carriers: import('@mmo/shared').CarrierMarker[] = [];
@@ -110,6 +117,11 @@ export class Minimap {
 
   setQuestMarkers(markers: readonly QuestMarker[]): void {
     this.questMarkers = markers;
+    this.lastX = -Infinity;
+  }
+
+  setSpringMarkers(markers: readonly SpringMapMarker[]): void {
+    this.springMarkers = markers;
     this.lastX = -Infinity;
   }
 
@@ -221,6 +233,39 @@ export class Minimap {
       ctx.closePath();
       ctx.stroke();
       ctx.fill();
+    }
+    for (const marker of this.springMarkers) {
+      const dx = marker.x - x, dz = marker.z - z;
+      const distance = Math.hypot(dx, dz);
+      const s = half / Math.max(RADIUS, distance / 0.88);
+      const mx = half + dx * s, mz = half + dz * s;
+      ctx.save();
+      ctx.translate(mx, mz);
+      ctx.strokeStyle = '#2b1b12';
+      ctx.lineWidth = 1.6;
+      ctx.fillStyle = marker.kind === 'nian' ? '#ff6a4a'
+        : marker.kind === 'bless' ? '#ffd36a'
+          : marker.kind === 'riddle' ? '#7ee4ee'
+            : marker.kind === 'redPacket' ? '#ff5a4a' : '#ff9ad6';
+      ctx.beginPath();
+      if (marker.kind === 'nian') {
+        ctx.moveTo(0, -6.5); ctx.lineTo(6.5, 0); ctx.lineTo(0, 6.5); ctx.lineTo(-6.5, 0); ctx.closePath();
+      } else if (marker.kind === 'riddle') {
+        ctx.moveTo(0, -6); ctx.lineTo(5.5, 5); ctx.lineTo(-5.5, 5); ctx.closePath();
+      } else if (marker.kind === 'redPacket') {
+        ctx.rect(-4.5, -5, 9, 10);
+      } else if (marker.kind === 'bless') {
+        ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(0, -6); ctx.lineTo(6, 0); ctx.lineTo(0, 6); ctx.lineTo(-6, 0); ctx.closePath();
+      }
+      ctx.fill();
+      ctx.stroke();
+      if (marker.kind === 'bless' || marker.kind === 'redPacket') {
+        ctx.fillStyle = '#fff3c4';
+        ctx.beginPath(); ctx.arc(0, 0, 1.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
     }
     for (const carrier of this.carriers) {
       const dx = carrier.x - x, dz = carrier.z - z;

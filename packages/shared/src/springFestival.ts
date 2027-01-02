@@ -137,9 +137,9 @@ export interface SpringNianModifierDef {
 }
 
 export const SPRING_NIAN_MODIFIERS: Readonly<Record<SpringNianModifierId, SpringNianModifierDef>> = {
-  greedy: { id: 'greedy', name: '贪食', desc: '吞福间隔缩短 25%，打断吞福的贡献 +50%。' },
-  manySu: { id: 'manySu', name: '多祟', desc: '每波祟多 1 只，击杀祟的贡献 +50%。' },
-  thickHide: { id: 'thickHide', name: '厚皮', desc: '护盾提高 25%，破气贡献 +50%。' },
+  greedy: { id: 'greedy', name: '贪食', desc: '吞福间隔缩短 25%，吞福后会吐出福袋；打断吞福贡献 +50%，抢回福袋可补爆竹与贡献。' },
+  manySu: { id: 'manySu', name: '多祟', desc: '每波祟多 1 只并混入抢灯更快的盗火祟；击杀祟贡献 +50%。' },
+  thickHide: { id: 'thickHide', name: '厚皮', desc: '护盾提高 25%，破气贡献 +50%，破盾后年兽硬直延长 50%。' },
 };
 export const SPRING_NIAN_MODIFIER_ORDER: readonly SpringNianModifierId[] = ['greedy', 'manySu', 'thickHide'];
 
@@ -163,7 +163,8 @@ function nianSessionOnDate(info: SpringFestivalWindowInfo, date: string): Spring
   return { date, kind: 'normal', start: dayStart + 21.25 * 3_600_000, end: dayStart + 21.45 * 3_600_000, modifier };
 }
 
-function sessionDates(info: SpringFestivalWindowInfo): string[] {
+/** 活动期间的所有自然日（庙会、舞狮与红包灯笼使用）。 */
+function festivalDates(info: SpringFestivalWindowInfo): string[] {
   const dates: string[] = [];
   let date = info.warmup;
   while (date !== addDateDays(info.lantern, 1)) {
@@ -173,9 +174,15 @@ function sessionDates(info: SpringFestivalWindowInfo): string[] {
   return dates;
 }
 
+/** 年兽场次从除夕高潮阶段开始；预热期只开放庙会与年兽预告。 */
+function nianSessionDates(info: SpringFestivalWindowInfo): string[] {
+  return festivalDates(info).filter((date) => date >= info.eve);
+}
+
 export function activeSpringNianSession(now = Date.now()): SpringNianSession | null {
   const info = springFestivalAt(now);
   if (!info) return null;
+  if (info.phase === 'warmup') return null;
   const session = nianSessionOnDate(info, springBeijingDate(now));
   return session && now >= session.start && now < session.end ? session : null;
 }
@@ -183,7 +190,7 @@ export function activeSpringNianSession(now = Date.now()): SpringNianSession | n
 export function nextSpringNianSession(now = Date.now()): SpringNianSession | null {
   const info = springFestivalAt(now);
   if (!info) return null;
-  for (const date of sessionDates(info)) {
+  for (const date of nianSessionDates(info)) {
     const session = nianSessionOnDate(info, date);
     if (session && session.start > now && session.start < info.end) return session;
   }
@@ -262,7 +269,32 @@ export const SPRING_NIAN = {
   arenaVisibleRadius: 80,
   /** 进入场地后允许开始/恢复爆竹充能的范围。 */
   fieldRadius: 40,
+  /** 按场地附近参与人数缩放生命与护盾：1–4 人 60%，5–12 人 100%，13 人以上 130%。 */
+  scaleSmallMax: 4,
+  scaleSmallFactor: 0.6,
+  scaleNormalMax: 12,
+  scaleLargeFactor: 1.3,
+  /** 三阶段生命门槛；对应阶段护盾未破时生命不会低于该比例。 */
+  phaseGates: [0.7, 0.4, 0.1] as const,
+  /** 单次受击伤害上限（最大生命比例），防止高爆发一跳跨过阶段机制。 */
+  maxHitRatio: 0.04,
+  /** 厚皮特性下破盾硬直倍率。 */
+  thickHideStaggerFactor: 1.5,
+  /** 元宵收官场残血后开启灯阵、等待四灯全亮的时限。 */
+  lanternFinaleMs: 30_000,
+  /** 贪食特性吞福后吐出的福袋存在时间。 */
+  bagLifetimeMs: 20_000,
+  bagPickupRadius: 2.4,
+  /** 每次重新评估附近参与人数的最小间隔。 */
+  scaleIntervalMs: 5_000,
 } as const;
+
+/** 按年兽场地附近参与人数取缩放倍率。 */
+export function springNianScaleFactor(participants: number): number {
+  if (participants <= SPRING_NIAN.scaleSmallMax) return SPRING_NIAN.scaleSmallFactor;
+  if (participants <= SPRING_NIAN.scaleNormalMax) return 1;
+  return SPRING_NIAN.scaleLargeFactor;
+}
 
 export const SPRING_CRACKER = {
   maxCharges: 3,
@@ -302,6 +334,15 @@ export const SPRING_CONTRIBUTION = {
   relightLantern: 250,
   takenFactor: 0.5,
   takenCap: Math.round(SPRING_NIAN.maxHp * 0.05),
+  /** 把年兽引到铜柱上的贡献。 */
+  pillarLure: 300,
+  /** 抢回贪食福袋的贡献。 */
+  bagPickup: 150,
+  /** 四盏长明灯同时亮起的额外贡献（带冷却，防止反复刷取）。 */
+  allLanternsBonus: 150,
+  allLanternsCooldownMs: 30_000,
+  /** 连续打断两次吞福的额外贡献。 */
+  consecutiveInterruptBonus: 150,
   threshold: 600,
   windowMs: 60_000,
 } as const;
@@ -311,10 +352,18 @@ export const SPRING_NIAN_REWARDS = {
   escape: { currency: 48, gold: 60, xp: 120 },
   greatVictoryBonus: 20,
   top: { count: 3, currency: 40, refinedIron: 2 },
+  /** 至少两名达标队员组队驱年的额外年货。 */
+  partyBonus: 20,
+  /** 驱年大捷且未承伤年兽伤害的额外年货。 */
+  noDamageBonus: 10,
+  /** 元宵收官场成功击退的额外年货。 */
+  lanternBonus: 20,
   buffMinutes: 30,
 } as const;
 
 // ---------- 增益与年代币 ----------
+
+export const SPRING_NEW_YEAR_GIFT_WINDOW_MS = 60_000;
 
 export const SPRING_BUFF = {
   id: 'springBlessing' as const,
@@ -492,7 +541,7 @@ export function activeSpringParadeShow(now = Date.now()): SpringParadeShow | nul
 export function nextSpringParadeShow(now = Date.now()): SpringParadeShow | null {
   const info = springFestivalAt(now);
   if (!info) return null;
-  for (const date of sessionDates(info)) {
+  for (const date of festivalDates(info)) {
     for (const show of paradeShowOnDate(info, date)) {
       if (show.start > now && show.start < info.end) return show;
     }
@@ -582,15 +631,22 @@ export interface SpringShopItem {
   cost: number;
   icon: string;
   unique: boolean;
-  kind: 'frame' | 'title' | 'blueprint' | 'buff' | 'item';
+  kind: 'frame' | 'title' | 'titleUpgrade' | 'mount' | 'back' | 'blueprint' | 'buff' | 'item';
   item?: ItemId;
   count?: number;
+  /** 需要先拥有的商店项（例如称号升级需要先有原称号）。 */
+  requires?: string;
 }
 
 export const SPRING_SHOP: readonly SpringShopItem[] = [
   { id: 'frame', name: '瑞狮迎春', desc: '头像框 · 瑞狮与红灯笼，永不过期', cost: 300, icon: '框', unique: true, kind: 'frame' },
   { id: 'title', name: '驱年人', desc: '称号 · 金红书法字，永不过期', cost: 300, icon: '号', unique: true, kind: 'title' },
+  { id: 'titleUpgrade', name: '驱年宗师', desc: '称号升级 · 驱年人·鎏金，需先拥有「驱年人」', cost: 150, icon: '金', unique: true, kind: 'titleUpgrade', requires: 'title' },
+  { id: 'mount', name: '瑞狮踏春', desc: '春节限定坐骑 · 瑞狮造型，骑乘移速 +20%，永不过期', cost: 500, icon: '狮', unique: true, kind: 'mount' },
+  { id: 'back', name: '福灯锦囊', desc: '背饰 · 金灯锦囊，永不过期', cost: 350, icon: '囊', unique: true, kind: 'back' },
   { id: 'blueprint', name: '灯火归桥图纸', desc: '使用后永久解锁账号的春节营建部件，可交易', cost: 600, icon: '图', unique: true, kind: 'blueprint', item: 'blueprint_spring', count: 1 },
+  { id: 'blueprintGarden', name: '花灯庭院图纸', desc: '使用后永久解锁花灯拱门、灯影屏风与烟花架，可交易', cost: 500, icon: '庭', unique: true, kind: 'blueprint', item: 'blueprint_spring_garden', count: 1 },
+  { id: 'firework', name: '春节烟花', desc: '春节烟花 × 3 · 使用后在本机位置绽放，可在元宵灯阵助威', cost: 18, icon: '烟', unique: false, kind: 'item', item: 'spring_firework', count: 3 },
   { id: 'dinner', name: '年夜饭', desc: '立即获得 30 分钟「新春纳福」：最大生命 +15、对怪物伤害 +1%', cost: 20, icon: '饭', unique: false, kind: 'buff' },
   { id: 'refinedIron', name: '精铁矿', desc: '精铁矿 × 3', cost: 40, icon: '铁', unique: false, kind: 'item', item: 'refined_iron', count: 3 },
   { id: 'riftCrystal', name: '裂隙结晶', desc: '裂隙结晶 × 3', cost: 50, icon: '晶', unique: false, kind: 'item', item: 'rift_crystal', count: 3 },
@@ -623,13 +679,15 @@ export interface SpringFestivalState {
   paradeAt: number;
   redPacketDates: string[];
   redPacketOpened: number[];
+  /** 已领取守岁礼的农历年；落库防止服务器在初一后重启时重复发放。 */
+  newYearGiftYear: number;
 }
 
 export function createSpringState(): SpringFestivalState {
   return {
     version: 1, currency: 0, owned: [], buffUntil: 0, eventYear: 0, day: '',
     riddleSolved: [], riddleFailed: [], riddleBonus: false, blessed: false,
-    paradeClaimed: 0, paradeAt: 0, redPacketDates: [], redPacketOpened: [],
+    paradeClaimed: 0, paradeAt: 0, redPacketDates: [], redPacketOpened: [], newYearGiftYear: 0,
   };
 }
 
@@ -671,6 +729,7 @@ export function readSpringState(value: unknown, now = Date.now()): SpringFestiva
     paradeAt: safeInt(input.paradeAt, 0, 9_999_999_999_999, 0),
     redPacketDates,
     redPacketOpened: uniqueSortedInts(input.redPacketOpened, 0, SPRING_RED_PACKET_LANTERNS.length - 1).slice(0, SPRING_RED_PACKET.maxChances),
+    newYearGiftYear: safeInt(input.newYearGiftYear, 0, 9999, 0),
   };
   refreshSpringState(state, now);
   return state;
@@ -734,7 +793,7 @@ export type SpringOp = (typeof SPRING_OPS)[number];
 
 export type SpringErrorReason =
   | 'unavailable' | 'notActive' | 'wrong' | 'claimed' | 'notEnough' | 'bagFull' | 'dead' | 'busy'
-  | 'outOfRange' | 'cooldown' | 'noCharges' | 'noTarget' | 'noWick' | 'alreadyLit';
+  | 'outOfRange' | 'cooldown' | 'noCharges' | 'noTarget' | 'noWick' | 'alreadyLit' | 'requires' | 'finale';
 
 export const SPRING_ERRORS: Record<SpringErrorReason, string> = {
   unavailable: '当前无法进行这项春节活动操作。',
@@ -751,6 +810,8 @@ export const SPRING_ERRORS: Record<SpringErrorReason, string> = {
   noTarget: '附近没有可以投掷爆竹的目标。',
   noWick: '需要先捡起一份灯芯，才能点亮长明灯。',
   alreadyLit: '这盏长明灯正亮着呢。',
+  requires: '需要先兑换前置奖励，才能升级这一项。',
+  finale: '元宵灯阵期间年兽受灯火护持，先点亮四盏长明灯。',
 };
 
 export interface SpringWickView {
@@ -759,12 +820,28 @@ export interface SpringWickView {
   z: number;
 }
 
+export interface SpringBagView {
+  id: number;
+  x: number;
+  z: number;
+}
+
+export interface SpringSuView {
+  id: number;
+  x: number;
+  z: number;
+  carrying: boolean;
+  thief: boolean;
+}
+
 /** 年兽场地当前状态；时间为相对当前时刻的剩余毫秒，客户端用本地时钟倒计时。 */
 export interface SpringEventView {
   active: boolean;
   kind: SpringNianSessionKind | null;
   modifier: SpringNianModifierId | null;
   nianId: number | null;
+  nianX: number;
+  nianZ: number;
   hp: number;
   maxHp: number;
   shield: number;
@@ -772,11 +849,24 @@ export interface SpringEventView {
   phase: 1 | 2 | 3;
   lanterns: boolean[];
   wicks: SpringWickView[];
+  bags: SpringBagView[];
+  su: SpringSuView[];
+  /** 场地附近参与人数与生命/护盾缩放百分比。 */
+  participants: number;
+  scalePct: number;
   endsInMs: number;
   staggerInMs: number;
   swallowInMs: number;
   escaping: boolean;
   escapeInMs: number;
+  /** 元宵灯阵剩余时间；大于 0 表示正在等待四灯全亮。 */
+  finaleInMs: number;
+}
+
+export interface SpringLeaderboardEntry {
+  characterId: number;
+  name: string;
+  score: number;
 }
 
 /** 发给单个玩家的自身活动状态。 */
@@ -792,7 +882,7 @@ export interface SpringSelfView {
 export type SpringFxKind =
   | 'cracker' | 'shieldBreak' | 'swallow' | 'swallowBreak' | 'ground' | 'charge' | 'pillar' | 'relight'
   | 'suSteal' | 'nianDefeat' | 'nianEscape' | 'redPacketLucky' | 'bless' | 'riddleOk' | 'riddleWrong'
-  | 'countdown' | 'newYear';
+  | 'countdown' | 'newYear' | 'bag' | 'finale' | 'firework';
 
 export interface SpringFxMessage {
   kind: SpringFxKind;
@@ -801,5 +891,6 @@ export interface SpringFxMessage {
   x2?: number;
   z2?: number;
   durationMs?: number;
+  radius?: number;
   text?: string;
 }

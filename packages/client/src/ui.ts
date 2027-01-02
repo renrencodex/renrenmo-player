@@ -53,6 +53,7 @@ const ADVANCED_ITEM_ICONS: readonly ItemId[] = [
 const BUILDING_MATERIAL_ICONS: Partial<Record<ItemId, ItemId>> = {
   mat_plank: 'wooden_bucket', mat_plaster: 'pouch', mat_stone: 'whetstone', mat_brick: 'iron_pot',
   mat_tile: 'old_book', mat_iron: 'chain', mat_glass: 'bottle', blueprint_ember: 'scroll', blueprint_spring: 'scroll',
+  blueprint_spring_garden: 'scroll', spring_firework: 'torch',
   quench_sand: 'pouch', unbind_voucher: 'scroll', dragon_soul_crystal: 'sealed_scroll',
 };
 
