@@ -4,7 +4,7 @@
 
 **《人人大陆·裂隙余烬》**（《人人大陆1》）是 [人人Codex 平台](https://renrencodex.com/) 开发的开源产品，主要用于技术交流和品牌推广。这是一款奇幻冒险 3D 网页 MMO 原型，采用 pnpm workspaces 单仓库，全部用 TypeScript 编写。
 
-项目目前处于原型阶段，当前游戏版本为 **v1.67.0**（工作区代码版本，线上版本以实际部署与游戏性能栏为准）。近期更新和老角色注意事项见[版本说明](docs/RELEASE_NOTES.md)。
+项目目前处于原型阶段，当前游戏版本为 **v1.68.0**（工作区代码版本，线上版本以实际部署与游戏性能栏为准）。近期更新和老角色注意事项见[版本说明](docs/RELEASE_NOTES.md)。
 
 > **文档入口：完整开发文档、新人阅读路线和全部功能文档见 [docs/README.md](docs/README.md)。**
 > 玩家规则速查：[玩家图鉴](docs/reference/player-catalog.md)；成长测算：[升级与装备成长](docs/reference/growth-balance.md)；故事设定：[主线设定](docs/reference/story-setting.md)与[故事全文](docs/reference/rift-embers.md)。
@@ -16,7 +16,7 @@
 - **角色与战斗**　四职业（战士/骑士/法师/游侠）各有资源、天赋路线、技能等级与 30 级终极技能；电脑支持鼠标走位与 WASD/方向键八种预设，支持鼠标技能格，手机支持竖屏点地与横屏双拇指。见[四职业](docs/features/characters/professions.md)、[天赋与技能](docs/features/characters/talents-and-skills.md)、[操作与镜头](docs/features/characters/controls-and-camera.md)。
 - **成长与装备**　30 级累计 79,170 经验；九装备位、职业散件、军衔套装、符文/宝石、铁匠强化；装备可跨职业穿戴但只生效基础攻防。见[装备与套装](docs/features/progression/equipment-and-sets.md)、[铁匠强化与宝石](docs/features/progression/enhancement-and-gems.md)。
 - **战斗内容**　七种野怪 + 4 只稀有精英 + 26 个网络梗怪刷新位、南三桥巨龙、仇恨与组队掉落分配、1v1 决斗场、裂隙前线与悬赏热度；世界地图按等级与物种标出怪物和稀有怪刷新倒计时。见[怪物系统](docs/features/combat/monsters.md)、[仇恨与掉落](docs/features/combat/threat-and-loot.md)、[PvP](docs/features/combat/pvp.md)。
-- **世界玩法**　昼夜与环境、传送阵、采集/林场/共享宝箱/营火、北二桥物资争夺、玩家营建、主线八章与委托、每周悬赏、每日任务与元旦活动。见[世界地图](docs/features/world/world-map.md)、[营地与交互](docs/features/world/camps-chests-and-interactions.md)、[玩家营建](docs/features/world/player-buildings.md)、[主线与委托](docs/features/quests/story-and-quests.md)。
+- **世界玩法**　昼夜与环境、传送阵、采集/林场/共享宝箱/营火、北二桥物资争夺、玩家营建、主线八章与委托、每周悬赏、每日任务、元旦活动与春节活动「年兽闹春」。见[世界地图](docs/features/world/world-map.md)、[营地与交互](docs/features/world/camps-chests-and-interactions.md)、[玩家营建](docs/features/world/player-buildings.md)、[主线与委托](docs/features/quests/story-and-quests.md)。
 - **经济与社交**　仓库、系统补给/回收、玩家市场与砍价、邮箱、悬赏平台、联盟、组队、聊天、军衔与军功。见[平台与邮箱总览](docs/features/economy/platforms.md)、[组队](docs/features/social/party.md)、[聊天](docs/features/social/chat.md)。
 - **技术与运维**　服务器权威 20Hz 模拟、共享规则、二进制快照与网关合批；浏览器 Three.js（默认 WebGL 2，可试 WebGPU）与离线素材/字库/音频流水线。见[架构](docs/overview/architecture.md)、[协议与存档](docs/overview/protocol-and-persistence.md)、[客户端渲染](docs/overview/client-rendering.md)、[部署运维](docs/overview/deployment-and-operations.md)。
 

@@ -16,17 +16,17 @@ export const NEWYEAR_DATE_RANGE = '2027-01-01 至 2027-01-03';
 export const NEWYEAR_ID = 'newyear2027';
 export const NEWYEAR_NAME = '岁启新元';
 
-export type FrameId = 'newyear';
-export type TitleId = 'newyear' | 'river';
+export type FrameId = 'newyear' | 'spring';
+export type TitleId = 'newyear' | 'river' | 'spring';
 export type MountId = 'newyear';
 /** 坐骑只提供移速加成；不参与攻击、防御、生命、法力、回复、掉落或经验计算。 */
 export const MOUNT_SPEED_FACTOR = 1.2;
 export const MOUNT_NAMES: Record<MountId, string> = { newyear: '岁焰瑞牛' };
 export const MOUNT_MODELS: Record<MountId, string> = { newyear: '/models/mount_newyear.glb' };
-export const FRAME_NAMES: Record<FrameId, string> = { newyear: '岁启金环' };
-export const TITLE_NAMES: Record<TitleId, string> = { newyear: '岁启新元', river: '河谷铭者' };
-export const FRAME_ASSETS: Record<FrameId, string> = { newyear: '/ui/newyear-frame.png' };
-export const TITLE_ASSETS: Record<TitleId, string | null> = { newyear: '/ui/newyear-title.png', river: null };
+export const FRAME_NAMES: Record<FrameId, string> = { newyear: '岁启金环', spring: '瑞狮迎春' };
+export const TITLE_NAMES: Record<TitleId, string> = { newyear: '岁启新元', river: '河谷铭者', spring: '驱年人' };
+export const FRAME_ASSETS: Record<FrameId, string> = { newyear: '/ui/newyear-frame.png', spring: '/ui/spring-frame.png' };
+export const TITLE_ASSETS: Record<TitleId, string | null> = { newyear: '/ui/newyear-title.png', river: null, spring: '/ui/spring-title.png' };
 
 export interface RewardItem {
   id: ItemId;
@@ -658,8 +658,10 @@ export function readMetaState(value: unknown, now = Date.now()): MetaState {
   const imprintClaimed = IMPRINT_MILESTONES.map((m) => m.points)
     .filter((points) => Array.isArray(input.imprintClaimed) && input.imprintClaimed.includes(points));
   const mounts = (Array.isArray(input.mounts) ? input.mounts : []).filter((id, i, list): id is MountId => id === 'newyear' && list.indexOf(id) === i);
-  const frames: FrameId[] = Array.isArray(input.frames) && input.frames.includes('newyear') ? ['newyear'] : (input.frame === 'newyear' ? ['newyear'] : []);
-  const titles: TitleId[] = (['newyear', 'river'] as const).filter((id) => Array.isArray(input.titles) && input.titles.includes(id));
+  const knownFrames: readonly FrameId[] = ['newyear', 'spring'];
+  const frames: FrameId[] = knownFrames.filter((id) => Array.isArray(input.frames) && input.frames.includes(id));
+  if (input.frame === 'newyear' || input.frame === 'spring') { if (!frames.includes(input.frame)) frames.push(input.frame); }
+  const titles: TitleId[] = (['newyear', 'river', 'spring'] as const).filter((id) => Array.isArray(input.titles) && input.titles.includes(id));
   const lastActiveDay = typeof input.lastActiveDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.lastActiveDay) ? input.lastActiveDay : '';
   const meta: MetaState = {
     counters: readCounters(input.counters),
@@ -668,15 +670,15 @@ export function readMetaState(value: unknown, now = Date.now()): MetaState {
     lastActiveDay,
     streakClaimed: DAILY_STREAK_MILESTONES.map((m) => m.day).filter((day) => Array.isArray(input.streakClaimed) && input.streakClaimed.includes(day)),
     achievements, imprintClaimed, frames, titles,
-    frame: input.frame === 'newyear' ? 'newyear' : null,
-    title: input.title === 'newyear' || input.title === 'river' ? input.title : null,
+    frame: input.frame === 'newyear' || input.frame === 'spring' ? input.frame : null,
+    title: input.title === 'newyear' || input.title === 'river' || input.title === 'spring' ? input.title : null,
     mounts,
     mount: input.mount === 'newyear' ? 'newyear' : null,
     monthly: readMonthlyState(input.monthly, now),
     daily: readDailyState(input.daily, now),
   };
   // 未解锁的外观不允许被旧档或伪造数据装备。
-  if (meta.frame && !frameUnlocked(meta)) meta.frame = null;
+  if (meta.frame && !frameUnlocked(meta, meta.frame)) meta.frame = null;
   if (meta.title && !titleUnlocked(meta, meta.title)) meta.title = null;
   if (meta.mount && !mountOwned(meta)) meta.mount = null;
   refreshStreak(meta, now);
@@ -692,8 +694,8 @@ export function readMonthlyState(value: unknown, now = Date.now()): MonthlyState
   return { month, weeks, claimed: input.claimed === true && weeks.length >= MONTHLY_GOAL_WEEKS };
 }
 
-export function frameUnlocked(meta: MetaState): boolean {
-  return meta.frames.includes('newyear');
+export function frameUnlocked(meta: MetaState, id: FrameId = 'newyear'): boolean {
+  return meta.frames.includes(id);
 }
 
 export function titleUnlocked(meta: MetaState, id: TitleId): boolean {

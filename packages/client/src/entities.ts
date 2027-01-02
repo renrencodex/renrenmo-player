@@ -103,6 +103,7 @@ export interface EntityViewInfo {
   appearance?: Appearance;
   level?: number;
   monsterKind?: MonsterKind;
+  eventKind?: 'nian' | 'su';
   effects?: ActiveEffect[];
 }
 
@@ -353,6 +354,14 @@ export class CharacterAssets {
     return () => { stopExact?.(); stopBase?.(); };
   }
 
+  cachedEventCreature(kind: 'nian' | 'su'): CharacterModel | null {
+    return this.ready.get(`monster_${kind}.glb`) ?? null;
+  }
+
+  watchEventCreature(kind: 'nian' | 'su', show: (model: CharacterModel) => void): () => void {
+    return this.watchFile(`monster_${kind}.glb`, model => { if (model) show(model); }) ?? (() => {});
+  }
+
   private watchFile(file: string, notify: (model: CharacterModel | null) => void): (() => void) | undefined {
     const cached = this.ready.get(file);
     if (cached) { notify(cached); return; }
@@ -504,6 +513,7 @@ export class EntityView {
   private readonly remotePlayer: boolean;
   private readonly npc: boolean;
   private readonly monsterKind?: MonsterKind;
+  private readonly eventKind?: 'nian' | 'su';
   private readonly creatureMaterials = new CreatureMaterials();
   private hpShown = NaN;
   private foreground = true;
@@ -666,6 +676,7 @@ export class EntityView {
     this.portrait = look.model;
     this.maxHp = info.maxHp;
     this.monsterKind = info.monsterKind;
+    this.eventKind = info.eventKind;
     this.baseName = info.name;
     this.level = info.level ?? 0;
 
@@ -788,6 +799,21 @@ export class EntityView {
     const revision = ++this.loadRevision;
     this.stopModelLoad?.();
     this.stopModelLoad = undefined;
+    if (this.eventKind) {
+      this.pendingCreature = null;
+      const ready = (model: CharacterModel) => {
+        if (revision !== this.loadRevision || this.disposed) return;
+        if (deferCreature && !this.model) this.pendingCreature = model;
+        else this.installCreature(model);
+      };
+      const cached = this.assets.cachedEventCreature(this.eventKind);
+      if (cached) ready(cached);
+      else {
+        this.installCreature(null);
+        this.stopModelLoad = this.assets.watchEventCreature(this.eventKind, ready);
+      }
+      return;
+    }
     if (this.monsterKind) {
       this.pendingCreature = null;
       const ready = (model: CharacterModel) => {
@@ -855,11 +881,13 @@ export class EntityView {
     this.clearOutfit();
     if (!source) {
       // 正式模型尚未到达时只保留名字和血条；不临时拼一个程序化怪物。
-      this.height = this.monsterKind === 'ancientDragon' ? 4.8 : FALLBACK_HEIGHT;
+      this.height = this.monsterKind === 'ancientDragon' ? 4.8 : this.eventKind === 'nian' ? 3.6 : FALLBACK_HEIGHT;
       return;
     }
     const model = cloneSkinned(source.scene);
-    const look = creatureLook(this.monsterKind!, this.level);
+    const look = this.eventKind
+      ? { level: 0, scale: this.eventKind === 'nian' ? 1.15 : 1.0 }
+      : creatureLook(this.monsterKind!, this.level);
     model.scale.multiplyScalar(look.scale);
     this.height = source.height * look.scale;
     // 一个等级的多种网格常共用同一材质；每个实体只复制一份，受击闪烁和距离细节也只需更新一次。
@@ -871,7 +899,7 @@ export class EntityView {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       // 通用人物包围球只覆盖人形动作，巨龙的翼展和尾巴远大于它；场上只有一只，关闭裁剪更稳妥。
-      if (this.monsterKind === 'ancientDragon') mesh.frustumCulled = false;
+      if (this.monsterKind === 'ancientDragon' || this.eventKind === 'nian') mesh.frustumCulled = false;
       const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const copies = materials.map((material) => {
         let copy = copiesBySource.get(material);
@@ -900,8 +928,8 @@ export class EntityView {
     this.model = model;
     const programs = this.reflections?.surfaces.programs;
     if (programs) {
-      if (!look.tone) queueCreatureTone(programs, model, creatureLook(this.monsterKind!, Infinity));
-      this.creatureMaterials.queuePrograms(programs, `monster-${this.monsterKind}-${+!!look.tone}`, model);
+      if (!this.eventKind && !look.tone) queueCreatureTone(programs, model, creatureLook(this.monsterKind!, Infinity));
+      this.creatureMaterials.queuePrograms(programs, `monster-${this.eventKind ?? this.monsterKind}-${+!!look.tone}`, model);
     }
     const mixer = new THREE.AnimationMixer(model);
     this.mixer = mixer;
@@ -1309,9 +1337,9 @@ export class EntityView {
     const badge = document.createElement('span');
     badge.className = `name-title-badge name-title-${title}`;
     badge.title = TITLE_NAMES[title];
-    if (title === 'newyear') {
+    if (title === 'newyear' || title === 'spring') {
       const img = document.createElement('img');
-      img.src = `${import.meta.env.BASE_URL}ui/newyear-title.png`;
+      img.src = `${import.meta.env.BASE_URL}ui/${title}-title.png`;
       img.alt = TITLE_NAMES[title];
       img.draggable = false;
       badge.append(img);

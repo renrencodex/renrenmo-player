@@ -4,8 +4,8 @@
 
 | 常量 | 位置 | 当前值 | 何时递增 |
 | --- | --- | ---: | --- |
-| `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.67.0 | 每次发布新版本（小版本递增） |
-| `GAME_PROTOCOL_VERSION` | 同上 | 63 | 客户端/服务端消息或快照编码不兼容时 |
+| `GAME_VERSION` | `packages/shared/src/constants.ts` | 1.68.0 | 每次发布新版本（小版本递增） |
+| `GAME_PROTOCOL_VERSION` | 同上 | 64 | 客户端/服务端消息或快照编码不兼容时 |
 | `SNAPSHOT_VERSION` | 同上 | 3 | 二进制快照结构变化时 |
 | `MAP_LAYOUT_VERSION` | 同上 | 21 | 地图生成、障碍、交互点布局变化时 |
 | `CHEST_LAYOUT_VERSION` | 同上 | 8 | 宝箱布局变化时；只增加无阻挡剧情点不改它 |
@@ -25,7 +25,7 @@
 - 移动与战斗：`moveTo`、`moveStopped`、`target`、`attack`、`skill`、`cancelCast`、`combatMotion`、`hit`、`heal`、`attackMiss`、`threatState`、`monsterCast`、`monsterZone`、`monsterState`、`monsterTarget`。
 - 物品与装备：`inv`、`equip`、`unequip`、`use`、`discard`、`buy`、`sell`、`firearmState`、`reloadPose`、`equipment`、`attributeState`；`inv` 可携带 `equipmentAffixes`、`equipmentBonus`、`equipmentEnhance`、`equipmentBlessing`、`equipmentSockets`、`equipmentGems`、`equipmentAwaken`、`weaponGem` 与 `runes`；装备强化协议含保护模式/祝福值和 `enhanceInherit`；地面掉落 `DropInfo` 携带词条、随机词条、强化、祝福、额外开孔、全部宝石与觉醒；符文/开孔/觉醒/洗练预览/解绑使用 `runeCraft`、`runeMerge`、`runeOpen`、`awakenItem`、`bonusInject`、`bonusReforge`、`bonusReforgePreview`、`bonusResolve`、`dismantleItem`、`unbindStack` 以及 `bonusPreview`、`awakenResult` 等回执。
 - 职业与成长：`talentState`、`talentError`、`learnTalent`、`autoLearnTalents`、`resetTalents`、`applySkillPlan`、`ultimate`、`skillLevelState`、`skillLevelError`、`rageState`、`holyState`、`arcaneState`、`ultimateState`、`ultimateError`、`reviveChannel`、`revived`。
-- 任务、活动与平台：`quests`、`storyAccept`、`storyInspect`、`storyClaim`、`weekly`、`weeklyRefresh`、`festival`、`mount`、`platform`、`market`、`bounty`、`alliance`、`mail` 及对应 `*State` / `*Error` / `*Notice`。其中 `market` 的 `sellSystemBatch` 一次提交多格系统回收，服务端在同一事务中校验全部格子，任一格变化或合计金币超限时整批拒绝；单格 `sellSystem` 保留兼容。
+- 任务、活动与平台：`quests`、`storyAccept`、`storyInspect`、`storyClaim`、`weekly`、`weeklyRefresh`、`festival`、`mount`、`spring`、`platform`、`market`、`bounty`、`alliance`、`mail` 及对应 `*State` / `*Error` / `*Notice`。v64 新增春节 `spring` 客户端消息（`riddle`、`bless`、`redPacket`、`shop`、`cracker`、`lantern`）与服务端 `springError`、`springEvent`、`springSelf`、`springFx`、`springNotice`；活动进度保存在 `quests` JSON 的 `spring` 字段，不新增数据库迁移，`CharacterInfo` 增加可选 `eventKind` 标识年兽与祟。其中 `market` 的 `sellSystemBatch` 一次提交多格系统回收，服务端在同一事务中校验全部格子，任一格变化或合计金币超限时整批拒绝；单格 `sellSystem` 保留兼容。
 - 社交：`chatSend`、`chatMessage`、`chatError`、`systemNotice`，以及组队的 `partyCreate`、`partyInvite`、`partyReply`、`partyState` 等。
 - PvP/活动：`duelInvite`、`duelReply`、`duelCancel`、`duelSurrender`、`arena`、`pvpShop`、`pvpState`、`pvpNotice`、`militaryBoard`、`militaryCraft`、`claimMilitary`。
 - 采集与场景：`interact`、`campAction`、`smith`、`enhance`、`workPose`、`restPose`、`mines`、`forest`、`teleport`、`teleported`、`teleportError`；`gemAction` 合成/分解宝石。
@@ -60,7 +60,7 @@
 
 ## 5. 存档与本地状态
 
-- 存档结构主要在 `shared/src/bag.ts`、`items.ts`、`runes.ts`、`talents.ts`、`weekly.ts`、`festival.ts`、`platforms.ts` 的 `read*` 清洗函数中读取与校验，再写入数据库 JSONB 或字段。
+- 存档结构主要在 `shared/src/bag.ts`、`items.ts`、`runes.ts`、`talents.ts`、`weekly.ts`、`festival.ts`、`springFestival.ts`、`platforms.ts` 的 `read*` 清洗函数中读取与校验，再写入数据库 JSONB 或字段。
 - 客户端本地状态（按角色/浏览器保存，不跨设备）：设置 `mmo25d.settings.*`、鼠标技能格 `renrenmmo:mouseskills:v1:<角色名>`、快捷栏绑定、待确认操作图示标记等；服务端数据始终为准。
 - 领取/掉落/强化/符文/龙装/宝藏等在数据库确认后才发布；断线重连以服务器存档为准，不重放旧操作。
 

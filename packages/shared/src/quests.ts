@@ -15,6 +15,8 @@ import { PATROL_SITE_IDS, SUPPLY_ITEMS, readWeeklyState, weeklySnapshot } from '
 import type { PatrolSiteId, WeeklySnapshot, WeeklyState } from './weekly';
 import { readMetaState, readNewYearState } from './festival';
 import type { MetaState, NewYearState } from './festival';
+import { readSpringState } from './springFestival';
+import type { SpringFestivalState } from './springFestival';
 
 export const QUEST_INTERACTION_RANGE = 3;
 export const CLIENT_QUEST_INTERACTION_RANGE = 2.5;
@@ -114,6 +116,8 @@ export interface QuestState {
   meta: MetaState;
   /** 元旦「岁启新元」活动进度。与任务 JSON 一起落库，不需要额外迁移列。 */
   newyear: NewYearState;
+  /** 春节「年兽闹春」活动进度；与任务 JSON 一起落库。 */
+  spring: SpringFestivalState;
 }
 
 export interface QuestSnapshot extends Omit<QuestState, 'weekly' | 'rewardVersion' | 'xpRemainder' | 'legacyStory'> {
@@ -179,7 +183,8 @@ export function readQuestState(value: unknown, level: number, now = Date.now()):
     storyChapter, storyCount, storyVersion: 1, storyAccepted, storyClues,
     contractRevisions, contractLevels, contractVariants, active,
     weekly: readWeeklyState(input.weekly, level, now, upgrade),
-    meta: readMetaState(input.meta, now), newyear: readNewYearState(input.newyear, now) };
+    meta: readMetaState(input.meta, now), newyear: readNewYearState(input.newyear, now),
+    spring: readSpringState(input.spring, now) };
 }
 
 export function storyReady(state: Pick<QuestState, 'storyChapter' | 'storyCount' | 'storyAccepted' | 'storyClues'>): boolean {

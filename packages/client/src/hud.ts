@@ -13,6 +13,7 @@ import {
 } from '@mmo/shared';
 import type {
   AffixMap, AvatarModel, AwakenMap, Bag, BlessingMap, BonusMap, CharacterProfile, EnhanceMap, Equipment, EquipSlot, Faction, FirearmState, GameMap, GemId, GemMap, Inventory, ItemId, MapMonsterMark, MonsterKind, NewyearPhase, Point, PvpStateView, SkillId, SkillState, SocketMap,
+  SpringEventView, SpringSelfView,
   PartyRecruitApplicant, PartyRecruitPost, PartyState, TeleportQuestState, WorldObject,
 } from '@mmo/shared';
 import type { CharacterAssets } from './entities';
@@ -107,17 +108,19 @@ class UnitFrame {
   }
 
   setStyle(frame?: FrameId | null, title?: TitleId | null): void {
-    this.frameOverlay.hidden = frame !== 'newyear';
+    const frameShown = frame === 'newyear' || frame === 'spring';
+    this.frameOverlay.hidden = !frameShown;
     this.frameOverlay.classList.toggle('newyear', frame === 'newyear');
+    this.frameOverlay.classList.toggle('spring', frame === 'spring');
     this.title.className = 'unit-title';
     this.title.replaceChildren();
-    if (title === 'newyear') {
+    if (title === 'newyear' || title === 'spring') {
       const img = document.createElement('img');
-      img.src = `${import.meta.env.BASE_URL}ui/newyear-title.png`;
-      img.alt = TITLE_NAMES.newyear;
+      img.src = `${import.meta.env.BASE_URL}ui/${title}-title.png`;
+      img.alt = TITLE_NAMES[title];
       img.draggable = false;
       this.title.append(img);
-      this.title.classList.add('newyear');
+      this.title.classList.add(title);
       this.title.hidden = false;
     } else if (title === 'river') {
       this.title.textContent = TITLE_NAMES.river;
@@ -296,7 +299,9 @@ export class Hud {
   onFestival: (() => void) | null = null;
   onDaily: (() => void) | null = null;
   onPlatform: ((page: 'bounty' | 'market' | 'alliance' | 'mail') => void) | null = null;
-  onSelectFrame: ((on: boolean) => void) | null = null;
+  onSelectFrame: ((frame: FrameId | null) => void) | null = null;
+  onSpring: (() => void) | null = null;
+  onSpringCracker: (() => void) | null = null;
   onSelectTitle: ((title: TitleId | null) => void) | null = null;
   onMount: ((on: boolean) => void) | null = null;
   onEquip: ((item: ItemId, index: number, requestId: number) => boolean) | null = null;
@@ -382,6 +387,7 @@ export class Hud {
   private readonly bagButton = document.createElement('button');
   private readonly dailyButton = document.createElement('button');
   private readonly festivalButton = document.createElement('button');
+  private readonly springButton = document.createElement('button');
   private readonly pvpButton = document.createElement('button');
   private readonly pvpTitle = uiText('hud-pvp-title', '裂隙前线');
   private readonly pvpCompact = uiText('hud-pvp-compact', '裂隙前线');
@@ -398,6 +404,11 @@ export class Hud {
   private lastFrontKey = '';
   private frontRevealTimer: ReturnType<typeof setTimeout> | null = null;
   private festivalReady = false;
+  private springReady = false;
+  private springActive = false;
+  private springEvent: SpringEventView | null = null;
+  private springSelf: SpringSelfView | null = null;
+  private springBuffExpiresAt = 0;
   private dailyNotice = false;
   private festivalPhase: NewyearPhase = 'before';
   private readonly bountyButton = document.createElement('button');
@@ -413,6 +424,15 @@ export class Hud {
   private readonly boss = document.createElement('section');
   private readonly bossName = uiText('boss-status-name', '');
   private readonly bossText = uiText('boss-status-text', '');
+  private readonly springHud = document.createElement('section');
+  private readonly springBoss = document.createElement('div');
+  private readonly springBossName = uiText('spring-boss-name', '');
+  private readonly springBossBar = document.createElement('div');
+  private springBossFill!: HTMLElement;
+  private readonly springBossText = uiText('spring-boss-text', '');
+  private readonly springLanterns = document.createElement('div');
+  private readonly springBuffChip = uiText('spring-buff-chip', '');
+  private readonly springCrackerButton = document.createElement('button');
   private frames = 0;
   private lastUpdate = 0;
   private currentHp = 0;
@@ -619,6 +639,39 @@ export class Hud {
     hangingPlaque(this.festivalButton, 'hud-festival', '岁启新元', 'festival-panel', '查看岁启新元活动');
     this.festivalButton.addEventListener('click', () => this.onFestival?.());
     this.setFestivalPhase('before');
+    hangingPlaque(this.springButton, 'hud-spring', '年兽闹春', 'spring-panel', '打开年兽闹春春节活动');
+    this.springButton.addEventListener('click', () => this.onSpring?.());
+    this.springButton.hidden = true;
+    // 春节活动 HUD：年兽首领栏、爆竹按钮和新春纳福倒计时。
+    this.springHud.className = 'spring-hud';
+    this.springHud.hidden = true;
+    this.springHud.append(this.springBoss, this.springBuffChip, this.springCrackerButton);
+    this.springBoss.hidden = true;
+    this.springBoss.className = 'spring-boss-status';
+    this.springBoss.append(this.springBossName, this.springBossBar, this.springBossText, this.springLanterns);
+    const bossFill = document.createElement('span');
+    bossFill.className = 'unit-health-fill';
+    this.springBossFill = bossFill;
+    this.springBossBar.append(bossFill);
+    this.springBossBar.className = 'unit-health spring-boss-bar';
+    this.springBossBar.setAttribute('role', 'meter');
+    this.springBossBar.setAttribute('aria-label', '年兽生命与年气');
+    this.springBossName.className = 'spring-boss-name';
+    this.springBossText.className = 'spring-boss-text';
+    this.springLanterns.className = 'spring-lanterns';
+    for (let i = 0; i < 4; i++) {
+      const lamp = document.createElement('span');
+      lamp.className = 'spring-lantern';
+      this.springLanterns.append(lamp);
+    }
+    this.springBuffChip.className = 'spring-buff-chip';
+    this.springBuffChip.hidden = true;
+    this.springCrackerButton.type = 'button';
+    this.springCrackerButton.className = 'spring-cracker-btn';
+    this.springCrackerButton.hidden = true;
+    this.springCrackerButton.title = '投掷爆竹（消耗 1 枚，优先命中当前锁定目标或最近年兽/祟）';
+    this.springCrackerButton.addEventListener('click', () => this.onSpringCracker?.());
+    (this.springHud as HTMLElement).dataset.spring = '';
     this.pvpButton.type = 'button';
     this.pvpButton.className = 'hud-button hud-frontline';
     this.pvpButton.title = '打开对战面板（前线、决斗场与战功商店）';
@@ -664,7 +717,7 @@ export class Hud {
       this.onBeforePanelOpen?.();
       this.actionBar.openEditor(0);
     };
-    this.menu.onSelectFrame = on => this.onSelectFrame?.(on);
+    this.menu.onSelectFrame = frame => this.onSelectFrame?.(frame);
     this.menu.onSelectTitle = title => this.onSelectTitle?.(title);
     this.menu.onMount = on => this.onMount?.(on);
 
@@ -775,7 +828,7 @@ export class Hud {
     this.interactionPrompt.className = 'world-interaction';
     this.interactionPrompt.hidden = true;
     el.replaceChildren(frames, this.party.element, this.boss, this.duel.element, this.setStatus.element, this.minimap.element,
-      this.dailyButton, this.festivalButton, this.pvpButton, this.quest, panelLayer, bottom, this.actionBar.editor, this.mouseSkills.editor, this.interactionPrompt);
+      this.dailyButton, this.festivalButton, this.springButton, this.springHud, this.pvpButton, this.quest, panelLayer, bottom, this.actionBar.editor, this.mouseSkills.editor, this.interactionPrompt);
     new PartyLayout(el, this.party.element);
     new QuestTrackerLayout(el, this.quest, this.interactionPrompt);
     new ResizeObserver(() => this.syncHudWidth()).observe(bottom);
@@ -937,6 +990,71 @@ export class Hud {
       : phase === 'active' ? '打开岁启新元元旦活动' : '岁启新元活动已结束';
     this.festivalButton.setAttribute('aria-label', phase === 'before' ? '查看岁启新元活动开启倒计时' : '打开岁启新元元旦活动');
     this.festivalButton.classList.toggle('notice', this.festivalReady && phase === 'active');
+  }
+  setSpringNotice(ready: boolean): void {
+    if (this.springReady === ready) return;
+    this.springReady = ready;
+    this.springButton.classList.toggle('notice', ready && this.springActive);
+  }
+  setSpringPhase(active: boolean): void {
+    this.springActive = active;
+    this.springButton.hidden = !active;
+    this.springButton.dataset.phase = active ? 'active' : 'ended';
+    this.springButton.title = active ? '打开年兽闹春春节活动' : '年兽闹春活动尚未开启或已结束';
+    this.springButton.setAttribute('aria-label', this.springButton.title);
+    this.springButton.classList.toggle('notice', this.springReady && active);
+    if (!active) {
+      this.springEvent = null;
+      this.springSelf = null;
+      this.springHud.hidden = true;
+      this.springBoss.hidden = true;
+      this.springCrackerButton.hidden = true;
+      this.springBuffChip.hidden = true;
+    }
+  }
+  setSpringEvent(event: SpringEventView | null): void {
+    this.springEvent = event;
+    this.updateSpringHud();
+  }
+  setSpringSelf(self: SpringSelfView | null): void {
+    this.springSelf = self;
+    this.springBuffExpiresAt = self && self.buffRemainingMs > 0 ? performance.now() + self.buffRemainingMs : 0;
+    this.updateSpringHud();
+  }
+  private updateSpringHud(): void {
+    const event = this.springEvent;
+    const active = !!event?.active;
+    this.springHud.hidden = !(active || this.springBuffExpiresAt > 0 || this.springSelf?.inArena);
+    this.springBoss.hidden = !active;
+    if (event && active) {
+      const percent = event.maxHp > 0 ? Math.max(0, Math.min(1, event.hp / event.maxHp)) : 0;
+      updateMeterFill(this.springBossFill, Math.round(percent * 100) / 100);
+      const lamps = event.lanterns.map((lit, index) => {
+        const el = this.springLanterns.children[index] as HTMLElement | undefined;
+        el?.classList.toggle('lit', lit);
+        return lit ? '亮' : '灭';
+      }).join('');
+      const modifierName = event.modifier ? ({ greedy: '贪食', manySu: '多祟', thickHide: '厚皮' } as const)[event.modifier] : '';
+      updateText(this.springBossName, `年兽 · 第 ${event.phase} 阶段${modifierName ? ` · ${modifierName}` : ''}`);
+      const state = event.escaping ? `逃跑中 ${Math.ceil(event.escapeInMs / 1000)} 秒`
+        : event.swallowInMs > 0 ? `吞福读条 ${Math.ceil(event.swallowInMs / 1000)} 秒！用爆竹打断`
+          : event.staggerInMs > 0 ? `硬直 ${Math.ceil(event.staggerInMs / 1000)} 秒`
+            : `年气 ${event.shield}/${event.maxShield} · 长明灯 ${lamps}`;
+      updateText(this.springBossText, `${state} · 剩余 ${Math.ceil(event.endsInMs / 1000)} 秒`);
+    }
+    const self = this.springSelf;
+    if (self && active) {
+      this.springCrackerButton.hidden = !self.inArena;
+      this.springCrackerButton.disabled = self.charges <= 0;
+      this.springCrackerButton.textContent = `爆竹 ${self.charges}/${self.maxCharges}${self.carryingWick ? ' · 灯芯' : ''}`;
+    } else this.springCrackerButton.hidden = true;
+    const buffLeft = Math.max(0, this.springBuffExpiresAt - performance.now());
+    this.springBuffChip.hidden = buffLeft <= 0;
+    if (buffLeft > 0) {
+      const sec = Math.ceil(buffLeft / 1000);
+      const text = `新春纳福 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      if (this.springBuffChip.textContent !== text) updateText(this.springBuffChip, text);
+    }
   }
   /** 邮箱未读/未领红点：有未读显示封数，只有未领附件时显示感叹号。 */
   setMailBadge(unread: number, unclaimed: number): void {
@@ -1619,6 +1737,7 @@ export class Hud {
 
   /** 地图自己节流重绘，诊断文字每半秒更新。 */
   frame(now: number, data: HudData): void {
+    this.updateSpringHud();
     this.targetMenu.update();
     this.updatePvpPanel(data.serverNow ?? now);
     this.setStatus.update(now, data.serverNow ?? now);

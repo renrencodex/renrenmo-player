@@ -48,6 +48,11 @@ export const BUILDING_BLUEPRINTS = {
     name: '余烬大屋',
     limited: true,
   },
+  spring: {
+    id: 'spring',
+    name: '灯火归桥',
+    limited: true,
+  },
 } as const satisfies Record<string, BuildingBlueprintDef>;
 
 export type BuildingBlueprintId = keyof typeof BUILDING_BLUEPRINTS;
@@ -207,6 +212,21 @@ export const BUILDING_PARTS = {
   },
   ember_banner: {
     id: 'ember_banner', name: '余烬挂件', blueprint: 'ember', category: 'decor', shape: 'banner',
+    size: [1, 2, 1], movement: false, sight: false,
+    materials: ['wood'], units: 2,
+  },
+  spring_lantern: {
+    id: 'spring_lantern', name: '红灯笼', blueprint: 'spring', category: 'decor', shape: 'lamp',
+    size: [1, 1, 1], movement: false, sight: false,
+    materials: ['iron'], units: 2, extra: { glass: 2 },
+  },
+  spring_fu: {
+    id: 'spring_fu', name: '福字牌', blueprint: 'spring', category: 'decor', shape: 'sign',
+    size: [1, 1, 1], movement: false, sight: false,
+    materials: ['wood'], units: 2,
+  },
+  spring_couplet: {
+    id: 'spring_couplet', name: '春联挂幅', blueprint: 'spring', category: 'decor', shape: 'banner',
     size: [1, 2, 1], movement: false, sight: false,
     materials: ['wood'], units: 2,
   },

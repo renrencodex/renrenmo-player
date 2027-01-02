@@ -1,9 +1,10 @@
 import { MilitaryPanel } from './militaryPanel';
 import { PvpPanel } from './pvpPanel';
 import { FestivalPanel } from './festivalPanel';
+import { SpringPanel } from './springPanel';
 import { DailyPanel } from './dailyPanel';
 import { PlatformPanel } from './platformPanel';
-import { FESTIVAL_ERRORS, MOUNT_SPEED_FACTOR, RUNE_IDS, runeName, parseRuneId, killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
+import { FESTIVAL_ERRORS, SPRING_ERRORS, MOUNT_SPEED_FACTOR, RUNE_IDS, runeName, parseRuneId, killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { SkillRangePreview } from './skillRangePreview';
@@ -77,6 +78,8 @@ import type {
   QuestSnapshot,
   RunePouch,
   ServerMsg,
+  SpringEventView,
+  SpringSelfView,
   SkillHitFx,
   TitleId,
   Village,
@@ -349,9 +352,12 @@ export class Game {
   private readonly military: MilitaryPanel;
   private readonly pvpPanel: PvpPanel;
   private readonly festival: FestivalPanel;
+  private readonly spring: SpringPanel;
   private readonly daily: DailyPanel;
   private readonly platform: PlatformPanel;
   private festivalWorldSparks = 0;
+  private springEvent: SpringEventView | null = null;
+  private springSelf: SpringSelfView | null = null;
   private selfFrame: FrameId | null = null;
   private selfTitle: TitleId | null = null;
   private selfMount: MountId | null = null;
@@ -449,6 +455,10 @@ export class Game {
     }
     profile?.mark('world');
     this.soundtrack = new ValleyAudio(map,this.villages,this.dragonPoint);
+    if (this.world.springFestival) {
+      this.world.springFestival.onAction = (op, a, b) => { net.send({ t: 'spring', op, ...(a === undefined ? {} : { a }), ...(b === undefined ? {} : { b }) }); };
+      this.world.springFestival.onNotice = text => this.interactions.notify(text);
+    }
     this.world.footprints.onStep = (x, z, boots, landing) => {
       this.footfall = { cue: stepCue(map, x, z, boots), landing };
     };
@@ -518,13 +528,22 @@ export class Game {
     this.festival.onPhase = phase => hud.setFestivalPhase(phase);
     this.festival.syncNow();
     hud.onFestival = () => this.festival.show();
+    this.spring = new SpringPanel(hud, msg => net.send(msg), () => this.questState, () => this.springEvent, () => this.springSelf, () => Date.now());
+    this.spring.onBadge = ready => hud.setSpringNotice(ready);
+    this.spring.onPhase = active => hud.setSpringPhase(active);
+    this.spring.syncNow();
+    hud.onSpring = () => this.spring.show();
+    hud.onSpringCracker = () => {
+      if (this.selfDead) return;
+      net.send({ t: 'spring', op: 'cracker', a: this.selectedId || 0 });
+    };
     this.daily = new DailyPanel(hud, msg => net.send(msg), () => this.questState);
     this.daily.onBadge = ready => hud.setDailyNotice(ready);
     hud.onDaily = () => this.daily.show();
     this.platform = new PlatformPanel(hud, msg => net.send(msg), () => this.lastBag);
     hud.onPlatform = page => this.platform.show(page);
-    hud.onSelectFrame = on => net.send({ t: 'festival', op: 'selectFrame', a: on ? 1 : 0 });
-    hud.onSelectTitle = title => net.send({ t: 'festival', op: 'selectTitle', a: title === 'newyear' ? 1 : title === 'river' ? 2 : 0 });
+    hud.onSelectFrame = frame => net.send({ t: 'festival', op: 'selectFrame', a: frame === 'newyear' ? 1 : frame === 'spring' ? 2 : 0 });
+    hud.onSelectTitle = title => net.send({ t: 'festival', op: 'selectTitle', a: title === 'newyear' ? 1 : title === 'river' ? 2 : title === 'spring' ? 3 : 0 });
     hud.onMount = on => net.send({ t: 'mount', on });
     this.interactions.onRelicBagReady = () => {
       if (this.relics.carriedUntil) this.showCarrier(this.selfId,this.relics.carriedUntil);
@@ -854,6 +873,47 @@ export class Game {
         else this.interactions.notify(text);
         break;
       }
+      case 'springError': {
+        const text = SPRING_ERRORS[msg.reason] ?? '操作没有成功。';
+        if (this.spring?.open) this.spring.error(msg.reason);
+        else this.interactions.notify(text);
+        break;
+      }
+      case 'springEvent':
+        this.springEvent = msg.event;
+        this.world.springFestival?.setEvent(msg.event);
+        this.hud.setSpringEvent(msg.event);
+        this.spring?.setEvent(msg.event);
+        break;
+      case 'springSelf':
+        this.springSelf = msg.self;
+        this.hud.setSpringSelf(msg.self);
+        this.spring?.setSelf(msg.self);
+        break;
+      case 'springNotice':
+        if (this.spring?.open) this.spring.notice(msg.text);
+        else this.interactions.notify(msg.text);
+        break;
+      case 'springFx': {
+        const fx = msg.fx;
+        if (fx.text) this.floating.spawn(fx.x, 2.4, fx.z, fx.text, 'spring-fx-text');
+        const cue: Cue = fx.kind === 'cracker' || fx.kind === 'swallowBreak' ? 'burst'
+          : fx.kind === 'shieldBreak' || fx.kind === 'suSteal' ? 'shieldBreak'
+            : fx.kind === 'ground' || fx.kind === 'pillar' ? 'slam'
+              : fx.kind === 'charge' ? 'charge'
+                : fx.kind === 'relight' ? 'chestUnlock'
+                  : fx.kind === 'nianDefeat' || fx.kind === 'nianEscape' || fx.kind === 'swallow' ? 'roar'
+                    : fx.kind === 'redPacketLucky' || fx.kind === 'newYear' ? 'rare'
+                      : fx.kind === 'riddleOk' ? 'discover' : 'click';
+        this.playAt(cue, fx.x, fx.z, false);
+        if (fx.kind === 'countdown' || fx.kind === 'newYear') {
+          if (fx.text) {
+            if (this.spring?.open) this.spring.notice(fx.text);
+            else this.interactions.notify(fx.text, undefined, fx.kind === 'newYear');
+          }
+        }
+        break;
+      }
       case 'marketState': this.platform?.setMarket(msg.state); break;
       case 'bountyState': this.platform?.setBounty(msg.state); break;
       case 'allianceState': this.platform?.setAlliance(msg.state); break;
@@ -1178,6 +1238,8 @@ export class Game {
         this.questState = msg.state;
         this.quest?.setState(msg.state);
         this.festival?.setState(msg.state);
+        this.spring?.setState(msg.state);
+        this.world?.springFestival?.setState(msg.state);
         this.daily?.setState(msg.state);
         const frame = msg.state.meta.frame, title = msg.state.meta.title;
         if (frame !== this.selfFrame || title !== this.selfTitle) {
@@ -1488,6 +1550,8 @@ export class Game {
     this.hud.onEditAppearance = null;
     this.hud.onMilitary = undefined;
     this.hud.onFestival = null;
+    this.hud.onSpring = null;
+    this.hud.onSpringCracker = null;
     this.hud.onDaily = null;
     this.hud.onPlatform = null;
     this.hud.onSelectFrame = null;
@@ -1495,7 +1559,12 @@ export class Game {
     this.hud.onMount = null;
     this.military.dispose();
     this.festival?.dispose();
+    this.spring?.dispose();
     this.daily?.dispose();
+    this.springEvent = null;
+    this.springSelf = null;
+    this.world?.springFestival?.setEvent(null);
+    this.world?.springFestival?.setState(null);
     this.hud.setDailyNotice(false);
     this.platform?.dispose();
     this.lastBag = null;
@@ -1646,9 +1715,11 @@ export class Game {
         faction: info.faction,
         x: info.x,
         z: info.z,
-        combatRadius: info.monsterKind === 'ancientDragon'
-          ? ANCIENT_DRAGON.combatRadius
-          : info.monsterKind ? MONSTERS[info.monsterKind].combatRadius : 0,
+        combatRadius: info.eventKind === 'nian' ? 2.4
+          : info.eventKind === 'su' ? 0.5
+            : info.monsterKind === 'ancientDragon'
+              ? ANCIENT_DRAGON.combatRadius
+              : info.monsterKind ? MONSTERS[info.monsterKind].combatRadius : 0,
         monsterKind: info.monsterKind,
         combatTargetId: info.combatTargetId,
       };
@@ -2823,7 +2894,9 @@ export class Game {
     const picked = pickEntity(candidates, px, py) || label?.id || vein?.id || 0;
     if (picked) return picked;
     // 主城限时年俗物件（灯谜牌、祈福牌）在点空地时生效。
-    return this.world?.newyearCity?.pickAt(px, py, camera, width, height, touch) ?? 0;
+    const newyearPick = this.world?.newyearCity?.pickAt(px, py, camera, width, height, touch) ?? 0;
+    if (newyearPick) return newyearPick;
+    return this.world?.springFestival?.pickAt(px, py, camera, width, height, touch) ?? 0;
   }
 
   /** 按下时先看有没有点中怪物或地上的物品。px、py 是相对画布左上角的像素坐标。 */
@@ -2843,6 +2916,7 @@ export class Game {
       return true;
     }
     if (this.world?.newyearCity?.interact(id)) return true;
+    if (this.world?.springFestival?.interact(id)) return true;
     this.quest?.interrupt();
     if (this.relics.select(id)) return true;
     this.relics.interrupt();

@@ -952,3 +952,11 @@
 物品属性与价格、商店库存、胸甲和头盔外观分别见[物品定义](../../packages/shared/src/items.ts)、[商店规则](../../packages/shared/src/shop.ts)和[装备模型映射](../../packages/client/src/equipmentModels.ts)。军装 2／4／6 件和拾荒者 3／5 件效果见[套装规则](../../packages/shared/src/sets.ts)。掉落、用药和战技结算见[游戏世界](../../packages/server/src/world.ts)、[战技与成长](../../packages/shared/src/progression.ts)和[巨龙奖励](../../packages/server/src/dragonChallenge.ts)。
 
 人物造型、怪物栖息地与分级外观分别见[人物造型目录](../../packages/shared/src/avatarCatalog.ts)、[怪物规则](../../packages/shared/src/monsters.ts)、[怪物分布](../../packages/server/src/monsterSpawns.ts)和[怪物外观](../../packages/client/src/creatureLooks.json)。宝箱、铁匠与地图物件见[交互和配方](../../packages/shared/src/interactions.ts)及[地图物件](../../packages/shared/src/worldObjects.ts)。模型来源和素材包说明见[项目素材清单](../overview/materials-pipeline.md)。
+
+## 春节活动「年兽闹春」
+
+- 活动期按农历换算：2027 年 1 月 30 日至 2 月 21 日（预热备年 / 高潮驱年 / 收尾元宵）。每晚 21:15 迎炬门外年兽，除夕 23:30 守岁场，元宵收官场。
+- 年兽：120,000 生命，三阶段年气护盾 80/100/120，未破盾减伤 70%，破盾硬直 15 秒；爆竹场内最多 3 枚、每 5 秒恢复 1 枚，破气 12/发、对祟 300 伤害；残血逃跑需 20 秒内用爆竹拖住击退。
+- 贡献达标 600 且近 60 秒有行为：击退 80 年货（大捷再 +20）、60 金币、120 经验、30 分钟「新春纳福」；遁走 48 年货；前三额外 40 年货与精铁矿 ×2。
+- 庙会：灯谜每题 20 年货（三题全对额外 20 并刷新增益）、每日福灯 10 年货、舞狮采青每日最多 20 年货、红包灯笼每次 18–88 年货（三个节庆日共最多 9 次）。
+- 「新春纳福」：最大生命 +15、对怪物伤害 +1%，持续 30 分钟，可重复刷新；年货商店兑换瑞狮迎春头像框 300、驱年人称号 300、灯火归桥图纸 600、年夜饭 20 与高级材料。详见[春节活动「年兽闹春」](../features/quests/spring-festival.md)。

@@ -190,6 +190,18 @@ import {
 import type { FestivalErrorReason, FestivalOp, FestivalReward } from '@mmo/shared';
 import type { RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
 import {
+  SPRING_ARENA, SPRING_BLESS_RANGE, SPRING_BLESS_REWARD, SPRING_BUFF, SPRING_CONTRIBUTION, SPRING_CRACKER,
+  SPRING_EVENT_NAME, SPRING_LANTERNS, SPRING_NIAN, SPRING_NIAN_MODIFIERS, SPRING_NIAN_REWARDS,
+  SPRING_PARADE, SPRING_PHASE_TITLES, SPRING_PILLARS, SPRING_RED_PACKET, SPRING_RED_PACKET_LANTERNS, SPRING_RIDDLE_RANGE,
+  SPRING_RIDDLE_REWARDS, SPRING_RIDDLE_STANDS, SPRING_SHOP, SPRING_SU, SPRING_TRUCE_TEXT,
+  activeSpringNianSession, nextSpringNianSession, springFestivalAt,
+  springBeijingDayStart, springBlessSpotFor, springBuffActive, springDailyRiddles, springParadePosition, springRedPacketChances,
+  refreshSpringState,
+} from '@mmo/shared';
+import type {
+  SpringErrorReason, SpringEventView, SpringFxMessage, SpringFxKind, SpringNianSession, SpringOp, SpringSelfView,
+} from '@mmo/shared';
+import {
   addThreat, chooseThreatTarget, decayThreat, HEAL_THREAT_RATIO_ATTACKED, HEAL_THREAT_RATIO_OTHER,
   CONTRIBUTION_ELIGIBLE_RATIO, THREAT_ENABLED, THREAT_INITIAL, THREAT_MULTIPLIER_BLAST,
   THREAT_PER_DAMAGE, threatRuneBonus, validThreatIds,
@@ -391,6 +403,71 @@ const BUILDING_ACTION_RANGE = 8;
 const MAP_MONSTER_REFRESH_MS = 2000;
 const DISCONNECTED: Connection = { send() {} };
 
+interface SpringContributionRecord {
+  damage: number;
+  shield: number;
+  swallow: number;
+  su: number;
+  wick: number;
+  relight: number;
+  taken: number;
+  lastAt: number;
+}
+
+interface SpringWickRuntime {
+  id: number;
+  x: number;
+  z: number;
+  appearAt: number;
+}
+
+interface SpringGroundCast {
+  x: number;
+  z: number;
+  radius: number;
+  resolveAt: number;
+  damage: number;
+}
+
+interface SpringChargeCast {
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  resolveAt: number;
+  pillar: number;
+}
+
+interface SpringSessionRuntime {
+  key: string;
+  session: SpringNianSession;
+  nowStart: number;
+  nowEnd: number;
+  nianId: number;
+  phase: 1 | 2 | 3;
+  shield: number;
+  maxShield: number;
+  staggerUntil: number;
+  swallowNextAt: number;
+  swallowEndsAt: number;
+  groundNextAt: number;
+  chargeNextAt: number;
+  escaping: boolean;
+  escapeEndsAt: number;
+  escapeSlowUntil: number;
+  lanterns: boolean[];
+  wicks: SpringWickRuntime[];
+  suIds: Set<number>;
+  suStates: Map<number, { lantern: number; carrying: boolean; channelUntil: number; fleeStart: number; nextAttackAt: number }>;
+  nextSuWaveAt: number;
+  groundCasts: SpringGroundCast[];
+  chargeCast: SpringChargeCast | null;
+  contributions: Map<number, SpringContributionRecord>;
+  settled: boolean;
+  lastEventKey: string;
+  lastBroadcastAt: number;
+}
+
 /**
  * 权威的游戏世界：所有位置、血量、物品和金币都由这里计算，
  * 客户端只能提交移动、战斗、使用、换装、整理和买卖意图，最终状态都由服务器计算。
@@ -443,6 +520,16 @@ export class World {
   private readonly afkHunterCooldowns = new Map<number, number>();
   /** 全服积分累计：活动期间所有玩家获得积分都会推进，用于全服点亮档位。 */
   private festivalWorldSparks = 0;
+  /** 春节「年兽闹春」活动状态，只在内存运行，奖励与进度落到角色 quests.spring。 */
+  private spring: SpringSessionRuntime | null = null;
+  private springTruceCenter: { x: number; z: number; until: number } | null = null;
+  private springWarnedKey = '';
+  private springWickSeq = 1;
+  private springAnnounceAt = 0;
+  private springFinishedKey = '';
+  private springPhaseKey = '';
+  private springLastCountdown = -1;
+  private springNewYearYear = 0;
   readonly interactions: WorldInteractions;
   readonly relics: RelicTransport;
   readonly military: MilitaryService;
@@ -938,8 +1025,9 @@ export class World {
     const equipmentPoints = equipmentAttributes(classId, attributes, equipment, equipmentGems, equipmentBonus);
     const activePoints = sumAttributes(attributes, equipmentPoints);
     const bonusLife = bonusSummary(equipmentBonus, equipment, classId, equipmentAwaken).lifePct;
-    const maxHp = Math.round(playerMaxHp(level, classId, activePoints) * (1 + bonusLife));
     const quests = readQuestState(profile?.quests, level);
+    const springBuff = springBuffActive(quests.spring, this.wallClock()) ? SPRING_BUFF.maxHp : 0;
+    const maxHp = Math.round(playerMaxHp(level, classId, activePoints) * (1 + bonusLife)) + springBuff;
     const characterId = profile?.characterId ?? id;
     const previous = this.skillHistory.get(characterId);
     const cooldowns = previous && previous.expiresAt > now ? previous : undefined;
@@ -1053,15 +1141,23 @@ export class World {
       pvpStats: combatStats(equipment, equipmentAffixes, equipmentEnhance, classId, level, armorBonus, equipmentBonus, equipmentGems, equipmentAwaken, true),
       // 药水也一样，刚上线先走一轮冷却，不能靠重新登录连着喝。
       nextPotionAt: now + POTION_COOLDOWN_MS,
+      springBuffActive: springBuff > 0,
+      springCharges: 0,
+      springNextChargeAt: 0,
+      springWick: false,
+      springParadeAt: 0,
+      springSelfKey: '',
     };
     this.players.set(id, player);
     this.characters.set(characterId, player);
     this.chat.add(player);
     this.entities.set(id, player);
     if (profile?.respawning) this.military.respawn(player, now);
+    this.refreshSpringClock(player, this.wallClock());
     this.sendWelcome(player, now);
     this.sendSkillLevels(player);
     this.sendResources(player);
+    if (springBuff > 0 || this.spring) this.pushSpringSelf(player, this.wallClock(), true);
     this.platforms.playerJoined(player);
     this.view.addToView(player);
     this.parties.online(player, now);
@@ -1131,6 +1227,8 @@ export class World {
     this.sendWelcome(p, now);
     this.platforms.playerJoined(p);
     this.sendSetState(p, now);
+    p.springSelfKey = '';
+    if (p.springBuffActive || this.spring) this.pushSpringSelf(p, this.wallClock(), true);
     const cell = this.aoi.cellOf(id);
     if (cell !== undefined) {
       const entities: EntityInfo[] = [];
@@ -1205,7 +1303,12 @@ export class World {
 
   duel(id: number, request: DuelRequest, now = this.clock): void {
     const p = this.players.get(id);
-    if (p) this.duels.request(p, request, now);
+    if (!p) return;
+    if (this.inSpringTruce(p.x, p.z)) {
+      p.conn.send({ t: 'pvpNotice', text: SPRING_TRUCE_TEXT });
+      return;
+    }
+    this.duels.request(p, request, now);
   }
 
   arenaAction(id: number, op: 'queue' | 'leave', now = this.clock): void {
@@ -2760,6 +2863,7 @@ export class World {
     if (meta.monthly.month !== beijingMonthKey(now)) meta.monthly = readMonthlyState(undefined, now);
     refreshNewYearDay(p.quests.newyear, now);
     refreshStreak(meta, now);
+    this.refreshSpringClock(p, now);
   }
 
   /** 把奖励放进背包副本；背包放不下时整个不发。积分同时累计到全服（字段沿用 sparks）。 */
@@ -3003,8 +3107,11 @@ export class World {
       case 'selectFrame': {
         if (a === 0) meta.frame = null;
         else if (a === 1) {
-          if (!frameUnlocked(meta)) return fail('notOwned');
+          if (!frameUnlocked(meta, 'newyear')) return fail('notOwned');
           meta.frame = 'newyear';
+        } else if (a === 2) {
+          if (!frameUnlocked(meta, 'spring')) return fail('notOwned');
+          meta.frame = 'spring';
         } else return fail('unavailable');
         this.checkpoint(p);
         this.sendQuests(p);
@@ -3019,6 +3126,9 @@ export class World {
         } else if (a === 2) {
           if (!titleUnlocked(meta, 'river')) return fail('notOwned');
           meta.title = 'river';
+        } else if (a === 3) {
+          if (!titleUnlocked(meta, 'spring')) return fail('notOwned');
+          meta.title = 'spring';
         } else return fail('unavailable');
         this.checkpoint(p);
         this.sendQuests(p);
@@ -3029,6 +3139,962 @@ export class World {
         return fail('unavailable');
     }
   }
+
+  // ---------- 春节「年兽闹春」 ----------
+
+  private springNianMonster(): Monster | undefined {
+    if (!this.spring) return undefined;
+    return this.monstersById.get(this.spring.nianId);
+  }
+
+  private springError(p: Player, reason: SpringErrorReason): false {
+    p.conn.send({ t: 'springError', reason });
+    return false;
+  }
+
+  private springNotice(p: Player, text: string): void {
+    if (p.disconnectedUntil === null) p.conn.send({ t: 'springNotice', text });
+  }
+
+  private inSpringTruce(x: number, z: number): boolean {
+    if (this.spring) {
+      const nian = this.springNianMonster();
+      if (nian && !nian.dead && nian.inWorld && Math.hypot(x - nian.x, z - nian.z) <= SPRING_NIAN.truceRadius) return true;
+    }
+    if (this.springTruceCenter && this.clock < this.springTruceCenter.until) {
+      return Math.hypot(x - this.springTruceCenter.x, z - this.springTruceCenter.z) <= SPRING_NIAN.truceRadius;
+    }
+    return false;
+  }
+
+  private springInField(p: Player): boolean {
+    return Math.hypot(p.x - SPRING_ARENA.center.x, p.z - SPRING_ARENA.center.z) <= SPRING_NIAN.fieldRadius;
+  }
+
+  private refreshSpringClock(p: Player, wall: number): boolean {
+    const changed = refreshSpringState(p.quests.spring, wall);
+    const active = springBuffActive(p.quests.spring, wall);
+    if (p.springBuffActive !== active) {
+      p.springBuffActive = active;
+      this.refreshAttributes(p);
+    }
+    if (changed) p.questUpdatePending = true;
+    return changed;
+  }
+
+  private saveSpringQuest(p: Player): void {
+    p.questUpdatePending = true;
+    this.sendQuests(p);
+    this.checkpoint(p);
+  }
+
+  private springSelfView(p: Player, wall: number): SpringSelfView {
+    const active = this.spring !== null;
+    return {
+      charges: p.springCharges,
+      maxCharges: SPRING_CRACKER.maxCharges,
+      nextChargeInMs: p.springCharges < SPRING_CRACKER.maxCharges && p.springNextChargeAt > 0
+        ? Math.max(0, p.springNextChargeAt - this.clock) : 0,
+      carryingWick: p.springWick,
+      buffRemainingMs: Math.max(0, p.quests.spring.buffUntil - wall),
+      inArena: active && this.springInField(p),
+    };
+  }
+
+  private pushSpringSelf(p: Player, wall = this.wallClock(), force = false): void {
+    if (p.disconnectedUntil !== null) return;
+    const self = this.springSelfView(p, wall);
+    const key = `${self.charges}|${self.carryingWick ? 1 : 0}|${self.buffRemainingMs > 0 ? 1 : 0}|${self.inArena ? 1 : 0}`;
+    if (!force && key === p.springSelfKey) return;
+    p.springSelfKey = key;
+    p.conn.send({ t: 'springSelf', self });
+  }
+
+  private springEventView(now: number): SpringEventView {
+    const run = this.spring;
+    const nian = this.springNianMonster();
+    if (!run || !nian || nian.dead) {
+      return {
+        active: false, kind: null, modifier: null, nianId: null, hp: 0, maxHp: 0, shield: 0, maxShield: 0,
+        phase: 1, lanterns: [true, true, true, true], wicks: [], endsInMs: 0, staggerInMs: 0, swallowInMs: 0,
+        escaping: false, escapeInMs: 0,
+      };
+    }
+    return {
+      active: true,
+      kind: run.session.kind,
+      modifier: run.session.modifier,
+      nianId: nian.id,
+      hp: nian.hp,
+      maxHp: nian.maxHp,
+      shield: run.shield,
+      maxShield: run.maxShield,
+      phase: run.phase,
+      lanterns: [...run.lanterns],
+      wicks: run.wicks.filter((wick) => wick.appearAt <= now).map((wick) => ({ id: wick.id, x: Math.round(wick.x * 10) / 10, z: Math.round(wick.z * 10) / 10 })),
+      endsInMs: Math.max(0, run.nowEnd - now),
+      staggerInMs: Math.max(0, run.staggerUntil - now),
+      swallowInMs: Math.max(0, run.swallowEndsAt - now),
+      escaping: run.escaping,
+      escapeInMs: run.escaping ? Math.max(0, run.escapeEndsAt - now) : 0,
+    };
+  }
+
+  private broadcastSpringEvent(now: number, force = false): void {
+    const run = this.spring;
+    if (!run) {
+      if (force) this.messages.broadcastAll({ t: 'springEvent', event: this.springEventView(now) });
+      return;
+    }
+    if (!force && now < run.lastBroadcastAt + 500) return;
+    run.lastBroadcastAt = now;
+    const event = this.springEventView(now);
+    for (const p of this.players.values()) {
+      if (p.disconnectedUntil !== null) continue;
+      if (force || Math.hypot(p.x - SPRING_ARENA.center.x, p.z - SPRING_ARENA.center.z) <= SPRING_NIAN.arenaVisibleRadius + 60) {
+        p.conn.send({ t: 'springEvent', event });
+      }
+    }
+  }
+
+  private sendSpringFx(kind: SpringFxKind, x: number, z: number, extra: Partial<SpringFxMessage> = {}): void {
+    const fx: SpringFxMessage = { kind, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, ...extra };
+    for (const p of this.players.values()) {
+      if (p.disconnectedUntil !== null) continue;
+      if (Math.hypot(p.x - x, p.z - z) <= 100) p.conn.send({ t: 'springFx', fx });
+    }
+  }
+
+  private addSpringContribution(playerId: number, field: keyof Omit<SpringContributionRecord, 'lastAt'>, amount: number, now: number): void {
+    const run = this.spring;
+    if (!run || amount <= 0) return;
+    if (!run.contributions.has(playerId)) {
+      run.contributions.set(playerId, { damage: 0, shield: 0, swallow: 0, su: 0, wick: 0, relight: 0, taken: 0, lastAt: now });
+    }
+    const record = run.contributions.get(playerId)!;
+    record[field] += amount;
+    record.lastAt = now;
+  }
+
+  private springContributionScore(record: SpringContributionRecord): number {
+    const c = SPRING_CONTRIBUTION;
+    return record.damage * c.damage + record.shield * c.shieldBreakPoint + record.swallow * c.swallowInterrupt +
+      record.su * c.suKill + record.wick * c.wickPickup + record.relight * c.relightLantern +
+      Math.min(record.taken * c.takenFactor, c.takenCap);
+  }
+
+  private springBuffMinutes(p: Player, minutes: number, wall: number, force = false): void {
+    const state = p.quests.spring;
+    const until = wall + minutes * 60_000;
+    if (until > state.buffUntil) state.buffUntil = until;
+    if (!p.springBuffActive) {
+      p.springBuffActive = true;
+      this.refreshAttributes(p);
+    }
+    p.questUpdatePending = true;
+    this.pushSpringSelf(p, wall, force);
+  }
+
+  private grantSpringReward(p: Player, currency: number, gold: number, items: readonly { id: ItemId; count: number }[]): void {
+    const state = p.quests.spring;
+    if (currency > 0) state.currency = Math.min(10_000_000, state.currency + currency);
+    if (gold > 0 || items.length) {
+      const bag = { gold: p.bag.gold + gold, slots: cloneSlots(p.bag.slots) };
+      let fits = true;
+      for (const entry of items) {
+        if (putInBag(bag, entry.id, entry.count) !== entry.count) { fits = false; break; }
+      }
+      if (fits) p.bag = bag;
+      else {
+        this.platforms.systemMail(p.characterId, p.name, '「年兽闹春」奖励（背包已满，自动转为邮件）', gold,
+          items.map((entry) => ({ item: entry.id, count: entry.count })));
+      }
+    }
+    p.questUpdatePending = true;
+    this.commitInventory(p);
+  }
+
+  private createSpringMonster(kind: 'nian' | 'su', x: number, z: number, now: number): Monster {
+    const id = this.nextId++;
+    const isNian = kind === 'nian';
+    const monster: Monster = {
+      kind: 'monster', eventKind: kind, id,
+      name: isNian ? SPRING_NIAN.name : SPRING_SU.name,
+      monsterKind: isNian ? 'bull' : 'slime',
+      level: isNian ? SPRING_NIAN.level : SPRING_SU.level,
+      x, z, homeX: x, homeZ: z, path: null, pathIndex: 0,
+      maxHp: isNian ? SPRING_NIAN.maxHp : SPRING_SU.maxHp,
+      hp: isNian ? SPRING_NIAN.maxHp : SPRING_SU.maxHp,
+      attackDamage: isNian ? SPRING_NIAN.attackDamage : SPRING_SU.attackDamage,
+      attackIntervalMs: isNian ? SPRING_NIAN.attackIntervalMs : SPRING_SU.attackIntervalMs,
+      moveSpeed: isNian ? SPRING_NIAN.moveSpeed : SPRING_SU.speed,
+      aggroRadius: isNian ? 46 : 24,
+      stopDistance: isNian ? 3.2 : 1.6,
+      combatRadius: isNian ? SPRING_NIAN.combatRadius : 0.5,
+      separationRadius: isNian ? 2.6 : 0.4,
+      habitat: null, contributions: new Map(), bossCast: null,
+      threat: new Map(), lastAttacked: new Map(), threatSwitchAt: 0, tauntUntil: 0, tauntBy: null,
+      nextBossSkillAt: 0, nextBossSkill: 'breath',
+      moving: false, dead: false, targetId: 0, nextAttackAt: 0, attackStep: 0, respawnAt: 0,
+      ai: 'idle', inWorld: true, nextThinkAt: Infinity, nextPathAt: Infinity,
+      chaseX: x, chaseZ: z, hideAt: 0,
+    };
+    this.monsters.push(monster);
+    this.monstersById.set(id, monster);
+    this.entities.set(id, monster);
+    this.monsterHomes.add(id, x, z);
+    this.view.addToView(monster);
+    if (isNian) void now;
+    return monster;
+  }
+
+  private removeSpringMonster(m: Monster): void {
+    if (m.inWorld) this.removeFromView(m, false);
+    m.inWorld = false;
+    this.monsterHomes.remove(m.id);
+    this.entities.delete(m.id);
+    this.monstersById.delete(m.id);
+    this.forgetThreat(m.id);
+    const index = this.monsters.indexOf(m);
+    if (index >= 0) this.monsters.splice(index, 1);
+  }
+
+  private startSpringSession(session: SpringNianSession, wall: number, now: number): void {
+    const remaining = Math.max(1000, session.end - wall);
+    const center = SPRING_ARENA.center;
+    const nian = this.createSpringMonster('nian', center.x, center.z, now);
+    const modifier = session.modifier;
+    const shieldMult = modifier === 'thickHide' ? 1.25 : 1;
+    const maxShield = Math.round(SPRING_NIAN.shields[0] * shieldMult);
+    this.spring = {
+      key: `${session.date}:${session.kind}`, session, nowStart: now, nowEnd: now + remaining, nianId: nian.id,
+      phase: 1, shield: maxShield, maxShield,
+      staggerUntil: 0, swallowNextAt: now + SPRING_NIAN.swallowFirstMs, swallowEndsAt: 0,
+      groundNextAt: now + SPRING_NIAN.groundFirstMs,
+      chargeNextAt: now + SPRING_NIAN.chargeFirstMs,
+      escaping: false, escapeEndsAt: 0, escapeSlowUntil: 0,
+      lanterns: [true, true, true, true], wicks: [], suIds: new Set(), suStates: new Map(), nextSuWaveAt: now,
+      groundCasts: [], chargeCast: null, contributions: new Map(), settled: false, lastEventKey: '', lastBroadcastAt: 0,
+    };
+    const label = session.kind === 'eve' ? '守岁驱年场' : session.kind === 'lantern' ? '元宵收官场' : '年兽闹春';
+    const modifierText = modifier ? `今夜特性：${SPRING_NIAN_MODIFIERS[modifier].name}。` : '';
+    this.announceSystem(`「${SPRING_EVENT_NAME}」${label}开始！年兽现身迎炬门外，${modifierText}全服勇士快去守灯驱年。`);
+    this.sendSpringFx('swallow', center.x, center.z, { text: '年兽现身' });
+    this.broadcastSpringEvent(now, true);
+    for (const p of this.players.values()) {
+      p.springCharges = 0;
+      p.springNextChargeAt = 0;
+      p.springWick = false;
+      this.pushSpringSelf(p, wall, true);
+    }
+  }
+
+  private cleanupSpringMonsters(run: SpringSessionRuntime): void {
+    for (const m of [...this.monsters]) if (m.eventKind) this.removeSpringMonster(m);
+    run.suIds.clear();
+    run.suStates.clear();
+  }
+
+  private finishSpringSession(success: boolean, now: number, wall: number): void {
+    const run = this.spring;
+    if (!run || run.settled) return;
+    run.settled = true;
+    this.springFinishedKey = run.key;
+    const nian = this.springNianMonster();
+    const center = nian ? { x: nian.x, z: nian.z } : { ...SPRING_ARENA.center };
+    this.springTruceCenter = { x: center.x, z: center.z, until: now + SPRING_NIAN.truceAfterMs };
+    this.sendSpringFx(success ? 'nianDefeat' : 'nianEscape', center.x, center.z);
+    const rewards = SPRING_NIAN_REWARDS;
+    const eligible: { p: Player; score: number }[] = [];
+    for (const [playerId, record] of run.contributions) {
+      if (now - record.lastAt > SPRING_CONTRIBUTION.windowMs) continue;
+      const score = this.springContributionScore(record);
+      if (score < SPRING_CONTRIBUTION.threshold) continue;
+      const p = this.players.get(playerId);
+      if (!p) continue;
+      eligible.push({ p, score });
+    }
+    eligible.sort((a, b) => b.score - a.score);
+    const base = success ? rewards.success : rewards.escape;
+    const topIds = new Set(eligible.slice(0, rewards.top.count).map((entry) => entry.p.id));
+    for (const { p, score } of eligible) {
+      const currency = base.currency + (success ? rewards.greatVictoryBonus : 0) + (success && topIds.has(p.id) ? rewards.top.currency : 0);
+      const items: { id: ItemId; count: number }[] = success && topIds.has(p.id)
+        ? [{ id: 'refined_iron', count: rewards.top.refinedIron }] : [];
+      if (success) this.springBuffMinutes(p, rewards.buffMinutes, wall, true);
+      this.grantSpringReward(p, currency, base.gold, items);
+      this.addXp(p, base.xp);
+      if (!success) this.pushSpringSelf(p, wall, true);
+      this.springNotice(p, `${success ? '驱年大捷' : '年兽遁走'}！贡献 ${Math.round(score)}，获得年货 ${currency}、金币 ${base.gold}、经验 ${base.xp}${success && topIds.has(p.id) ? '、精铁矿 ×2' : ''}。`);
+    }
+    if (success) {
+      this.announceSystem(`「${SPRING_EVENT_NAME}」驱年大捷！年兽被全服勇士击退，${eligible.length ? `共有 ${eligible.length} 位玩家达标领奖。` : '城门重归安宁。'}`);
+    } else {
+      this.announceSystem(`「${SPRING_EVENT_NAME}」年兽遁走，今夜守岁暂歇；明晚再来。`);
+    }
+    this.broadcastSpringEvent(now, true);
+    this.cleanupSpringMonsters(run);
+    this.spring = null;
+    for (const p of this.players.values()) {
+      p.springCharges = 0;
+      p.springNextChargeAt = 0;
+      p.springWick = false;
+      p.springSelfKey = '';
+      this.pushSpringSelf(p, wall, true);
+    }
+  }
+
+  private enterSpringPhase(run: SpringSessionRuntime, phase: 2 | 3, now: number): void {
+    run.phase = phase;
+    const modifier = run.session.modifier;
+    const maxShield = Math.round(SPRING_NIAN.shields[phase - 1] * (modifier === 'thickHide' ? 1.25 : 1));
+    run.maxShield = maxShield;
+    run.shield = maxShield;
+    run.staggerUntil = 0;
+    run.nextSuWaveAt = now;
+    if (phase === 2) run.chargeNextAt = now + 2500;
+    run.groundNextAt = Math.min(run.groundNextAt, now + 2000);
+    this.sendSpringFx('shieldBreak', SPRING_ARENA.center.x, SPRING_ARENA.center.z, { text: phase === 2 ? '年兽怒吼，祟潮将至！' : '年兽狂暴，准备冲撞！' });
+    this.broadcastSpringEvent(now, true);
+  }
+
+  private spawnSpringSuWave(run: SpringSessionRuntime, now: number): void {
+    const modifier = run.session.modifier;
+    const count = (run.phase === 2 ? SPRING_SU.phase2Wave : SPRING_SU.phase3Wave) + (modifier === 'manySu' ? 1 : 0);
+    for (let i = 0; i < count && run.suIds.size < SPRING_SU.maxAlive; i++) {
+      let x: number = SPRING_ARENA.center.x, z: number = SPRING_ARENA.center.z;
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const angle = (this.springWickSeq * 1.7 + i * 0.9 + attempt * 0.6) % (Math.PI * 2);
+        const radius = 6 + ((i + attempt) % 4) * 2;
+        const cx = SPRING_ARENA.center.x + Math.cos(angle) * radius;
+        const cz = SPRING_ARENA.center.z + Math.sin(angle) * radius;
+        if (isWalkable(this.map, cx, cz)) { x = cx; z = cz; break; }
+      }
+      const su = this.createSpringMonster('su', x, z, now);
+      run.suIds.add(su.id);
+    }
+    run.nextSuWaveAt = now + (run.phase === 3 ? SPRING_SU.phase3WaveIntervalMs : SPRING_SU.phase2WaveIntervalMs);
+  }
+
+  private springMoveToward(m: Monster, tx: number, tz: number, speed: number, maxCenterDistance?: number): boolean {
+    const dx = tx - m.x, dz = tz - m.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance < 0.01) { m.moving = false; return false; }
+    const step = Math.min(distance, speed * DT);
+    let nx = m.x + dx / distance * step, nz = m.z + dz / distance * step;
+    if (maxCenterDistance !== undefined) {
+      const cx = nx - SPRING_ARENA.center.x, cz = nz - SPRING_ARENA.center.z;
+      const d = Math.hypot(cx, cz);
+      if (d > maxCenterDistance) { nx = SPRING_ARENA.center.x + cx / d * maxCenterDistance; nz = SPRING_ARENA.center.z + cz / d * maxCenterDistance; }
+    }
+    if (!isWalkable(this.map, nx, nz)) { m.moving = false; return false; }
+    m.x = nx; m.z = nz; m.moving = true;
+    this.view.afterMove(m);
+    return true;
+  }
+
+  private springCompleteSwallow(run: SpringSessionRuntime, nian: Monster, now: number): void {
+    const heal = Math.min(nian.maxHp - nian.hp, Math.round(nian.maxHp * SPRING_NIAN.swallowHealRatio));
+    if (heal > 0) {
+      nian.hp += heal;
+      this.messages.broadcastNear(nian.id, { t: 'heal', id: nian.id, amount: heal });
+    }
+    for (const p of this.players.values()) {
+      if (p.dead || Math.hypot(p.x - nian.x, p.z - nian.z) > 9) continue;
+      const dx = p.x - nian.x, dz = p.z - nian.z, d = Math.hypot(dx, dz) || 1;
+      const nx = p.x + dx / d * SPRING_NIAN.swallowKnockback, nz = p.z + dz / d * SPRING_NIAN.swallowKnockback;
+      if (isWalkable(this.map, nx, nz)) { p.x = nx; p.z = nz; p.path = null; p.moving = false; this.view.afterMove(p); }
+    }
+    run.swallowEndsAt = 0;
+    this.broadcastSpringEvent(now, true);
+  }
+
+  private resolveSpringCharge(run: SpringSessionRuntime, nian: Monster, now: number): void {
+    const cast = run.chargeCast;
+    run.chargeCast = null;
+    if (!cast) return;
+    const dx = cast.toX - cast.fromX, dz = cast.toZ - cast.fromZ;
+    const lengthSq = dx * dx + dz * dz || 1;
+    if (cast.pillar >= 0) {
+      const pillar = SPRING_PILLARS[cast.pillar]!;
+      const dirX = dx / Math.sqrt(lengthSq), dirZ = dz / Math.sqrt(lengthSq);
+      for (let back = 1.5; back <= 3; back += 0.5) {
+        const nx = pillar.x - dirX * back, nz = pillar.z - dirZ * back;
+        if (isWalkable(this.map, nx, nz)) { nian.x = nx; nian.z = nz; break; }
+      }
+      nian.stunnedUntil = now + SPRING_NIAN.pillarStunMs;
+      if (run.shield > 0) run.shield = Math.max(0, run.shield - SPRING_NIAN.pillarShieldLoss);
+      else {
+        nian.hp = Math.max(0, nian.hp - SPRING_NIAN.pillarHpLoss);
+        if (nian.hp === 0) { this.kill(nian, nian, now); return; }
+      }
+      this.sendSpringFx('pillar', pillar.x, pillar.z, { text: '年兽撞上铜柱，眩晕 4 秒！' });
+    } else {
+      for (const p of this.players.values()) {
+        if (p.dead) continue;
+        const px = p.x - cast.fromX, pz = p.z - cast.fromZ;
+        const t = Math.max(0, Math.min(1, (px * dx + pz * dz) / lengthSq));
+        const cx = cast.fromX + dx * t, cz = cast.fromZ + dz * t;
+        if (Math.hypot(p.x - cx, p.z - cz) <= SPRING_NIAN.chargeHalfWidth) {
+          this.dealDamage(nian, p, SPRING_NIAN.chargeDamage, now, undefined, {}, 'ground');
+        }
+      }
+      const endX = cast.toX, endZ = cast.toZ;
+      if (isWalkable(this.map, endX, endZ)) { nian.x = endX; nian.z = endZ; }
+    }
+    this.view.afterMove(nian);
+    this.broadcastSpringEvent(now, true);
+  }
+
+  private tickSpringNian(run: SpringSessionRuntime, nian: Monster, now: number): void {
+    const modifier = run.session.modifier;
+    if (run.phase === 1 && nian.hp <= nian.maxHp * 0.7) this.enterSpringPhase(run, 2, now);
+    else if (run.phase === 2 && nian.hp <= nian.maxHp * 0.4) this.enterSpringPhase(run, 3, now);
+    if (!run.escaping && nian.hp > 0 && nian.hp <= nian.maxHp * SPRING_NIAN.escapeThreshold) {
+      run.escaping = true;
+      run.escapeEndsAt = now + SPRING_NIAN.escapeMs;
+      run.swallowEndsAt = 0;
+      run.chargeCast = null;
+      run.groundCasts.length = 0;
+      this.announceSystem('年兽残血欲逃！快用爆竹拖住它，在逃出年关前击退！');
+      this.sendSpringFx('swallow', nian.x, nian.z, { text: '年兽要逃了！' });
+      this.broadcastSpringEvent(now, true);
+    }
+    // 结算已经落地的震地红圈。
+    for (let i = run.groundCasts.length - 1; i >= 0; i--) {
+      const cast = run.groundCasts[i]!;
+      if (now < cast.resolveAt) continue;
+      run.groundCasts.splice(i, 1);
+      for (const p of this.players.values()) {
+        if (p.dead) continue;
+        if (Math.hypot(p.x - cast.x, p.z - cast.z) <= cast.radius) this.dealDamage(nian, p, cast.damage, now, undefined, {}, 'ground');
+      }
+    }
+    if (run.chargeCast && now >= run.chargeCast.resolveAt) this.resolveSpringCharge(run, nian, now);
+
+    if (run.escaping) {
+      const cx = nian.x - SPRING_ARENA.center.x, cz = nian.z - SPRING_ARENA.center.z;
+      const d = Math.hypot(cx, cz) || 1;
+      const slow = now < run.escapeSlowUntil ? SPRING_NIAN.escapeSlowFactor : 1;
+      const nextX = nian.x + cx / d * SPRING_NIAN.moveSpeed * 0.56 * slow * DT;
+      const nextZ = nian.z + cz / d * SPRING_NIAN.moveSpeed * 0.56 * slow * DT;
+      if (isWalkable(this.map, nextX, nextZ)) { nian.x = nextX; nian.z = nextZ; nian.moving = true; this.view.afterMove(nian); }
+      else nian.moving = false;
+      const dist = Math.hypot(nian.x - SPRING_ARENA.center.x, nian.z - SPRING_ARENA.center.z);
+      if (dist >= SPRING_ARENA.radius + 14 || now >= run.escapeEndsAt) {
+        this.finishSpringSession(false, now, this.wallClock());
+      }
+      return;
+    }
+    if ((nian.stunnedUntil ?? 0) > now || now < run.staggerUntil) {
+      nian.moving = false;
+      return;
+    }
+    if (run.swallowEndsAt > 0) {
+      nian.moving = false;
+      if (now >= run.swallowEndsAt) this.springCompleteSwallow(run, nian, now);
+      return;
+    }
+    if (run.chargeCast) { nian.moving = false; return; }
+    if (now >= run.swallowNextAt) {
+      run.swallowEndsAt = now + SPRING_NIAN.swallowCastMs;
+      const interval = (run.phase === 3 ? SPRING_NIAN.swallowIntervalP3Ms : SPRING_NIAN.swallowIntervalMs) * (modifier === 'greedy' ? 0.75 : 1);
+      run.swallowNextAt = now + interval;
+      this.sendSpringFx('swallow', nian.x, nian.z, { durationMs: SPRING_NIAN.swallowCastMs });
+      this.broadcastSpringEvent(now, true);
+      return;
+    }
+    if (now >= run.groundNextAt) {
+      run.groundNextAt = now + SPRING_NIAN.groundIntervalMs;
+      const candidates = [...this.players.values()].filter((p) => !p.dead && Math.hypot(p.x - nian.x, p.z - nian.z) <= 12);
+      for (let i = 0; i < Math.min(SPRING_NIAN.groundTargets, candidates.length); i++) {
+        const index = randomInt(candidates.length);
+        const target = candidates.splice(index, 1)[0]!;
+        run.groundCasts.push({ x: target.x, z: target.z, radius: SPRING_NIAN.groundRadius, resolveAt: now + SPRING_NIAN.groundTelegraphMs, damage: SPRING_NIAN.groundDamage });
+        this.sendSpringFx('ground', target.x, target.z, { durationMs: SPRING_NIAN.groundTelegraphMs, text: '震地践踏' });
+      }
+    }
+    if (run.phase >= 2 && now >= run.chargeNextAt) {
+      run.chargeNextAt = now + SPRING_NIAN.chargeIntervalMs;
+      const candidates = [...this.players.values()].filter((p) => !p.dead && Math.hypot(p.x - nian.x, p.z - nian.z) <= SPRING_NIAN.chargeRange && Math.hypot(p.x - nian.x, p.z - nian.z) >= 6);
+      if (candidates.length) {
+        const target = candidates[randomInt(candidates.length)]!;
+        const dx = target.x - nian.x, dz = target.z - nian.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const ux = dx / dist, uz = dz / dist;
+        const length = Math.min(SPRING_NIAN.chargeRange, Math.max(8, dist));
+        let toX = nian.x + ux * length, toZ = nian.z + uz * length;
+        let pillar = -1;
+        for (const candidate of SPRING_PILLARS) {
+          const px = candidate.x - nian.x, pz = candidate.z - nian.z;
+          const t = px * ux + pz * uz;
+          if (t <= 0 || t > length) continue;
+          const cx = nian.x + ux * t, cz = nian.z + uz * t;
+          if (Math.hypot(candidate.x - cx, candidate.z - cz) <= 2.2) { pillar = candidate.index; toX = cx; toZ = cz; break; }
+        }
+        run.chargeCast = { fromX: nian.x, fromZ: nian.z, toX, toZ, resolveAt: now + SPRING_NIAN.chargeTelegraphMs, pillar };
+        this.sendSpringFx('charge', nian.x, nian.z, { x2: toX, z2: toZ, durationMs: SPRING_NIAN.chargeTelegraphMs, text: pillar >= 0 ? '冲撞！' : '' });
+        this.broadcastSpringEvent(now, true);
+        return;
+      }
+    }
+    // 普通阶段：在场地里缓慢追随最近玩家并近身攻击，不会站着不动。
+    let target: Player | undefined;
+    let best = 46;
+    for (const p of this.players.values()) {
+      if (p.dead) continue;
+      const d = Math.hypot(p.x - nian.x, p.z - nian.z);
+      if (d < best) { best = d; target = p; }
+    }
+    if (target) {
+      nian.targetId = target.id;
+      if (best > nian.stopDistance) {
+        this.springMoveToward(nian, target.x, target.z, SPRING_NIAN.moveSpeed * ((run.phase === 3 && this.springFieldDistanceToCenter(nian.x, nian.z) > 10) ? 1.05 : 1), SPRING_ARENA.radius - 3);
+      } else {
+        nian.moving = false;
+        if (now >= nian.nextAttackAt) {
+          nian.nextAttackAt = now + SPRING_NIAN.attackIntervalMs;
+          this.dealDamage(nian, target, SPRING_NIAN.attackDamage, now, undefined, {}, 'melee');
+        }
+      }
+    } else nian.moving = false;
+  }
+
+  private springFieldDistanceToCenter(x: number, z: number): number {
+    return Math.hypot(x - SPRING_ARENA.center.x, z - SPRING_ARENA.center.z);
+  }
+
+  private tickSpringSu(run: SpringSessionRuntime, now: number): void {
+    for (const suId of [...run.suIds]) {
+      const su = this.monstersById.get(suId);
+      if (!su || su.dead || !su.inWorld) { run.suIds.delete(suId); run.suStates.delete(suId); continue; }
+      let state: { lantern: number; carrying: boolean; channelUntil: number; fleeStart: number; nextAttackAt: number } | undefined = run.suStates.get(suId);
+      if (!state) {
+        state = { lantern: -1, carrying: false, channelUntil: 0, fleeStart: 0, nextAttackAt: 0 };
+        run.suStates.set(suId, state);
+      }
+      if ((su.stunnedUntil ?? 0) > now) { su.moving = false; continue; }
+      if (state.carrying) {
+        const dx = su.x - SPRING_ARENA.center.x, dz = su.z - SPRING_ARENA.center.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const tx = SPRING_ARENA.center.x + dx / d * (SPRING_ARENA.radius + 8);
+        const tz = SPRING_ARENA.center.z + dz / d * (SPRING_ARENA.radius + 8);
+        this.springMoveToward(su, tx, tz, SPRING_SU.speed);
+        const escaped = this.springFieldDistanceToCenter(su.x, su.z) >= SPRING_ARENA.radius + 6 || now - state.fleeStart >= SPRING_SU.fleeTimeoutMs;
+        if (escaped) {
+          const center = SPRING_ARENA.center;
+          run.wicks.push({ id: this.springWickSeq++, x: center.x, z: center.z + 1.5, appearAt: now + SPRING_SU.wickReturnMs });
+          this.removeSpringMonster(su);
+          run.suIds.delete(suId);
+          run.suStates.delete(suId);
+        }
+        continue;
+      }
+      if (state.channelUntil > 0) {
+        su.moving = false;
+        if (now >= state.channelUntil) {
+          const lantern = SPRING_LANTERNS[state.lantern];
+          if (lantern && run.lanterns[lantern.index]) {
+            run.lanterns[lantern.index] = false;
+            state.carrying = true;
+            state.fleeStart = now;
+            this.sendSpringFx('suSteal', lantern.x, lantern.z, { text: '长明灯被祟抢走了灯芯！' });
+            this.broadcastSpringEvent(now, true);
+          }
+          state.channelUntil = 0;
+        }
+        continue;
+      }
+      let targetLantern = -1;
+      let best = Infinity;
+      for (const lantern of SPRING_LANTERNS) {
+        if (!run.lanterns[lantern.index]) continue;
+        const d = Math.hypot(su.x - lantern.x, su.z - lantern.z);
+        if (d < best) { best = d; targetLantern = lantern.index; }
+      }
+      if (targetLantern >= 0) {
+        state.lantern = targetLantern;
+        const lantern = SPRING_LANTERNS[targetLantern]!;
+        this.springMoveToward(su, lantern.x, lantern.z, SPRING_SU.speed);
+        if (Math.hypot(su.x - lantern.x, su.z - lantern.z) <= 1.4) {
+          su.moving = false;
+          state.channelUntil = now + SPRING_SU.stealMs;
+        }
+      } else {
+        // 四盏灯都灭了就去攻击最近玩家。
+        let target: Player | undefined, nearest = 24;
+        for (const p of this.players.values()) {
+          if (p.dead) continue;
+          const d = Math.hypot(p.x - su.x, p.z - su.z);
+          if (d < nearest) { nearest = d; target = p; }
+        }
+        if (target) {
+          if (nearest > 1.5) this.springMoveToward(su, target.x, target.z, SPRING_SU.speed);
+          else {
+            su.moving = false;
+            if (now >= state.nextAttackAt) {
+              state.nextAttackAt = now + SPRING_SU.attackIntervalMs;
+              this.dealDamage(su, target, SPRING_SU.attackDamage, now, undefined, {}, 'melee');
+            }
+          }
+        } else su.moving = false;
+      }
+    }
+  }
+
+  private tickSpringEvent(now: number): void {
+    const wall = this.wallClock();
+    if (this.tickCount % 10 === 0) this.tickSpringAmbient(wall);
+    const session = activeSpringNianSession(wall);
+    if (!session) {
+      if (this.spring) this.finishSpringSession(false, now, wall);
+      if (this.tickCount % 20 === 0) {
+        const next = nextSpringNianSession(wall);
+        if (next && wall >= next.start - 5 * 60_000 && wall < next.start) {
+          const key = `${next.date}:${next.kind}`;
+          if (this.springWarnedKey !== key) {
+            this.springWarnedKey = key;
+            const time = next.kind === 'eve' ? '今晚 23:30 守岁场' : '今晚 21:15';
+            this.announceSystem(`「${SPRING_EVENT_NAME}」预告：${time}年兽将在迎炬门外现身，记得带上爆竹守灯驱年。`);
+          }
+        }
+      }
+      return;
+    }
+    const key = `${session.date}:${session.kind}`;
+    if (this.springFinishedKey === key) return;
+    if (!this.spring || this.spring.key !== key) {
+      if (this.spring) this.finishSpringSession(false, now, wall);
+      this.startSpringSession(session, wall, now);
+    }
+    const run = this.spring!;
+    const nian = this.springNianMonster();
+    if (!nian || nian.dead) return;
+    if (now >= run.nowEnd) { this.finishSpringSession(false, now, wall); return; }
+    this.tickSpringNian(run, nian, now);
+    if (!this.spring) return;
+    if (run.phase >= 2 && now >= run.nextSuWaveAt) this.spawnSpringSuWave(run, now);
+    this.tickSpringSu(run, now);
+    if (this.tickCount % 10 === 0) {
+      // 灯芯自动拾取。
+      for (const p of this.players.values()) {
+        if (p.dead || p.springWick) continue;
+        for (let i = run.wicks.length - 1; i >= 0; i--) {
+          const wick = run.wicks[i]!;
+          if (wick.appearAt > now) continue;
+          if (Math.hypot(p.x - wick.x, p.z - wick.z) > SPRING_ARENA.wickPickupRadius) continue;
+          run.wicks.splice(i, 1);
+          p.springWick = true;
+          this.addSpringContribution(p.id, 'wick', 1, now);
+          this.springNotice(p, '捡起灯芯，送到熄灭的长明灯旁点亮它。');
+          this.pushSpringSelf(p, wall, true);
+          break;
+        }
+      }
+      // 场内爆竹充能。
+      for (const p of this.players.values()) {
+        if (p.dead) continue;
+        const inField = this.springInField(p);
+        if (inField) {
+          if (p.springCharges === 0 && p.springNextChargeAt === 0) {
+            p.springCharges = SPRING_CRACKER.maxCharges;
+            p.springNextChargeAt = now + SPRING_CRACKER.rechargeMs;
+          } else if (p.springCharges < SPRING_CRACKER.maxCharges && now >= p.springNextChargeAt) {
+            p.springCharges++;
+            p.springNextChargeAt = now + SPRING_CRACKER.rechargeMs;
+          }
+        }
+        this.pushSpringSelf(p, wall);
+      }
+    }
+    this.broadcastSpringEvent(now);
+  }
+
+  private tickSpringAmbient(wall: number): void {
+    for (const p of this.players.values()) {
+      if (p.springBuffActive && p.quests.spring.buffUntil <= wall) {
+        p.springBuffActive = false;
+        this.refreshAttributes(p);
+        p.springSelfKey = '';
+        this.pushSpringSelf(p, wall, true);
+      }
+    }
+    const info = springFestivalAt(wall);
+    if (info) {
+      const phaseKey = `${info.year}:${info.phase}`;
+      if (phaseKey !== this.springPhaseKey) {
+        this.springPhaseKey = phaseKey;
+        this.announceSystem(`「${SPRING_EVENT_NAME}」进入${SPRING_PHASE_TITLES[info.phase]}阶段。`);
+      }
+      const midnight = springBeijingDayStart(info.eve) + 86_400_000;
+      if (wall >= midnight - 10_000 && wall < midnight) {
+        const seconds = Math.ceil((midnight - wall) / 1000);
+        if (seconds !== this.springLastCountdown) {
+          this.springLastCountdown = seconds;
+          const fx: SpringFxMessage = { kind: 'countdown', x: SPRING_ARENA.center.x, z: SPRING_ARENA.center.z, durationMs: seconds * 1000, text: `守岁倒计时 ${seconds} 秒` };
+          for (const p of this.players.values()) if (p.disconnectedUntil === null) p.conn.send({ t: 'springFx', fx });
+        }
+      } else if (wall >= midnight && this.springNewYearYear !== info.year) {
+        this.springNewYearYear = info.year;
+        this.springLastCountdown = -1;
+        this.announceSystem(`新春快乐！「${SPRING_EVENT_NAME}」守岁礼已发放：在线玩家获得 20 年货，并刷新 60 分钟「${SPRING_BUFF.name}」。`);
+        const fx: SpringFxMessage = { kind: 'newYear', x: SPRING_ARENA.center.x, z: SPRING_ARENA.center.z, text: '新春快乐！' };
+        for (const p of this.players.values()) {
+          if (p.disconnectedUntil !== null) continue;
+          p.conn.send({ t: 'springFx', fx });
+          this.springBuffMinutes(p, SPRING_BUFF.keepDurationMs / 60_000, wall, true);
+          this.grantSpringReward(p, 20, 0, []);
+          this.springNotice(p, '守岁礼：年货 +20，新春纳福刷新 60 分钟。');
+        }
+      }
+    } else this.springLastCountdown = -1;
+    const parade = springParadePosition(wall);
+    if (!parade) return;
+    for (const p of this.players.values()) {
+      if (p.dead || p.disconnectedUntil !== null) continue;
+      if (Math.hypot(p.x - parade.x, p.z - parade.z) > SPRING_PARADE.pickRadius) continue;
+      const state = p.quests.spring;
+      if (refreshSpringState(state, wall)) p.questUpdatePending = true;
+      if (state.paradeClaimed >= SPRING_PARADE.dailyCap) continue;
+      if (state.paradeAt > 0 && wall - state.paradeAt < SPRING_PARADE.pickupIntervalMs) continue;
+      const amount = Math.min(SPRING_PARADE.pickupValue, SPRING_PARADE.dailyCap - state.paradeClaimed);
+      state.paradeClaimed += amount;
+      state.paradeAt = wall;
+      state.currency = Math.min(10_000_000, state.currency + amount);
+      p.questUpdatePending = true;
+      this.festivalChanged(p);
+      this.springNotice(p, `跟随舞狮拾到彩头：年货 +${amount}。`);
+    }
+  }
+
+  /** 春节活动意图入口：灯谜、祈福、红包灯笼、商店、爆竹和点亮长明灯。 */
+  springAction(id: number, op: SpringOp, a?: number, b?: number, now = this.wallClock()): boolean {
+    const p = this.players.get(id);
+    if (!p) return false;
+    if (p.dead) return this.springError(p, 'dead');
+    if (p.lootWrites) return this.springError(p, 'busy');
+    this.refreshFestivalClock(p, now);
+    const info = springFestivalAt(now);
+    const state = p.quests.spring;
+    switch (op) {
+      case 'riddle': {
+        if (!info) return this.springError(p, 'notActive');
+        if (a === undefined || b === undefined || a < 0 || a > 2 || b < 0 || b > 2) return this.springError(p, 'unavailable');
+        if (state.riddleSolved.includes(a) || state.riddleFailed.includes(a)) return this.springError(p, 'claimed');
+        const riddle = springDailyRiddles(now, info)[a];
+        const stand = SPRING_RIDDLE_STANDS[a];
+        if (!riddle || !stand) return this.springError(p, 'unavailable');
+        const lantern = stand.lanterns[b];
+        if (!lantern || Math.hypot(p.x - lantern[0], p.z - lantern[1]) > SPRING_RIDDLE_RANGE) return this.springError(p, 'outOfRange');
+        if (b !== riddle.answer) {
+          state.riddleFailed.push(a);
+          state.riddleFailed.sort((x, y) => x - y);
+          this.sendSpringFx('riddleWrong', lantern[0], lantern[1], { text: '灯谜答错了' });
+          this.saveSpringQuest(p);
+          return this.springError(p, 'wrong');
+        }
+        state.riddleSolved.push(a);
+        state.riddleSolved.sort((x, y) => x - y);
+        let currency = SPRING_RIDDLE_REWARDS.perRiddle;
+        let bonus = false;
+        if (state.riddleSolved.length >= 3 && !state.riddleBonus) {
+          state.riddleBonus = true;
+          currency += SPRING_RIDDLE_REWARDS.allThreeBonus;
+          bonus = true;
+        }
+        state.currency = Math.min(10_000_000, state.currency + currency);
+        this.sendSpringFx('riddleOk', lantern[0], lantern[1], { text: bonus ? '连中三元！' : '灯谜答对' });
+        if (bonus) this.springBuffMinutes(p, SPRING_BUFF.durationMs / 60_000, now, true);
+        p.questUpdatePending = true;
+        this.commitInventory(p);
+        this.springNotice(p, bonus ? `连中三元！灯谜全对，年货 +${currency}，新春纳福刷新 30 分钟。` : `灯谜答对，年货 +${currency}。`);
+        return true;
+      }
+      case 'bless': {
+        if (!info) return this.springError(p, 'notActive');
+        if (state.blessed) return this.springError(p, 'claimed');
+        const spot = springBlessSpotFor(now);
+        if (Math.hypot(p.x - spot.x, p.z - spot.z) > SPRING_BLESS_RANGE) return this.springError(p, 'outOfRange');
+        state.blessed = true;
+        state.currency = Math.min(10_000_000, state.currency + SPRING_BLESS_REWARD);
+        this.springBuffMinutes(p, SPRING_BUFF.durationMs / 60_000, now, true);
+        this.sendSpringFx('bless', spot.x, spot.z, { text: `福灯在${spot.name}放飞` });
+        p.questUpdatePending = true;
+        this.commitInventory(p);
+        this.springNotice(p, `在${spot.name}放飞福灯：年货 +${SPRING_BLESS_REWARD}，新春纳福刷新 30 分钟。`);
+        return true;
+      }
+      case 'redPacket': {
+        if (!info) return this.springError(p, 'notActive');
+        if (a === undefined || !Number.isInteger(a) || a < 0 || a >= SPRING_RED_PACKET_LANTERNS.length) return this.springError(p, 'unavailable');
+        const lantern = SPRING_RED_PACKET_LANTERNS[a]!;
+        if (Math.hypot(p.x - lantern.x, p.z - lantern.z) > SPRING_RED_PACKET.range) return this.springError(p, 'outOfRange');
+        if (state.redPacketOpened.includes(a)) return this.springError(p, 'claimed');
+        if (state.redPacketOpened.length >= springRedPacketChances(state)) return this.springError(p, 'notEnough');
+        const roll = randomInt(SPRING_RED_PACKET.min, SPRING_RED_PACKET.max + 1);
+        state.redPacketOpened.push(a);
+        state.redPacketOpened.sort((x, y) => x - y);
+        state.currency = Math.min(10_000_000, state.currency + roll);
+        p.questUpdatePending = true;
+        this.commitInventory(p);
+        if (roll === SPRING_RED_PACKET.luckyRoll) {
+          this.sendSpringFx('redPacketLucky', lantern.x, lantern.z, { text: `鸿运红包 ${roll} 年货！` });
+          if (now >= this.springAnnounceAt) {
+            this.springAnnounceAt = now + 30_000;
+            this.announceSystem(`「${p.name}」拆开红包灯笼，开出鸿运大奖 ${roll} 年货！`);
+          }
+        } else {
+          this.sendSpringFx('redPacketLucky', lantern.x, lantern.z, { text: `年货 +${roll}` });
+        }
+        this.springNotice(p, `拆开${lantern.name}：年货 +${roll}。剩余次数 ${Math.max(0, springRedPacketChances(state) - state.redPacketOpened.length)}。`);
+        return true;
+      }
+      case 'shop': {
+        if (!info) return this.springError(p, 'notActive');
+        if (a === undefined || a < 0 || a >= SPRING_SHOP.length) return this.springError(p, 'unavailable');
+        const item = SPRING_SHOP[a]!;
+        if (item.unique && state.owned.includes(item.id)) return this.springError(p, 'claimed');
+        if (state.currency < item.cost) return this.springError(p, 'notEnough');
+        if (item.kind === 'frame') {
+          state.currency -= item.cost;
+          state.owned.push(item.id);
+          if (!p.quests.meta.frames.includes('spring')) p.quests.meta.frames.push('spring');
+          p.quests.meta.frame = 'spring';
+          this.saveSpringQuest(p);
+          this.broadcastStyle(p);
+        } else if (item.kind === 'title') {
+          state.currency -= item.cost;
+          state.owned.push(item.id);
+          if (!p.quests.meta.titles.includes('spring')) p.quests.meta.titles.push('spring');
+          p.quests.meta.title = 'spring';
+          this.saveSpringQuest(p);
+          this.broadcastStyle(p);
+        } else if (item.kind === 'blueprint') {
+          const bag = { gold: p.bag.gold, slots: cloneSlots(p.bag.slots) };
+          if (item.item && putInBag(bag, item.item, item.count ?? 1) !== (item.count ?? 1)) return this.springError(p, 'bagFull');
+          state.currency -= item.cost;
+          state.owned.push(item.id);
+          p.bag = bag;
+          p.questUpdatePending = true;
+          this.commitInventory(p);
+        } else if (item.kind === 'buff') {
+          state.currency -= item.cost;
+          this.springBuffMinutes(p, SPRING_BUFF.durationMs / 60_000, now, true);
+          this.saveSpringQuest(p);
+        } else if (item.item) {
+          const bag = { gold: p.bag.gold, slots: cloneSlots(p.bag.slots) };
+          if (putInBag(bag, item.item, item.count ?? 1) !== (item.count ?? 1)) return this.springError(p, 'bagFull');
+          state.currency -= item.cost;
+          p.bag = bag;
+          p.questUpdatePending = true;
+          this.commitInventory(p);
+        }
+        this.springNotice(p, `兑换成功：${item.name}。`);
+        return true;
+      }
+      case 'cracker': {
+        if (!this.spring) return this.springError(p, 'notActive');
+        const run = this.spring;
+        const worldNow = this.clock;
+        if (p.springCharges <= 0) return this.springError(p, 'noCharges');
+        if (!this.springInField(p) && this.springFieldDistanceToCenter(p.x, p.z) > SPRING_NIAN.fieldRadius + 12) return this.springError(p, 'outOfRange');
+        let target: Monster | undefined;
+        if (a !== undefined && a > 0) {
+          const found = this.monstersById.get(a);
+          if (found && found.eventKind && !found.dead && found.inWorld) target = found;
+        }
+        if (!target) {
+          let best: number = SPRING_CRACKER.range;
+          for (const suId of run.suIds) {
+            const su = this.monstersById.get(suId);
+            if (!su || su.dead || !su.inWorld) continue;
+            const d = Math.hypot(su.x - p.x, su.z - p.z);
+            if (d <= best) { best = d; target = su; }
+          }
+          const nian = this.springNianMonster();
+          if (nian && !nian.dead) {
+            const d = Math.hypot(nian.x - p.x, nian.z - p.z) - nian.combatRadius;
+            if (d <= best) target = nian;
+          }
+        }
+        if (!target) return this.springError(p, 'noTarget');
+        const reach = SPRING_CRACKER.range + (target.eventKind === 'nian' ? target.combatRadius : 0);
+        if (Math.hypot(target.x - p.x, target.z - p.z) > reach) return this.springError(p, 'outOfRange');
+        p.springCharges--;
+        if (p.springNextChargeAt === 0) p.springNextChargeAt = this.clock + SPRING_CRACKER.rechargeMs;
+        const tx = target.x, tz = target.z;
+        this.sendSpringFx('cracker', tx, tz);
+        if (target.eventKind === 'su') {
+          this.dealDamage(p, target, SPRING_CRACKER.suDamage, now, undefined, {}, 'ground');
+        } else {
+          const nian = target;
+          if (run.swallowEndsAt > worldNow) {
+            run.swallowEndsAt = 0;
+            this.addSpringContribution(p.id, 'swallow', run.session.modifier === 'greedy' ? 1.5 : 1, worldNow);
+            this.sendSpringFx('swallowBreak', nian.x, nian.z, { text: '吞福被打断！' });
+          } else if (run.escaping) {
+            run.escapeSlowUntil = worldNow + SPRING_NIAN.escapeSlowMs;
+            this.springNotice(p, '爆竹惊住了逃跑的年兽！');
+          } else if (run.shield > 0) {
+            run.shield = Math.max(0, run.shield - SPRING_CRACKER.shieldBreak);
+            this.addSpringContribution(p.id, 'shield', SPRING_CRACKER.shieldBreak, worldNow);
+            if (run.shield === 0) {
+              run.staggerUntil = worldNow + SPRING_NIAN.staggerMs;
+              this.sendSpringFx('shieldBreak', nian.x, nian.z, { text: '年气破碎，年兽硬直！' });
+            }
+          }
+        }
+        p.springSelfKey = '';
+        this.pushSpringSelf(p, now, true);
+        this.broadcastSpringEvent(worldNow, true);
+        return true;
+      }
+      case 'lantern': {
+        if (!this.spring) return this.springError(p, 'notActive');
+        if (a === undefined || !Number.isInteger(a) || a < 0 || a >= SPRING_LANTERNS.length) return this.springError(p, 'unavailable');
+        const run = this.spring;
+        const lantern = SPRING_LANTERNS[a]!;
+        if (run.lanterns[a]) return this.springError(p, 'alreadyLit');
+        if (!p.springWick) return this.springError(p, 'noWick');
+        if (Math.hypot(p.x - lantern.x, p.z - lantern.z) > SPRING_ARENA.lanternLitRadius) return this.springError(p, 'outOfRange');
+        run.lanterns[a] = true;
+        p.springWick = false;
+        this.addSpringContribution(p.id, 'relight', 1, this.clock);
+        this.sendSpringFx('relight', lantern.x, lantern.z, { text: '长明灯重新点亮' });
+        this.pushSpringSelf(p, now, true);
+        this.broadcastSpringEvent(this.clock, true);
+        return true;
+      }
+      default:
+        return this.springError(p, 'unavailable');
+    }
+  }
+
+  private onSpringMonsterDeath(e: Monster, attacker: Character, now: number): void {
+    const run = this.spring;
+    if (!run) {
+      if (e.inWorld) this.removeFromView(e, false);
+      e.inWorld = false;
+      return;
+    }
+    if (e.eventKind === 'su') {
+      run.suIds.delete(e.id);
+      run.suStates.delete(e.id);
+      if (attacker.kind === 'player') {
+        const mult = run.session.modifier === 'manySu' ? 1.5 : 1;
+        this.addSpringContribution(attacker.id, 'su', mult, now);
+      }
+      run.wicks.push({ id: this.springWickSeq++, x: e.x, z: e.z, appearAt: now });
+      if (e.inWorld) this.removeFromView(e, false);
+      e.inWorld = false;
+      this.broadcastSpringEvent(now, true);
+      return;
+    }
+    if (e.eventKind === 'nian') {
+      this.finishSpringSession(true, now, this.wallClock());
+    }
+  }
+
 
   /** 上下坐骑：需要已拥有、存活、站定且脱战。 */
   mountAction(id: number, on: boolean, now = this.clock): boolean {
@@ -4469,11 +5535,12 @@ export class World {
     p.activePoints = sumAttributes(p.attributes, p.equipmentPoints);
     const oldMax = p.maxHp;
     const life = 1 + bonusSummary(p.publishedBonus, p.publishedEquipment, p.classId, p.publishedAwaken).lifePct;
-    p.maxHp = Math.round(playerMaxHp(p.level, p.classId, p.activePoints) * life);
+    const springHp = p.springBuffActive ? SPRING_BUFF.maxHp : 0;
+    p.maxHp = Math.round(playerMaxHp(p.level, p.classId, p.activePoints) * life) + springHp;
     p.hp = Math.min(p.hp, p.maxHp);
     p.mana = Math.min(p.mana, maxMana(p.classId, p.level, p.activePoints));
     if (oldMax !== p.maxHp) this.messages.broadcastNear(p.id, { t: 'maxHpChanged', id: p.id,
-      maxHp: Math.round(playerMaxHp(p.publishedLevel, p.classId, p.activePoints) * life) });
+      maxHp: Math.round(playerMaxHp(p.publishedLevel, p.classId, p.activePoints) * life) + springHp });
   }
 
   private sendAttributes(p: Player, requestId?: number): void {
@@ -5779,7 +6846,7 @@ export class World {
   private mapMonsterMarks(): MapMonsterMark[] {
     const marks: MapMonsterMark[] = [];
     for (const m of this.monsters) {
-      if (!m.habitat || m.monsterKind === 'ancientDragon' || m.clone || m.minion || m.hunter || m.relicGuard ||
+      if (m.eventKind || !m.habitat || m.monsterKind === 'ancientDragon' || m.clone || m.minion || m.hunter || m.relicGuard ||
         m.surge || m.trialId !== undefined || m.allianceBoss !== undefined) continue;
       if (m.dead && !m.rare) continue;
       const kind = REGULAR_MONSTER_KINDS.indexOf(m.monsterKind);
@@ -5849,6 +6916,7 @@ export class World {
     this.updateAfkHunter(now);
     this.updateMemeClones(now);
     this.updateBosses(now);
+    this.tickSpringEvent(now);
     this.ai.update(this.monsters, now);
     this.sendMapMonsters(now);
     this.tickMonsterZones(now);
@@ -6724,6 +7792,7 @@ export class World {
 
   private canFightPlayer(attacker: Player, target: Player, now: number): boolean {
     if (attacker === target) return false;
+    if (this.inSpringTruce(attacker.x, attacker.z) || this.inSpringTruce(target.x, target.z)) return false;
     const arenaOpponent = this.duels.arenaOf(attacker.id);
     if (arenaOpponent) return arenaOpponent === target.id;
     if (this.duels.arenaOf(target.id)) return false;
@@ -6784,7 +7853,7 @@ export class World {
     const previous = m.contributions.get(p.id);
     m.contributions.set(p.id, { damage: (previous?.damage ?? 0) + amount, lastAt: now });
     m.rewards?.hit(p.characterId, amount, now, { classId: p.classId });
-    if (canProvoke) this.ai.onDamaged(m, p, now);
+    if (canProvoke && !m.eventKind) this.ai.onDamaged(m, p, now);
   }
 
   /** 有效治疗给正在交战的怪记仇恨：被治疗者正被这只怪攻击时高一档，其他低一档。 */
@@ -7059,6 +8128,9 @@ export class World {
       skillFx.blessing = true;
     }
     if (attacker.kind === 'player' && attacker.bloodlustUntil > now) amount = Math.max(1, Math.round(amount * 1.18));
+    if (attacker.kind === 'player' && target.kind === 'monster' && attacker.springBuffActive) {
+      amount = Math.max(1, Math.round(amount * (1 + SPRING_BUFF.monsterDamagePct)));
+    }
     if (attacker.kind === 'player') {
       const talentDamage = talentEffects(attacker.classId, attacker.talents).damagePct;
       if (talentDamage) amount = Math.max(1, Math.round(amount * (1 + talentDamage)));
@@ -7083,7 +8155,7 @@ export class World {
     if (target.kind === 'monster') {
       if (attacker.kind === 'player' && target.hp > 0 && target.hp <= target.maxHp * .35 && (attackerStats?.executeDamage ?? 0) > 0)
         amount = Math.max(1, Math.round(amount * (1 + attackerStats!.executeDamage!)));
-      if (attacker.kind === 'player' && target.monsterKind !== 'ancientDragon') {
+      if (attacker.kind === 'player' && target.monsterKind !== 'ancientDragon' && !target.eventKind) {
         let tag: DamageTag = 'melee';
         if (skillFx.bleed || skillFx.monsterDot) tag = 'dot';
         else if (skillFx.spell === 'fireBolt') tag = 'fire';
@@ -7097,8 +8169,18 @@ export class World {
         if (def.frontArmor && attacker.id === target.targetId) amount = Math.max(1, Math.round(amount * (1 - def.frontArmor)));
         if (def.backWeakness && target.targetId && attacker.id !== target.targetId) amount = Math.max(1, Math.round(amount * (1 + def.backWeakness)));
       }
-      const takenMult = monsterDamageTakenMultiplier(target, now);
-      if (takenMult !== 1) amount = Math.max(1, Math.round(amount * takenMult));
+      if (target.eventKind === 'nian') {
+        const nian = this.spring && this.springNianMonster();
+        if (nian && nian.id === target.id && this.spring && attacker.kind === 'player') {
+          const dark = this.spring.lanterns.filter((lit) => !lit).length;
+          if (this.spring.shield > 0) amount = Math.max(1, Math.round(amount * SPRING_NIAN.shieldDamageFactor * Math.max(0.6, 1 - dark * 0.1)));
+          else if (now < this.spring.staggerUntil) amount = Math.max(1, Math.round(amount * SPRING_NIAN.staggerDamageFactor));
+          else if (dark) amount = Math.max(1, Math.round(amount * Math.max(0.6, 1 - dark * 0.1)));
+        }
+      } else {
+        const takenMult = monsterDamageTakenMultiplier(target, now);
+        if (takenMult !== 1) amount = Math.max(1, Math.round(amount * takenMult));
+      }
     }
     if (target.kind === 'player') {
       if ((target.curseUntil ?? 0) > now) amount = Math.max(1, Math.round(amount * 1.1));
@@ -7421,6 +8503,14 @@ export class World {
     const dealt = Math.min(duel ? Math.max(0, target.hp - 1) : target.hp, amount);
     if (dealt <= 0) return 0;
     target.hp = Math.max(0, target.hp - dealt);
+    const targetChar = target as Character;
+    const attackerChar = attacker as Character;
+    if (targetChar.kind === 'monster' && targetChar.eventKind === 'nian' && attackerChar.kind === 'player') {
+      this.addSpringContribution(attackerChar.id, 'damage', dealt, now);
+    }
+    if (targetChar.kind === 'player' && attackerChar.kind === 'monster' && attackerChar.eventKind === 'nian' && dealt > 0) {
+      this.addSpringContribution(targetChar.id, 'taken', dealt, now);
+    }
     if (target.kind === 'player' && !duel) this.updateSundrake(target, now);
     this.stats.hits++;
     attacker.lastCombatAt = now;
@@ -7547,6 +8637,11 @@ export class World {
       }
       this.forgetThreat(e.id);
     } else {
+      // 春节活动怪物由活动状态机单独结算，不进入普通怪物经验、掉落和复活流程。
+      if (e.eventKind) {
+        this.onSpringMonsterDeath(e, attacker, now);
+        return;
+      }
       // 死亡立即清除战斗仇恨，结算只读独立的奖励贡献。
       if (attacker.kind === 'player') this.addUltimateCharge(attacker, ULTIMATE_GAIN_KILL);
       this.ai.onDeath(e, now);
@@ -7661,6 +8756,7 @@ export class World {
 
   /** 只有安全区外敌对阵营且等级差在保护范围内的实际击杀才累积热度、触发悬赏和前线击杀贡献。 */
   private creditPvpKill(attacker: Player, victim: Player, victimHeat: number, now: number): void {
+    if (this.inSpringTruce(victim.x, victim.z)) return;
     if (!attacker.faction || !victim.faction || attacker.faction === victim.faction) return;
     if (this.inSafeZone(attacker.x, attacker.z) || this.inSafeZone(victim.x, victim.z)) return;
     this.frontline.onKill(attacker, victim, now);
@@ -7978,7 +9074,7 @@ export class World {
     if (p.level !== oldLevel) {
       const oldMax = p.maxHp;
       const life = 1 + bonusSummary(p.publishedBonus, p.publishedEquipment, p.classId, p.publishedAwaken).lifePct;
-      p.maxHp = Math.round(playerMaxHp(p.level, p.classId, p.activePoints) * life);
+      p.maxHp = Math.round(playerMaxHp(p.level, p.classId, p.activePoints) * life) + (p.springBuffActive ? SPRING_BUFF.maxHp : 0);
       p.learnedSkills = new Set(learnedSkills(p.classId, p.level));
       p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken);
       p.pvpStats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken, true);

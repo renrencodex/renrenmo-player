@@ -24,7 +24,7 @@
 
 ### 本地预览与调试接口
 
-`pnpm preview` 用内存 `World` 启动客户端与服务器（不连 PostgreSQL、Redis），默认端口 `8791`；可用 `PREVIEW_PORT`、`PREVIEW_SEED`、`PREVIEW_NEWYEAR=1`（时间固定到 2027-01-02 10:00 北京时间，并预置新年积分与任务进度）、`PREVIEW_AFK_IDLE_MS`（缩短挂机猎手判定）和 `PREVIEW_ANTI_CHEAT=1`（开启反脚本）调整。地址参数 `?faction=&class=&level=` 只作用于下一次进场，初始角色默认 15 级、第一章、带装备与 3000 金币及测试材料（矿石、徽记、药水、钢锭、刻符文材料、传送符石、七种营建建材和一张余烬大屋图纸等）。调试接口操作最近入场的在线玩家，可用 `id` 参数指定：
+`pnpm preview` 用内存 `World` 启动客户端与服务器（不连 PostgreSQL、Redis），默认端口 `8791`；可用 `PREVIEW_PORT`、`PREVIEW_SEED`、`PREVIEW_NEWYEAR=1`（时间固定到 2027-01-02 10:00 北京时间，并预置新年积分与任务进度）、`PREVIEW_SPRING=1`（时间固定到 2027-02-01 21:15 北京时间，年兽闹春进行中）、`PREVIEW_AFK_IDLE_MS`（缩短挂机猎手判定）和 `PREVIEW_ANTI_CHEAT=1`（开启反脚本）调整。地址参数 `?faction=&class=&level=` 只作用于下一次进场，初始角色默认 15 级、第一章、带装备与 3000 金币及测试材料（矿石、徽记、药水、钢锭、刻符文材料、传送符石、七种营建建材和一张余烬大屋图纸等）。调试接口操作最近入场的在线玩家，可用 `id` 参数指定：
 
 - `GET /stats`：返回在线人数、怪物/掉落数与世界战斗统计（预览按固定步长追帧，`skippedTicks` 为 0）。
 - `GET /debug/state`、`/debug/players`、`/debug/monsters`：查看玩家、在场怪物与目标/资源状态。

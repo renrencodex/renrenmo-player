@@ -33,7 +33,7 @@ export class GameMenu {
   onLogout?: () => void;
   onEditAppearance?: () => void;
   onEditActions?: () => void;
-  onSelectFrame?: (on: boolean) => void;
+  onSelectFrame?: (frame: FrameId | null) => void;
   onSelectTitle?: (title: TitleId | null) => void;
   onMount?: (on: boolean) => void;
   onChange?: (change: Partial<GameSettings>) => void;
@@ -251,16 +251,19 @@ export class GameMenu {
 
   private renderStyle(): void {
     const { frame, title, frames, titles, mount, mounts } = this.styleState;
-    this.frameOverlay.hidden = frame !== 'newyear';
+    const frameShown = frame === 'newyear' || frame === 'spring';
+    this.frameOverlay.hidden = !frameShown;
+    this.frameOverlay.classList.toggle('newyear', frame === 'newyear');
+    this.frameOverlay.classList.toggle('spring', frame === 'spring');
     this.titlePreview.className = 'menu-title-preview';
     this.titlePreview.replaceChildren();
-    if (title === 'newyear') {
+    if (title === 'newyear' || title === 'spring') {
       const img = document.createElement('img');
-      img.src = `${import.meta.env.BASE_URL}ui/newyear-title.png`;
-      img.alt = TITLE_NAMES.newyear;
+      img.src = `${import.meta.env.BASE_URL}ui/${title}-title.png`;
+      img.alt = TITLE_NAMES[title];
       img.draggable = false;
       this.titlePreview.append(img);
-      this.titlePreview.classList.add('newyear');
+      this.titlePreview.classList.add(title);
       this.titlePreview.hidden = false;
     } else if (title === 'river') {
       this.titlePreview.textContent = TITLE_NAMES.river;
@@ -274,7 +277,7 @@ export class GameMenu {
     const heading = document.createElement('strong');
     heading.textContent = '头像框、称号与坐骑';
     const hint = document.createElement('span');
-    hint.textContent = '在「岁启新元」活动兑换，活动结束后仍可在这里佩戴或骑乘';
+    hint.textContent = '在「岁启新元」或「年兽闹春」活动兑换，活动结束后仍可在这里佩戴或骑乘';
     head.append(heading, hint);
     fragment.append(head);
     const list = document.createElement('div');
@@ -283,7 +286,7 @@ export class GameMenu {
       const owned = frames.includes(id), equipped = frame === id;
       list.append(this.styleRow('头像框', FRAME_NAMES[id], equipped, owned, equipped ? '卸下' : '佩戴',
         equipped ? `卸下头像框 ${FRAME_NAMES[id]}` : `佩戴头像框 ${FRAME_NAMES[id]}`,
-        () => this.onSelectFrame?.(!equipped)));
+        () => this.onSelectFrame?.(equipped ? null : id)));
     }
     for (const id of Object.keys(TITLE_NAMES) as TitleId[]) {
       const owned = titles.includes(id), equipped = title === id;

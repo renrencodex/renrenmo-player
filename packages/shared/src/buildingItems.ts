@@ -25,4 +25,5 @@ export const BUILDING_ITEM_MATERIALS: Readonly<Partial<Record<ItemId, BuildingMa
 /** 永久解锁账号图纸的消耗品映射；使用后物品消失，解锁记录保存到账号。 */
 export const BUILDING_BLUEPRINT_ITEM_IDS: Readonly<Partial<Record<ItemId, BuildingBlueprintId>>> = {
   blueprint_ember: 'ember',
+  blueprint_spring: 'spring',
 };

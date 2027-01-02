@@ -63,6 +63,8 @@ import { readBuildingClear, readBuildingInterior, readBuildingPlace, readBuildin
 import type { BuildingBlueprintId } from './buildingCatalog';
 import type { BuildingChunkMessage, BuildingClearedMessage, BuildingRemovedMessage, BuildingResultMessage, BuildingUpdatedMessage, BuildingPlaceRequest, BuildingRemoveRequest, BuildingInteriorRequest, BuildingClearRequest, BuildingSyncRequest } from './buildingProtocol';
 import type { FestivalErrorReason, FestivalOp, FrameId, MountId, TitleId } from './festival';
+import { SPRING_OPS } from './springFestival';
+import type { SpringErrorReason, SpringEventView, SpringFxMessage, SpringOp, SpringSelfView } from './springFestival';
 import {
   ALLIANCE_APPLY_NOTE_MAX, ALLIANCE_CHAT_MAX, ALLIANCE_JOIN_MODES, ALLIANCE_MOTTO_MAX,
   BOUNTY_DESC_MAX, BOUNTY_KINDS, BOUNTY_MAX_GOLD, BOUNTY_TITLE_MAX,
@@ -174,6 +176,8 @@ export interface CharacterInfo {
   monsterAffixes?: readonly MonsterAffixId[];
   monsterShield?: number;
   monsterShieldUntil?: number;
+  /** 春节活动怪物：年兽或祟，用于客户端使用对应外观。 */
+  eventKind?: 'nian' | 'su';
   /** 玩家建角时确认的阵营和造型。 */
   faction?: Faction;
   appearance?: Appearance;
@@ -439,6 +443,8 @@ export type ClientMsg =
   | { t: 'weeklyRefresh' }
   /** 盼头与元旦活动：按 op 领取对应奖励，a/b 为列表下标。 */
   | { t: 'festival'; op: FestivalOp; a?: number; b?: number }
+  /** 春节活动意图：灯谜、祈福、红包、商店、爆竹与点亮长明灯。 */
+  | { t: 'spring'; op: SpringOp; a?: number; b?: number }
   /** 上马或下马；服务端复核存活、脱战与是否已拥有坐骑。 */
   | { t: 'mount'; on: boolean }
   /** 两种持续方向输入使用相同的收包计时，点地和追击不带标记。 */
@@ -584,6 +590,11 @@ export type ServerMsg =
   | { t: 'storyError'; chapter: number; reason: StoryErrorReason }
   | { t: 'weeklyError'; reason: WeeklyErrorReason; offerId?: number }
   | { t: 'festivalError'; reason: FestivalErrorReason }
+  | { t: 'springError'; reason: SpringErrorReason }
+  | { t: 'springEvent'; event: SpringEventView }
+  | { t: 'springSelf'; self: SpringSelfView }
+  | { t: 'springFx'; fx: SpringFxMessage }
+  | { t: 'springNotice'; text: string }
   | { t: 'marketState'; state: MarketState }
   | { t: 'bountyState'; state: BountyState }
   | { t: 'allianceState'; state: AllianceState }
@@ -916,6 +927,15 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
         if (value !== undefined && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 1000)) return null;
       }
       return { t: 'festival', op: m.op as FestivalOp,
+        ...(m.a !== undefined ? { a: m.a as number } : {}), ...(m.b !== undefined ? { b: m.b as number } : {}) };
+    }
+    case 'spring': {
+      if (typeof m.op !== 'string' || !SPRING_OPS.includes(m.op as SpringOp)) return null;
+      if (Object.keys(m).some((key) => key !== 't' && key !== 'op' && key !== 'a' && key !== 'b')) return null;
+      for (const value of [m.a, m.b]) {
+        if (value !== undefined && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 1_000_000)) return null;
+      }
+      return { t: 'spring', op: m.op as SpringOp,
         ...(m.a !== undefined ? { a: m.a as number } : {}), ...(m.b !== undefined ? { b: m.b as number } : {}) };
     }
     case 'platform': {

@@ -797,6 +797,9 @@ async function main(): Promise<void> {
         case 'festival':
           if (client.player) world.festivalAction(client.player.playerId, msg.op, msg.a, msg.b);
           break;
+        case 'spring':
+          if (client.player) world.springAction(client.player.playerId, msg.op, msg.a, msg.b);
+          break;
         case 'mount':
           if (client.player) world.mountAction(client.player.playerId, msg.on, now);
           break;

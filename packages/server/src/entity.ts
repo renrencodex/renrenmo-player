@@ -292,6 +292,13 @@ export interface Player extends EntityBase {
   returnScrollReadyAt?: number;
   /** 拾荒者 5 件的拾取计数；不足 5 件时不累计，重新登录后从零开始。 */
   scavengerPicks?: number;
+  /** 春节「新春纳福」是否生效，以及爆竹充能/灯芯/舞狮拾取状态。 */
+  springBuffActive: boolean;
+  springCharges: number;
+  springNextChargeAt: number;
+  springWick: boolean;
+  springParadeAt: number;
+  springSelfKey: string;
 }
 
 /**
@@ -355,6 +362,8 @@ export interface MonsterBuff {
 
 export interface Monster extends EntityBase {
   readonly kind: 'monster';
+  /** 春节活动怪物：年兽或祟，由春节事件状态机单独驱动，不走普通怪物 AI。 */
+  eventKind?: 'nian' | 'su';
   /** 联盟 Boss 所属联盟；只有该联盟成员可以索敌和造成伤害。 */
   allianceBoss?: number;
   /** 试炼场怪物所属的独立会话；开放世界怪物省略。 */

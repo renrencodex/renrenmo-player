@@ -50,6 +50,8 @@
 | [LowPoly Medieval Weapons](https://quaternius.itch.io/lowpoly-medieval-weapons) | 剑、斧、锤和盾的源造型，映射为 26 个装备等级 | CC0 1.0 |
 | [Modular Character Outfits - Fantasy（Source）](https://quaternius.itch.io/modular-character-outfits-fantasy) | NPC 农夫套装、法师布甲、游侠皮甲、骑士板甲及头盔、两类肩甲；旧 Standard 资源保留兼容 | CC0 1.0（随包许可证） |
 
+春节活动「年兽闹春」的年兽与祟程序模型（`monster_nian.glb`、`monster_su.glb`）以及头像框「瑞狮迎春」、称号「驱年人」界面图片由 `node tools/models/build-spring-festival.mjs` 生成，规则与产物清单见[春节活动](../features/quests/spring-festival.md)；跨仓同步与预览核对在本机缺少图鉴仓库时记作待同步。
+
 生成文件不手工编辑。人物使用 `tools/models/build.mjs`，自然资源使用 `build-nature.mjs`，怪物与告示牌使用 `build-creatures.mjs`，物品、中世纪武器、手枪、高阶补给和服装分别使用 `build-items.mjs`、`build-weapons.mjs`、`build-firearms.mjs`、`build-advanced-items.mjs` 和 `build-outfits.mjs`，法杖模型使用 `build-staff.mjs`。持械动作使用 `build-combat.mjs`，文件清单、来源、动作名称和 SHA-256 见 [`packages/client/combat-manifest.json`](../../packages/client/combat-manifest.json)。
 
 `packages/client/public/models/creatures-manifest.json`、`items-manifest.json`、`weapons-manifest.json`、`firearms-manifest.json`、`advanced-items-manifest.json` 和 `outfits-v2/manifest.json` 记录源文件、SHA-256、三角形数、体积与 CC0 标记，便于复现和审计。服装清单还记录源 glTF、二进制数据、贴图、构建脚本与部件配置的哈希，许可证副本位于同目录的 `LICENSE.txt`。怪物清单还记录两种动物的毛皮来源、源图哈希、烘焙参数与内嵌图集哈希。

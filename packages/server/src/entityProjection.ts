@@ -1,4 +1,4 @@
-import { ITEMS, isTwoHandedMelee, playerMaxHp, STATE_DEAD, STATE_IDLE, STATE_MOVING } from '@mmo/shared';
+import { ITEMS, SPRING_BUFF, isTwoHandedMelee, playerMaxHp, STATE_DEAD, STATE_IDLE, STATE_MOVING } from '@mmo/shared';
 import type { CharacterInfo, EntityInfo, EntityState, SnapEntity } from '@mmo/shared';
 import { activeEffects } from './entity';
 import type { Character, Entity, Player } from './entity';
@@ -9,7 +9,7 @@ function stateOf(e: Character): EntityState {
 
 function publishedHp(e: Character): number {
   if (e.kind !== 'player' || e.level === e.publishedLevel || e.dead) return e.hp;
-  return Math.max(1, e.hp - (e.maxHp - playerMaxHp(e.publishedLevel, e.classId, e.activePoints)));
+  return Math.max(1, e.hp - (e.maxHp - playerMaxHp(e.publishedLevel, e.classId, e.activePoints) - (e.springBuffActive ? SPRING_BUFF.maxHp : 0)));
 }
 
 export function snapshot(e: Character): SnapEntity {
@@ -50,7 +50,7 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
     z: round2(e.z),
     state: stateOf(e),
     hp: publishedHp(e),
-    maxHp: e.kind === 'player' && e.level !== e.publishedLevel ? playerMaxHp(e.publishedLevel, e.classId, e.activePoints) : e.maxHp,
+    maxHp: e.kind === 'player' && e.level !== e.publishedLevel ? playerMaxHp(e.publishedLevel, e.classId, e.activePoints) + (e.springBuffActive ? SPRING_BUFF.maxHp : 0) : e.maxHp,
     level: e.kind === 'player' ? e.publishedLevel : e.level,
   };
   if (e.motion) out.motion = e.motion;
@@ -77,6 +77,7 @@ export function info(e: Entity, viewer?: Player): EntityInfo {
     if (e.dead) out.respawnAt = e.respawnAt;
   } else {
     out.monsterKind = e.monsterKind;
+    if (e.eventKind) out.eventKind = e.eventKind;
     if (e.bossCast) out.cast = e.bossCast;
     if (e.castInfo) out.monsterCast = { ...e.castInfo };
     if (e.affixes?.length) out.monsterAffixes = [...e.affixes];

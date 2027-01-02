@@ -21,6 +21,7 @@
 | 改界面/操作/触屏 | [HUD 与面板](docs/features/interface/hud-and-panels.md)、[操作、触屏与镜头](docs/features/characters/controls-and-camera.md) |
 | 改素材/模型/音频/字体 | [素材库与跨仓同步](docs/overview/materials-pipeline.md)、[界面字体](docs/features/interface/typography.md)、[音乐与音效](docs/features/interface/audio.md) |
 | 发布/线上 | [部署与线上运维](docs/overview/deployment-and-operations.md)（只有用户明确要求才部署） |
+| 春节活动 | [春节活动「年兽闹春」](docs/features/quests/spring-festival.md) |
 | 具体功能 | [功能文档索引](docs/README.md#功能文档) |
 
 ## 命令与验证

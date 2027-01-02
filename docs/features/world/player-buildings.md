@@ -112,6 +112,11 @@
 - 素材：七种建材复用现有物品模型与图标（映射见 `equipmentModels.ts`、`ui.ts`），未新增或修改模型、动作、贴图、音频等外部素材，不需要跨仓同步。
 - 字体：未替换字体家族或字重范围；本功能及并行装备升级新增文案的缺字已补入现有思源黑体／宋体 SC 可变字体子集，并按 manifest 登记的 Adobe 源字体重建、更新 manifest 和 `unicode-range`；`pnpm fonts:check` 通过（详见[界面字体](../interface/typography.md)，当前首屏 234.8 KiB、全部字体 978.5 KiB）。本机缺少 `/root/workspace/renrenmmo-3dview` 图鉴仓库，`pnpm fonts:verify` 与图鉴字体缓存／预览待同步验证。
 
+## 春节营建图纸「灯火归桥」
+
+- 2027 春节活动「年兽闹春」年货商店以 600 年货兑换「灯火归桥图纸」（物品 `blueprint_spring`，每个角色限购一次，可交易）；使用后消耗并永久解锁账号的 `spring` 蓝图，同一账号下角色共享。
+- 新部件：红灯笼（`spring_lantern`，挂灯造型）、福字牌（`spring_fu`，招牌造型）、春联挂幅（`spring_couplet`，挂幅造型），材料、体块限制、拆除返还与基础营建规则一致。详见[春节活动「年兽闹春」](../quests/spring-festival.md)。
+
 ## 关联文档
 
 - [世界地图](world-map.md)

@@ -133,7 +133,7 @@ export class MonsterAi {
     let budget = Math.min(AMBIENT_PATH_BUDGET, this.pathBudget);
     for (let offset = 0; offset < monsters.length; offset++) {
       const i = (this.cursor + offset) % monsters.length, m = monsters[i]!;
-      if (m.action || m.motion || m.dead || !m.inWorld || m.relicGuard || m.monsterKind === 'ancientDragon' || m.ai !== 'idle') continue;
+      if (m.eventKind || m.action || m.motion || m.dead || !m.inWorld || m.relicGuard || m.monsterKind === 'ancientDragon' || m.ai !== 'idle') continue;
       const observed = this.host.playersNear(m).length > 0;
       if (!observed && m.x === m.homeX && m.z === m.homeZ) continue;
       const state = this.activity(m, now), config = MONSTER_AMBIENT[m.monsterKind];
@@ -171,6 +171,7 @@ export class MonsterAi {
   update(monsters: readonly Monster[], now: number): void {
     this.pathBudget = MAX_MONSTER_PATHFINDS_PER_TICK;
     for (const m of monsters) {
+      if (m.eventKind) continue;
       if (m.dead) { this.updateDead(m, now); continue; }
       this.tickMonsterState(m, now);
       if (m.motion || m.monsterKind === 'ancientDragon') continue;

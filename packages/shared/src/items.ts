@@ -114,7 +114,7 @@ export type ItemId =
   | 'rations' | 'concentrated_potion' | 'treasure_scroll' | 'fire_resist_potion'
   | 'return_scroll_capital'
   | 'mat_plank' | 'mat_plaster' | 'mat_stone' | 'mat_brick' | 'mat_tile' | 'mat_iron' | 'mat_glass'
-  | 'blueprint_ember'
+  | 'blueprint_ember' | 'blueprint_spring'
   | 'refined_iron' | 'guard_bone' | 'rift_crystal' | 'dragon_ember' | 'teleport_sigil';
 
 /** 银狼卫的七件装备独立掉落，不占用军装套装。 */
@@ -276,6 +276,8 @@ function defineItems(): Record<ItemId, ItemDef> {
   add('mat_glass', '玻璃', { ...buildingMaterial, buyPrice: 8 });
   add('blueprint_ember', '余烬大屋图纸', { quality: 'rare', stackSize: 1, useEffect: 'buildingBlueprint',
     description: '使用后永久解锁账号的余烬大屋部件：余烬顶板、彩绘板和余烬挂件；使用后图纸消耗。活动限定绝版图纸，可交易。' });
+  add('blueprint_spring', '灯火归桥图纸', { quality: 'rare', stackSize: 1, useEffect: 'buildingBlueprint',
+    description: '使用后永久解锁账号的春节营建部件：红灯笼、福字牌和春联挂幅；使用后图纸消耗，可交易。' });
   add('potion', '治疗药水', { heal: POTION_HEAL, buyPrice: 15, sellPrice: 5 });
   add('battle_sigil', '战技徽记', {
     stackSize: 99,

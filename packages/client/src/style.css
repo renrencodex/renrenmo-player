@@ -7147,3 +7147,76 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .building-interior-dialog .building-panel-field select { min-height: 34px; }
   .building-interior-controls .building-panel-hint { display: none; }
 }
+
+/* 春节「年兽闹春」活动：HUD、面板与外观。 */
+.unit-portrait-frame.spring { background-image: url('/ui/spring-frame.png'); }
+.unit-title.spring { width: 58px; }
+.unit-title.spring img { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 3px #000c); }
+.menu-title-preview.spring img { display: block; width: 100%; height: auto; filter: drop-shadow(0 1px 2px #000a); }
+@media (max-width: 690px), (orientation: landscape) and (max-height: 520px) {
+  .unit-title.spring { width: 46px; }
+}
+.spring-hud {
+  position: absolute; top: calc(var(--hud-top) + 64px); left: 50%; z-index: 4;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  width: min(420px, calc(100vw - 24px)); transform: translateX(-50%); pointer-events: none;
+}
+#hud.has-boss .spring-hud { top: calc(var(--hud-top) + 116px); }
+.spring-boss-status {
+  display: grid; justify-items: center; gap: 3px; width: 100%; padding: 4px 12px;
+  border: 1px solid #9b6351; border-radius: 3px; color: #e7c0ad;
+  background: linear-gradient(90deg, transparent, #241715e8 15% 85%, transparent);
+  text-shadow: 0 1px 2px #000;
+}
+.spring-boss-status[hidden] { display: none; }
+.spring-boss-name { color: #ffb18c; font: 600 13px/1.2 var(--font-hud); }
+.spring-boss-bar { position: relative; width: min(300px, 100%); height: 7px; border: 1px solid #0e1210; border-radius: 2px; background: #161412; overflow: hidden; }
+.spring-boss-text { font: 500 11px/1.3 var(--font-hud); text-align: center; }
+.spring-lanterns { display: flex; gap: 5px; }
+.spring-lantern { width: 10px; height: 10px; border: 1px solid #5a4632; border-radius: 50%; background: #2b211a; }
+.spring-lantern.lit { background: #ff9b45; border-color: #ffe2a3; box-shadow: 0 0 6px #ff9b45; }
+.spring-buff-chip {
+  padding: 2px 9px; border: 1px solid #d5a85c; border-radius: 10px;
+  color: #ffe7ad; background: #3a1b16e8; font: 600 11px/1.5 var(--font-hud); text-shadow: 0 1px 2px #000;
+}
+.spring-buff-chip[hidden] { display: none; }
+.spring-cracker-btn {
+  pointer-events: auto; min-height: 34px; padding: 4px 14px; border: 1px solid #e0b462; border-radius: 4px;
+  color: #ffe9b4; background: linear-gradient(#8a2b20, #531613); box-shadow: 0 2px 8px #000a, inset 0 0 0 1px #ffffff12;
+  font: 600 13px/1.2 var(--font-ui); cursor: pointer; touch-action: manipulation;
+}
+.spring-cracker-btn:hover:not(:disabled) { filter: brightness(1.12); }
+.spring-cracker-btn:disabled { color: #a79b84; border-color: #6b5a48; background: #2a221c; cursor: default; }
+.spring-cracker-btn[hidden] { display: none; }
+.spring-section { display: grid; gap: 7px; }
+.spring-page .festival-card { align-items: start; }
+.spring-banner { display: grid; gap: 2px; }
+.spring-countdown { color: #ffd58a; font: 600 12px/1.4 var(--font-number); }
+.spring-nian-card { border-color: #8a5a3f; }
+.spring-live-status, .spring-self-line { color: #ffe0a8; font-size: 12px; line-height: 1.45; }
+.spring-riddle { display: grid; gap: 3px; padding: 5px 7px; border: 1px solid #4f513f; border-radius: 3px; background: #17211b; }
+.spring-riddle.solved { border-color: #7b9a6e; }
+.spring-riddle.failed { opacity: .62; border-color: #6b3d37; }
+.spring-riddle-q { color: #f4e3bb; font: 600 12px/1.45 var(--font-ui); }
+.spring-riddle-opts { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.spring-riddle-opt { font-size: 11px; line-height: 1.4; color: #d8cfb6; }
+.spring-riddle-opt.c0 { color: #ff9c8c; }
+.spring-riddle-opt.c1 { color: #ffd77c; }
+.spring-riddle-opt.c2 { color: #83d9cf; }
+.spring-shop-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+.spring-shop-icon {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #b58f54; border-radius: 3px;
+  color: #ffe4a8; background: #40211a; font: 600 14px/1 var(--font-display);
+}
+.spring-fx-text { color: #ffd98b; font: 700 13px var(--font-hud); text-shadow: 0 1px 3px #000; }
+@media (max-width: 520px) {
+  .spring-hud { top: auto; bottom: 150px; width: calc(100vw - 16px); }
+  #hud.has-boss .spring-hud { top: auto; }
+  .spring-boss-text { font-size: 10px; }
+  .spring-shop-grid { grid-template-columns: 1fr; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .spring-hud { top: calc(var(--below-units) + 48px); width: min(360px, calc(100vw - 180px)); }
+  .spring-boss-status { padding: 2px 8px; }
+  .spring-cracker-btn { min-height: 30px; padding: 2px 10px; font-size: 12px; }
+}

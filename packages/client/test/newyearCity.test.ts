@@ -26,8 +26,8 @@ describe('新年主城限时与装配', () => {
     expect(newyearCityEnabled(map, NEWYEAR_CITY_START - 1)).toBe(false);
     expect(newyearCityEnabled(emptyMap(96, 1), NEWYEAR_CITY_START + 1000)).toBe(false);
     expect(newyearCityEnabled(map, NEWYEAR_CITY_START)).toBe(true);
-    expect(newyearCityEnabled(map, Date.UTC(2027, 1, 14, 15, 59, 59, 999))).toBe(true);
-    expect(newyearCityEnabled(map, Date.UTC(2027, 1, 14, 16))).toBe(false);
+    expect(newyearCityEnabled(map, Date.UTC(2027, 1, 20, 15, 59, 59, 999))).toBe(true);
+    expect(newyearCityEnabled(map, Date.UTC(2027, 1, 20, 16))).toBe(false);
   });
 
   it('八处地面焰火架都落在主城可走地面，不埋进房屋、摊位或城墙', () => {
@@ -110,7 +110,7 @@ describe('新年主城限时与装配', () => {
     expect(city.skyLanterns!.mesh.parent).toBeNull();
   });
 
-  it('过了 2 月 14 日自动收起，不再更新特效', async () => {
+  it('过了元宵结束时刻自动收起，不再更新特效', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NEWYEAR_CITY_START + 1000);
     vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockRejectedValue(new Error('无须加载'));
@@ -118,7 +118,7 @@ describe('新年主城限时与装配', () => {
     const city = new NewyearCity(new THREE.Scene(), generateMap(20261127), { now: Date.now() });
     for (let i = 0; i < 5; i++) await Promise.resolve();
     expect(warn).toHaveBeenCalled();
-    vi.setSystemTime(Date.UTC(2027, 1, 14, 16));
+    vi.setSystemTime(Date.UTC(2027, 1, 20, 16));
     const before = city.fireworks.activeParticles.length;
     city.update(cameraAt(382, 19.5, 382), 1, { x: 362, z: 365 }, 25, 1, false);
     expect(city.isExpired).toBe(true);

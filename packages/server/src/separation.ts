@@ -56,7 +56,7 @@ export class MonsterSeparation {
     pending.length = 0;
     for (let i = 0; i < monsters.length; i++) {
       const m = monsters[i];
-      if (m.motion || m.dead || !m.inWorld || m.ai === 'idle') continue;
+      if (m.eventKind || m.motion || m.dead || !m.inWorld || m.ai === 'idle') continue;
       if (this.plan(m, monsters, host)) pending.push(i, this.outX, this.outZ);
     }
     for (let k = 0; k < pending.length; k += 3) {
@@ -92,7 +92,7 @@ export class MonsterSeparation {
     let px = 0;
     let pz = 0;
     for (const n of monsters) {
-      if (n === m || n.dead || !n.inWorld) continue;
+      if (n.eventKind || n === m || n.dead || !n.inWorld) continue;
       const dx = m.x - n.x;
       const dz = m.z - n.z;
       const range = m.separationRadius + n.separationRadius;
@@ -147,7 +147,7 @@ export class MonsterSeparation {
 
     let turn = 0;
     for (const n of monsters) {
-      if (n === m || n.dead || !n.inWorld) continue;
+      if (n.eventKind || n === m || n.dead || !n.inWorld) continue;
       const dx = m.x - n.x;
       const dz = m.z - n.z;
       const range = m.separationRadius + n.separationRadius;

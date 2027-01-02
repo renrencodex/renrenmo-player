@@ -13,6 +13,7 @@ import type { NatureAssets } from './natureAssets';
 import { WorldReflections } from './daylight';
 import { ValleyLight } from './valleyLight';
 import { NewyearCity, newyearCityEnabled } from './newyearCity';
+import { SpringFestivalScene, springFestivalSceneEnabled } from './springFestivalScene';
 
 /** 雾从离镜头这么远的地方开始，到这么远时完全盖住。按宽屏下镜头的默认远近定的。 */
 const FOG_NEAR = 37;
@@ -37,6 +38,8 @@ export class WorldScene {
   private readonly fog = new THREE.Fog(0, FOG_NEAR, FOG_FAR);
   /** 限时新年主城：三维装饰、飘雪与烟花。非展示窗口或旧地图为 null。 */
   readonly newyearCity: NewyearCity | null;
+  /** 春节活动场景：庙会灯谜、福灯、红包灯笼、舞狮与年兽场地。 */
+  readonly springFestival: SpringFestivalScene | null;
 
   constructor(map: GameMap, textures: LandscapeTextures, renderer: GameRenderer, nature: NatureAssets | null = null,
     prepared?: TerrainLayerData, models?: SceneModels) {
@@ -95,6 +98,7 @@ export class WorldScene {
     this.newyearCity = newyearCityEnabled(map)
       ? new NewyearCity(scene, map, { reflections: this.reflections, models })
       : null;
+    this.springFestival = springFestivalSceneEnabled(map) ? new SpringFestivalScene(scene) : null;
   }
 
   setDayPhase(phase: number) {
@@ -119,6 +123,7 @@ export class WorldScene {
     this.followSun(local.x, local.z);
     this.landscape.update(camera, seconds, local, dt, this.light, sites);
     this.newyearCity?.update(camera, seconds, local, dt, this.light.lamps, this.reduced);
+    this.springFestival?.update(camera, seconds, local, dt);
   }
 
   dispose(): void {
@@ -127,6 +132,7 @@ export class WorldScene {
     this.footprints.dispose();
     this.landscape.dispose();
     this.newyearCity?.dispose();
+    this.springFestival?.dispose();
     this.reflections.dispose();
   }
 
