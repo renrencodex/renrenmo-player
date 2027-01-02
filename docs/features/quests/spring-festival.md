@@ -47,12 +47,21 @@
 - 头像框、称号、背饰、坐骑在游戏菜单「账号」页佩戴/卸下/骑乘，活动结束后仍可使用；`selectFrame` 的 `a=2` 选择春节头像框，`selectTitle` 的 `a=3` 选择「驱年人」、`a=4` 选择「驱年宗师」，`selectBack` 的 `a=1` 选择「福灯锦囊」；`mount` 消息可携带 `mount: 'spring'` 指定骑乘春节坐骑。
 - 新增春节坐骑、背饰、称号升级、花灯庭院部件与烟花物品；年兽/祟目标框使用专属头像与机制说明，不再显示蛮牛/软泥图鉴信息。
 
+### 模型与界面素材
+
+- 年兽 `monster_nian.glb`：112,032 三角、20 节点、14 材质、4 贴图，含 `Body/Neck/Head/Jaw/EarL/R/Mane/LegFL/FR/BL/BR/KneeFL/FR/BL/BR/TailBase/Mid/Tip/RibbonL/R` 与 `Idle/Walk/Move/Attack/Hit/Cast/Death` 七段动作；红鳞织锦、金角、火焰鬃毛、背脊金焰、胸前「年」字护心镜、金爪与上卷火焰尾。
+- 祟 `monster_su.glb`：37,242 三角、12 节点、11 材质、2 贴图，含 `Idle/Walk/Move/Attack/Hit/Cast/Death`；兜帽、红脸傩面、弯角、金须、破袍披风、上卷火焰尾与肩侧悬挂的盗来宫灯。
+- 坐骑 `mount_spring.glb`：96,370 三角、21 节点、13 材质、4 贴图，含 `Idle/Walk/Gallop/Move`；彩扎醒狮头、额镜「瑞」、红金鬃圈、大铜铃、织锦鞍毯与「瑞」字侧徽、鞍侧宫灯、火焰尾，鞍座按游戏骑乘位 `RIDE_SEAT_Y=0.64`、`RIDE_SEAT_Z=-0.16` 对齐。
+- 背饰 `back_spring_lantern.glb`：12,326 三角、8 材质、2 贴图；织锦福袋、背面「福」字圆牌、金线束褶、红绸垂带、铜钱与玉佩、右侧暖光宫灯。
+- 界面图：透明中心红金云纹头像框 `spring-frame.png`、金漆称号 `spring-title.png`、红漆金边牌匾 `springMaster-title.png`，以及年兽/祟目标头像 `spring-nian.png`、`spring-su.png`。
+- 制作源与重建见[素材库与跨仓同步](../../overview/materials-pipeline.md)：图鉴 `scripts/spring-festival.mjs` 输出到 `generated/spring-festival/`，游戏 `tools/models/build-spring-festival.mjs` 同步并生成 `public/models/spring-festival-manifest.json`；`--check` 逐字节核对。
+
 ## 代码入口
 
 - 共享规则：`packages/shared/src/lunar.ts`（农历换算表）、`packages/shared/src/springFestival.ts`（阶段、场次、年兽/祟/爆竹数值、缩放与门槛、贡献、奖励、灯谜题库、地标、巡游路线、红包灯笼、商店、存档清洗与视图类型）、`packages/shared/src/festival.ts`（头像框/称号/背饰/坐骑类型与元数据）、`packages/shared/src/quests.ts`（`spring` 存档）、`packages/shared/src/items.ts`（春节烟花、花灯庭院图纸）、`packages/shared/src/buildingCatalog.ts`（`springGarden` 与花灯拱门/灯影屏风/烟花架）、`packages/shared/src/newyearCity.ts`（主城窗口延长到元宵）、`packages/shared/src/protocol.ts`（`spring`/`mount`/`festival` 消息校验与 `eventKind`/`eventVariant`/`back`）。
 - 服务端：`packages/server/src/world.ts` 的春节事件状态机（`tickSpringEvent`、`springAction`、年兽/祟 AI、动态缩放、阶段门槛与伤害上限、长明灯/灯芯/福袋、元宵灯阵、停战、贡献与奖励结算、守岁礼、驱年榜更新与增益）、`entityProjection.ts`（`eventKind`/`eventVariant`）、`monsterAi.ts`/`separation.ts`（跳过活动怪物）；`springLeaderboardStore.ts`（榜单读写）；`index.ts` 与 `scripts/preview.ts` 分发 `spring`/`mount`/`festival` 消息，`PREVIEW_SPRING=1` 固定到 2027-02-07 21:15 预览。
 - 客户端：`packages/client/src/springPanel.ts`（活动面板、局部状态更新、阶段切换重绘、一键前往与驱年榜）、`springFestivalScene.ts`（庙会灯谜/福灯/舞狮/红包灯笼/年兽场地可点击物件、地面红圈/冲撞路径/吞福范围/停战边界/烟花/福袋与盗火祟光点、初火台驱年榜木牌）、`hud.ts`（「年兽闹春」挂牌、年兽首领栏、爆竹/就近点灯/切换目标按钮、增益倒计时与年兽/祟目标框）、`game.ts`（消息与场景接线、动态地图标记、音效播放）、`entities.ts`（年兽/祟模型、春节坐骑、背饰与宗师称号显示）、`minimap.ts`/`worldMap.ts`（春节动态标记）、`scene.ts`（场景挂载）、`gameMenu.ts`（外观/背饰/坐骑佩戴）、`synth.ts`/`sound.ts`（春节合成音效）、`style.css`。
-- 素材：`tools/models/build-spring-festival.mjs` 生成 `public/models/monster_nian.glb`、`monster_su.glb`、`mount_spring.glb`、`back_spring_lantern.glb`、`public/ui/spring-frame.png`、`spring-title.png`、`springMaster-title.png`、`spring-nian.png`、`spring-su.png`。
+- 素材：图鉴 `scripts/spring-festival.mjs` 制作年兽、祟、瑞狮踏春坐骑、福灯锦囊与五张界面图，产物在 `generated/spring-festival/`；游戏 `tools/models/build-spring-festival.mjs` 同步为 `public/models/monster_nian.glb`、`monster_su.glb`、`mount_spring.glb`、`back_spring_lantern.glb`、`spring-festival-manifest.json` 与 `public/ui/spring-frame.png`、`spring-title.png`、`springMaster-title.png`、`spring-nian.png`、`spring-su.png`。
 
 ## 协议与数据
 
@@ -64,8 +73,8 @@
 
 - `packages/shared/test/springFestival.test.ts`：农历换算与 2027 日期、三阶段边界、预热无年兽与场次、缩放/门槛/伤害上限常量、灯谜/福灯/舞狮/红包灯笼配置、存档跨日跨年、守岁年份、商店与外观/背饰/称号升级。
 - `packages/server/test/springFestival.test.ts`：灯谜答错锁定/连中三元、福灯与红包次数与随机范围、商店购买与前置/坐骑/背饰/图纸/烟花使用、年兽缩放/门槛/单次上限/破盾/连续打断/祟与灯芯/四灯奖励/引撞铜柱/停战/击退结算与升级同步、夜间特性、元宵灯阵与烟花终结/超时逃跑、组队奖励、超时遁走、驱年榜恢复、守岁礼重启不重复。
-- `packages/client/test/springFestival.test.ts`：场景仅标准主城启用、年兽/祟/坐骑/背饰模型动作与界面图片存在；`packages/client/test/synth.test.ts` 覆盖新增合成音效；`newyearCity` 测试更新到元宵结束。
-- 自动验收：`pnpm typecheck`、`pnpm test`、`pnpm fonts:check`、`pnpm build`；`PREVIEW_SPRING=1` 浏览器检查桌面与 390×844 / 844×390 面板、HUD、地图标记与年兽场地；机器人压测记录见 `docs/history/acceptance/spring-festival/README.md`。本机缺少 `/root/workspace/renrenmmo-3dview` 素材库仓库，模型/字库跨仓同步与 `fonts:verify`/`materials:verify` 待验证；新增音效为本地程序合成，听感未人工确认。
+- `packages/client/test/springFestival.test.ts`：场景仅标准主城启用、年兽/祟/坐骑/背饰模型动作与界面图片存在，并核对 `spring-festival-manifest.json` 与发布文件摘要；`packages/client/test/synth.test.ts` 覆盖新增合成音效；`newyearCity` 测试更新到元宵结束。
+- 自动验收：`pnpm typecheck`、`pnpm test`、`pnpm fonts:check`、`pnpm build`；`PREVIEW_SPRING=1` 浏览器检查桌面与 390×844 / 844×390 面板、HUD、地图标记、年兽/祟/坐骑/背饰模型与年兽场地；机器人压测记录见 `docs/history/acceptance/spring-festival/README.md`。图鉴仓库已同步并通过 `node scripts/spring-festival.mjs --check`、`node tools/models/build-spring-festival.mjs --check` 与 `generated/game-baseline.json` 登记；因本机未安装图鉴基础包 `material-store/` 与扩展包，`materials:verify`、`extend:verify`、`generate:preview --check`、`fonts:verify` 待验证。新增音效为本地程序合成，听感未人工确认。
 
 ## 关联文档
 

@@ -22,7 +22,7 @@
 | `scripts/fonts/` | 网页字体的来源、摘要、生成规则和预览模板。下载缓存和预览产物位于离线目录 `.material-work/fonts/`。 |
 | `material-store-extend/audio/` | 图鉴播放器使用的 `catalog.json` 和试听音轨。 |
 | `material-store-extend/thumbnails/` | 根据基础库模型的相对路径和 SHA-256 匹配的预览缩略图。 |
-| `generated/` | Git 维护的专用动作 `animations/TwoHandAxe/`、`animations/Staff/`，以及持盾数据 `shield-grips.json` 和横移数据 `side-steps.json`。 |
+| `generated/` | Git 维护的专用动作 `animations/TwoHandAxe/`、`animations/Staff/`，持盾数据 `shield-grips.json`、横移数据 `side-steps.json`，以及春节原创模型 `spring-festival/`（年兽、祟、瑞狮踏春坐骑、福灯锦囊与五张界面图）。 |
 | `.material-work/audio/release/` | 游戏的 `build-audio.mjs` 读取的音频成品和时间表。 |
 
 `MATERIAL_ROOT` 只指定基础库。扩展目录固定在图鉴项目根目录下，两库不能互相嵌套。扩展包的 `manifest.json` 记录基础库清单的版本、SHA-256 和各扩展文件的摘要。仅安装基础库时仍可浏览原件。更换基础库后，须配套更新扩展包才能恢复完整预览。
@@ -50,7 +50,7 @@
 | [LowPoly Medieval Weapons](https://quaternius.itch.io/lowpoly-medieval-weapons) | 剑、斧、锤和盾的源造型，映射为 26 个装备等级 | CC0 1.0 |
 | [Modular Character Outfits - Fantasy（Source）](https://quaternius.itch.io/modular-character-outfits-fantasy) | NPC 农夫套装、法师布甲、游侠皮甲、骑士板甲及头盔、两类肩甲；旧 Standard 资源保留兼容 | CC0 1.0（随包许可证） |
 
-春节活动「年兽闹春」的年兽/祟程序模型（`monster_nian.glb`、`monster_su.glb`）、春节坐骑「瑞狮踏春」（`mount_spring.glb`）、背饰「福灯锦囊」（`back_spring_lantern.glb`）、头像框「瑞狮迎春」、称号「驱年人」/「驱年宗师」以及年兽/祟目标头像由 `node tools/models/build-spring-festival.mjs` 生成，规则与产物清单见[春节活动](../features/quests/spring-festival.md)；跨仓同步与预览核对在本机缺少图鉴仓库时记作待同步。春节爆竹、锣鼓、铜锣与醒狮音效由客户端 `synth.ts` 本地程序合成，未新增外部音频文件，素材库音频同步与听感确认待补做。
+春节活动「年兽闹春」的原创模型与界面图以图鉴仓库 `scripts/spring-festival.mjs` 为制作源：年兽（`monster_nian.glb`，112,032 三角，七段动作）、祟（`monster_su.glb`，37,242 三角，七段动作）、瑞狮踏春坐骑（`mount_spring.glb`，96,370 三角，`Idle/Walk/Gallop/Move`）、福灯锦囊背饰（`back_spring_lantern.glb`，12,326 三角），以及头像框「瑞狮迎春」、称号「驱年人」/「驱年宗师」和年兽/祟目标头像。制作源输出到图鉴 `generated/spring-festival/`（含 `manifest.json` 的配方摘要、SHA-256、三角面、节点、材质与动作），在图鉴运行 `npm run generate:spring` 或 `node scripts/spring-festival.mjs --check` 重建/核对；游戏运行 `node tools/models/build-spring-festival.mjs`（`MATERIAL_VIEWER` 可指定图鉴路径，支持 `--check` 与 `--output`）写入 `public/models/` 四份 GLB、`spring-festival-manifest.json` 与 `public/ui/` 五张 PNG，已接入 `tools/models/check-baseline.mjs` 完整重建。图鉴 `generated/game-baseline.json` 已同步登记这四份模型及既有春节/新年模型，共 319 份 GLB。图鉴基础包 `material-store/` 与扩展包尚未安装，全量 `materials:verify`、`extend:verify`、`generate:preview --check`、`fonts:verify` 仍待补做。春节爆竹、锣鼓、铜锣与醒狮音效由客户端 `synth.ts` 本地程序合成，未新增外部音频文件，素材库音频同步与听感确认待补做。
 
 生成文件不手工编辑。人物使用 `tools/models/build.mjs`，自然资源使用 `build-nature.mjs`，怪物与告示牌使用 `build-creatures.mjs`，物品、中世纪武器、手枪、高阶补给和服装分别使用 `build-items.mjs`、`build-weapons.mjs`、`build-firearms.mjs`、`build-advanced-items.mjs` 和 `build-outfits.mjs`，法杖模型使用 `build-staff.mjs`。持械动作使用 `build-combat.mjs`，文件清单、来源、动作名称和 SHA-256 见 [`packages/client/combat-manifest.json`](../../packages/client/combat-manifest.json)。
 

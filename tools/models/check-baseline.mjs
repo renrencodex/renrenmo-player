@@ -37,6 +37,7 @@ try {
   build('staff', path.join(import.meta.dirname, 'staff-source.glb'), models);
   build('items', base, models);
   build('mining', base, models);
+  build('spring-festival', '--output', work);
   for (const group of ['weapons', 'advanced-items', 'firearms']) build(group, originals, models);
   build('advanced-items', originals, models, '--mage-only');
   build('outfits', originals, path.join(models, 'outfits-v2'));

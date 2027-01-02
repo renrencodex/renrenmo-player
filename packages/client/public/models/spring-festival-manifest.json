@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "recipe": {
+    "file": "scripts/spring-festival.mjs",
+    "sha256": "6c0a7d9a823776a16517fbb2debd0ea3a2b7a68c203c31049d38480bd3b4f511"
+  },
+  "files": {
+    "monster_nian.glb": {
+      "sha256": "14e67dbb35e7ac7c1269e75f850187f64ec8019b580555a246a2b8123fd76558",
+      "bytes": 3912552,
+      "nodes": 20,
+      "meshes": 20,
+      "materials": 14,
+      "textures": 4,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Move",
+        "Attack",
+        "Hit",
+        "Cast",
+        "Death"
+      ],
+      "triangles": 112032,
+      "vertices": 64296
+    },
+    "monster_su.glb": {
+      "sha256": "996091769455bb5c78cbcc51d77302eccf62f3393b9acfd43366056e3cd0fb40",
+      "bytes": 1351304,
+      "nodes": 12,
+      "meshes": 12,
+      "materials": 11,
+      "textures": 2,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Move",
+        "Attack",
+        "Hit",
+        "Cast",
+        "Death"
+      ],
+      "triangles": 37242,
+      "vertices": 22044
+    },
+    "mount_spring.glb": {
+      "sha256": "8ff345a17a16fed4b36a5c055b7229703612f70e9843ec2c44ee0af531354145",
+      "bytes": 3603520,
+      "nodes": 21,
+      "meshes": 21,
+      "materials": 13,
+      "textures": 4,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Gallop",
+        "Move"
+      ],
+      "triangles": 96370,
+      "vertices": 55679
+    },
+    "back_spring_lantern.glb": {
+      "sha256": "2c641915bdb9361b7d751ceb0d0a4601c2d59376ce94c059786827916dd26a59",
+      "bytes": 891200,
+      "nodes": 1,
+      "meshes": 1,
+      "materials": 8,
+      "textures": 2,
+      "animations": [],
+      "triangles": 12326,
+      "vertices": 7510
+    },
+    "spring-frame.png": {
+      "sha256": "bde8e4c6426ea0d0a3403d08048ce0e650e7bb8b02d4fb61244d9771ecd74427",
+      "bytes": 114861
+    },
+    "spring-title.png": {
+      "sha256": "0388612155a16fe5b5631ada9119957fccc218af559d9cc155fb912a08ce8a3d",
+      "bytes": 28775
+    },
+    "springMaster-title.png": {
+      "sha256": "9e0fc6f7cfeb55f07bd72c645683a9b39c692422c1d60d9619637cf5267d5b26",
+      "bytes": 33659
+    },
+    "spring-nian.png": {
+      "sha256": "dfd5fe2771edae3e3c51e6ff7bfcc534502ce8ae1271d77c35a4de74e641a801",
+      "bytes": 111496
+    },
+    "spring-su.png": {
+      "sha256": "eec4541bd2fa05bd24ec4ba79abeac0da2556680fc72bc207f4c14291cfef571",
+      "bytes": 104239
+    }
+  }
+}

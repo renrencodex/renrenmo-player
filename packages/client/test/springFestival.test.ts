@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { emptyMap, generateMap } from '@mmo/shared';
 import { springFestivalSceneEnabled } from '../src/springFestivalScene';
@@ -32,5 +33,29 @@ describe('春节活动客户端资源', () => {
       const bytes = fs.readFileSync(new URL(`../public/ui/${file}`, import.meta.url));
       expect(bytes.subarray(0, 4).toString('hex')).toBe('89504e47');
     }
-  });
+  }, 20_000);
+
+  it('春节模型清单与高精度发布物逐字节一致', () => {
+    const manifest = JSON.parse(fs.readFileSync(new URL('../public/models/spring-festival-manifest.json', import.meta.url), 'utf8'));
+    const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+    const minTriangles: Record<string, number> = {
+      'monster_nian.glb': 100_000, 'monster_su.glb': 30_000, 'mount_spring.glb': 90_000, 'back_spring_lantern.glb': 10_000,
+    };
+    for (const [file, min] of Object.entries(minTriangles)) {
+      const entry = manifest.files[file];
+      expect(entry.triangles).toBeGreaterThanOrEqual(min);
+      const bytes = fs.readFileSync(new URL(`../public/models/${file}`, import.meta.url));
+      expect(entry.bytes).toBe(bytes.length);
+      expect(entry.sha256).toBe(sha(bytes));
+      const json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
+      expect(json.images.length).toBeGreaterThan(0);
+      expect(json.materials.some((m: { pbrMetallicRoughness?: { baseColorTexture?: unknown } }) => m.pbrMetallicRoughness?.baseColorTexture)).toBe(true);
+    }
+    for (const file of ['spring-frame.png', 'spring-title.png', 'springMaster-title.png', 'spring-nian.png', 'spring-su.png']) {
+      const entry = manifest.files[file];
+      const bytes = fs.readFileSync(new URL(`../public/ui/${file}`, import.meta.url));
+      expect(entry.bytes).toBe(bytes.length);
+      expect(entry.sha256).toBe(sha(bytes));
+    }
+  }, 20_000);
 });

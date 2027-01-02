@@ -1,6 +1,15 @@
 # 春节活动「年兽闹春」验收记录（2027-01-02）
 
-本机验收环境：Node 24、无 PostgreSQL/Redis、无 `/root/workspace/renrenmmo-3dview` 素材库仓库；使用 `PREVIEW_SPRING=1` 内存预览世界和 Playwright 无头 Chromium（`--use-angle=swiftshader --enable-unsafe-swiftshader`）检查。
+本机验收环境：Node 24、无 PostgreSQL/Redis；`/root/workspace/renrenmmo-3dview` 素材库仓库已克隆并安装依赖（含 `sharp@0.35.5`），但基础包 `material-store/`（约 12 GB）和扩展包 `material-store-extend/` 仍未安装；使用 `PREVIEW_SPRING=1` 内存预览世界和 Playwright 无头 Chromium（`--use-angle=swiftshader --enable-unsafe-swiftshader`）检查。
+
+## 素材升级验收（v1.69.0，2027-01-02）
+
+- **跨仓同步**　图鉴 `scripts/spring-festival.mjs` 重做四份模型与五张界面图并输出到 `generated/spring-festival/`（含 `manifest.json`）；游戏 `tools/models/build-spring-festival.mjs` 同步到 `public/models/` 与 `public/ui/`。`node scripts/spring-festival.mjs --check`（10 份文件）与 `MATERIAL_VIEWER=/root/workspace/renrenmmo-3dview node tools/models/build-spring-festival.mjs --check` 通过；图鉴 `generated/game-baseline.json` 已登记四份春节模型及既有春节/新年模型（319 份 GLB、10 份旧路径兼容），`node --test test/spring-festival.test.js test/game-baseline.test.js` 4 项通过、1 项按条件跳过；游戏 `tools/models/check-baseline.mjs` 已接入 `build-spring-festival.mjs --output` 重建。
+- **模型规格**　年兽 112,032 三角、20 节点、14 材质、4 贴图、`Idle/Walk/Move/Attack/Hit/Cast/Death`；祟 37,242 三角、12 节点、11 材质、2 贴图、同七段动作；瑞狮踏春 96,370 三角、21 节点、13 材质、4 贴图、`Idle/Walk/Gallop/Move`；福灯锦囊 12,326 三角、8 材质、2 贴图；五张 PNG 界面图（透明中心头像框、金漆称号、红漆牌匾与两张目标头像）。
+- **自动验证**　`pnpm typecheck`、`pnpm fonts:check`（首屏 261.1 KiB / 全部 1037.8 KiB）、`pnpm build` 通过。`pnpm test` 全量 3453 项通过、143 项跳过，`armorMasterLOD.test.ts`（180 秒）与 `itemAssets.test.ts` 两项用例（60 秒）三项重型测试在全量并行下超时；随后 `springFestival.test.ts`（含新增清单摘要测试）、`armorMasterLOD.test.ts`、`itemAssets.test.ts` 单独复跑 17 项全部通过（15 秒）。图鉴仓库 `node --test test/spring-festival.test.js test/game-baseline.test.js` 4 项通过、1 项按条件跳过。
+- **浏览器检查**　无头 Chromium 1280×800 / 1024×640 使用 `PREVIEW_SPRING=1` 登录：活动面板正常打开；菜单「账号」页头像框 `spring-frame.png` 显示在头像外圈且透明中心不遮挡头像，`springMaster-title.png` 加载为 512×192，账号页列出「瑞狮迎春 / 驱年宗师 / 福灯锦囊 / 瑞狮踏春」并可切换佩戴/骑乘；骑乘「瑞狮踏春」后骑手坐在鞍座上，坐骑与骑手比例正常；传送到迎炬门外年兽场地后年兽模型与首领栏正常显示，Tab 选中「年兽」与「祟」时目标框分别显示 `spring-nian.png`、`spring-su.png` 头像；控制台无错误。另用无头 Chromium 单独渲染了年兽、祟、坐骑、背饰的正/侧/背面与背饰挂到角色 `spine_02` 的背面/侧面效果（背饰向背部贴近 6 cm），未见缺面。为验收临时加过的预览调试接口已从 `packages/server/scripts/preview.ts` 撤回，不在提交中。
+- **手机布局**　390×844 与 844×390 触屏视口登录后活动面板无横向溢出（`scrollWidth - clientWidth = 0`），面板完整可见可滚动；账号菜单无横向溢出，控制台无错误。截图存于被忽略的 `test/spring-assets-portrait-*.png`、`test/spring-assets-landscape-*.png`。
+- **待验证**　图鉴基础包与扩展包未安装，`materials:verify`、`extend:verify`、`generate:preview --check`、`fonts:verify` 尚未执行；图鉴仓库本地提交尚未推送到上游（当前 gh 令牌对 `renrencodex/renrenmmo-3dview` 无写权限，且上游 HEAD 已前移）。春节合成音效听感未人工确认；迁移 `050_spring_leaderboard.sql` 未在本机 PostgreSQL 执行。
 
 ## 自动验证（v1.69.0 升级后）
 
