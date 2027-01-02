@@ -5200,9 +5200,10 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .uniform-model { grid-column: 1; grid-row: 2; }
   .uniform-model .avatar-preview { height: clamp(130px, calc(var(--viewport-height) * .42), 196px); }
   .uniform-model .military-note { margin-top: 3px; }
-  .uniform-form { grid-column: 2; grid-row: 1 / 3; gap: 4px; font-size: 13px; }
-  .uniform-select { padding: 6px; font-size: 13px; }
-  .uniform-parts button { min-height: 44px; padding: 3px 0; }
+  .uniform-form { grid-column: 2; grid-row: 1 / 3; gap: 3px; font-size: 13px; }
+  .uniform-piece { font-size: 12px; line-height: 1.35; }
+  .uniform-select { padding: 5px 6px; font-size: 13px; }
+  .uniform-parts button { min-height: 44px; padding: 2px 0; }
   .uniform-parts .item-icon { width: 24px; height: 24px; }
   .uniform-effects, .military-content > .military-note { grid-column: 1 / -1; }
 }

@@ -25,6 +25,8 @@ import {
   runeSockets,
   runeOpenCost,
   runeOpenProblem,
+  nextMilitarySocketRank,
+  MILITARY_RANKS,
   setInfoFor,
   setCounts,
   setForItem,
@@ -1405,7 +1407,11 @@ export class BagPanel {
     } else if (openProblem !== 'max') {
       section.append(uiText('detail-note', openProblem === 'gold' ? '金币不足，无法开启下一符文孔。'
         : openProblem === 'materials' ? '开孔材料不足，无法开启下一符文孔。'
-        : openProblem === 'rank' ? '军衔提升后可开启更多符文孔。' : RUNE_ERRORS[openProblem]));
+        : openProblem === 'rank' ? '授衔后可按军衔开启更多符文孔（下士 2 孔、少尉 3 孔）。' : RUNE_ERRORS[openProblem]));
+    } else {
+      const next = nextMilitarySocketRank(this.rank);
+      if (ITEMS[id].set && ITEMS[id].set !== 'scavenger' && next !== undefined)
+        section.append(uiText('detail-note', `当前军衔符文孔上限 ${capacity} 孔；${MILITARY_RANKS[next].name}起可开至 ${Math.min(3, capacity + 1)} 孔。`));
     }
     for (const affix of current) {
       const take = button('armory-action', '拆下', () => this.requestRune('unsocket', target, affix));

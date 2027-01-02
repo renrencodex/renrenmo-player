@@ -81,16 +81,26 @@ export function pouchSize(pouch: RunePouch): number {
 export function runeBaseSockets(item: ItemId): number {
   return ITEMS[item].maxAffixes ?? MAX_AFFIXES;
 }
+/** 军装随军衔开放的符文孔上限：列兵–上等兵 1、下士–上士 2、少尉及以上 3。 */
+export function militarySocketCap(rank?: number): 1 | 2 | 3 {
+  if (rank === undefined) return 1;
+  const entry = MILITARY_RANKS[Math.max(0, Math.min(MILITARY_RANKS.length - 1, Math.trunc(rank)))];
+  return Math.min(3, entry?.tier ?? 1) as 1 | 2 | 3;
+}
+/** 下一个能提高军装符文孔上限的军衔编号；已到 3 孔或未授衔时返回 undefined。 */
+export function nextMilitarySocketRank(rank?: number): number | undefined {
+  if (rank === undefined) return undefined;
+  const current = militarySocketCap(rank);
+  if (current >= 3) return undefined;
+  for (let i = Math.max(0, Math.trunc(rank)) + 1; i < MILITARY_RANKS.length; i++)
+    if (militarySocketCap(i) > current) return i;
+  return undefined;
+}
 /** 可开启到上限：普通/精良 2、稀有 3、传奇 4；军装随军衔 1/2/3。 */
 export function runeSocketCap(item: ItemId, rank?: number): number {
   const def = ITEMS[item];
   if (!def?.slot) return 0;
-  if (def.set && def.set !== 'scavenger') {
-    if (rank === undefined) return 3;
-    const entry = MILITARY_RANKS[Math.max(0, Math.min(MILITARY_RANKS.length - 1, Math.trunc(rank)))];
-    const tier = entry?.tier ?? 1;
-    return tier <= 2 ? 1 : tier <= 4 ? 2 : 3;
-  }
+  if (def.set && def.set !== 'scavenger') return rank === undefined ? 3 : militarySocketCap(rank);
   return def.quality === 'legendary' ? 4 : def.quality === 'rare' ? 3 : 2;
 }
 /** `opened` 是存档里已额外开启的孔数；旧装备无字段时保持初始孔数（非军装 2 孔）。 */

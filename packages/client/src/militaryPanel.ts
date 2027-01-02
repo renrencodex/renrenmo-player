@@ -1,7 +1,7 @@
 import {
   FACTION_NAMES, MAJOR, MILITARY_BOARDS, MILITARY_LEVEL_GAP, MILITARY_MIN, MILITARY_POINTS,
   CLASS_NAMES, CLASS_SETS, EQUIPMENT_SETS, MILITARY_GRADES, ARMOR_SLOTS, SLOT_NAMES,
-  bagTotals, canEquip, craftMilitary, enhanceName, militaryQuote, militarySource, runeName,
+  bagTotals, canEquip, craftMilitary, enhanceName, militaryQuote, militarySource, runeName, runeSocketCap, gemSocketCount,
   ITEMS, MILITARY_RANKS, MILITARY_SUPPLY_MIN, MILITARY_TITLES, eligibleForTitle, militarySupplyItems,
 } from '@mmo/shared';
 import type { Bag, CharacterClass, Equipment, MilitaryCraft, MilitaryCraftResult, MilitarySource, ArmorSlot, MilitaryBoard, MilitaryRequest, MilitaryStandings, MilitaryStatus } from '@mmo/shared';
@@ -280,7 +280,9 @@ export class MilitaryPanel {
       parts.append(b);
     }
     const piece = node('div', 'uniform-piece');
-    piece.append(node('b', 'uniform-item-name', ITEMS[item].name), ' · 护甲 ' + ITEMS[item].armor + ' · 1 孔');
+    const runeCap = rank === undefined ? 1 : runeSocketCap(item, rank);
+    piece.append(node('b', 'uniform-item-name', ITEMS[item].name), ' · 护甲 ' + ITEMS[item].armor +
+      ` · 符文孔 1/${runeCap} · 宝石孔 ${gemSocketCount(item)}`);
     for (const { label, value } of itemAttributes(item)) piece.append(` · ${label} ${value}`);
     form.append(parts, piece);
     const source = node('select', 'uniform-select');

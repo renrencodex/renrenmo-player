@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  RUNE_CANDIDATES, RUNE_RECIPES, addRune, bagTotals, payRuneRoll, readBag, readRune, readRunePouch,
-  readRuneTarget, rollRuneCandidates, runeCount, runeId, runeOpenCost, runeOpenProblem, runeRollProblem, runeSockets, runesCarriedByForge,
+  RUNE_CANDIDATES, RUNE_RECIPES, addRune, bagTotals, nextMilitarySocketRank, payRuneRoll, readBag, readRune, readRunePouch,
+  readRuneTarget, rollRuneCandidates, runeCount, runeId, runeOpenCost, runeOpenProblem, runeRollProblem, runeSocketCap, runeSockets, runesCarriedByForge,
   socketProblem, socketRune, unsocketProblem, unsocketRune, decodeClientMsg, equipFromBag, putInBag, unequipToBag,
 } from '../src';
 import type { Affix, RunePouch } from '../src';
@@ -119,7 +119,15 @@ describe('符文开孔', () => {
     expect(runeOpenProblem(readBag({ gold: 10000, refined_iron: 1 }), 'blade_5', 0, 0)).toBe('materials');
     expect(runeOpenProblem(rich, 'dragon_plate', 2, 0)).toBe('max');
     expect(runeOpenProblem(rich, 'mil_adventurer_7_head', 0, 0)).toBe('max');
+    expect(runeOpenProblem(rich, 'mil_adventurer_7_head', 0, 2)).toBeNull();
+    expect(runeOpenProblem(rich, 'mil_adventurer_7_head', 1, 2)).toBe('max');
     expect(runeOpenProblem(rich, 'mil_adventurer_7_head', 0, 5)).toBeNull();
+    expect(runeSocketCap('mil_adventurer_7_head', 1)).toBe(1);
+    expect(runeSocketCap('mil_adventurer_7_head', 2)).toBe(2);
+    expect(runeSocketCap('mil_adventurer_7_head', 5)).toBe(3);
+    expect(nextMilitarySocketRank(1)).toBe(2);
+    expect(nextMilitarySocketRank(2)).toBe(5);
+    expect(nextMilitarySocketRank(5)).toBeUndefined();
     expect(runeOpenProblem(rich, 'potion', 0, 0)).toBe('invalid');
   });
 

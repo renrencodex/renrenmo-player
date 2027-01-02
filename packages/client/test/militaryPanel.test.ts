@@ -294,7 +294,7 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
         expect(await piece.textContent()).toContain('列兵秘法' + label);
         expect(await piece.textContent()).toContain('智慧 +1');
         expect(await content.locator('.uniform-independent').count()).toBe(0);
-        expect(await piece.textContent()).toContain('1 孔');
+        expect(await piece.textContent()).toContain('符文孔 1/3 · 宝石孔 1');
         await source.selectOption('');
         if (height < 500) {
           expect(await content.evaluate((el: HTMLElement) => {
