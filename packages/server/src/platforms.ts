@@ -14,7 +14,7 @@ import {
   MARKET_DURATION_MS, MARKET_FEE_PERCENT, MARKET_TAX_PERCENT,
   allianceBossToday, allianceBossWindow, allianceDayKey, allianceDonateXp, allianceLeagueWindow, allianceLevelForXp,
   allianceMemberCap, allianceSeasonIndex, allianceShopPrice, allianceWelfare, allianceWeekIndex, beijingDayStart,
-  bagTotals, buyProblem, clonePlatformStack, cloneSlots, packGemFields, stackGemList, mailGoldFee, mailGoldNet,
+  bagTotals, buyProblem, clonePlatformStack, cloneSlots, packGemFields, platformStackRestriction, stackGemList, mailGoldFee, mailGoldNet,
   marketSellerIncome, marketTotalCost, platformSystemGoods, putInBag, readPlatformStack, systemBuybackPrice, takeFromBag,
   rollAllianceShop, rollAllianceTasks, validAllianceName, validAllianceTag, validPlatformPrice,
   PVP_WEEKLY, PVP_SHOP_OFFERS, pvpShopOffer, pvpWeekKey,
@@ -757,6 +757,7 @@ class PlatformsImpl {
       if (!Number.isSafeInteger(index) || index < 0 || index >= p.bag.slots.length) return this.refuse(p, 'mail', 'invalid');
       const stack = p.bag.slots[index];
       if (!stack) return this.refuse(p, 'mail', 'missing');
+      if (platformStackRestriction(stack)) return this.refuse(p, 'mail', 'invalid');
       items.push(clonePlatformStack(stack));
     }
     if (!text && gold <= 0 && items.length === 0) return this.refuse(p, 'mail', 'invalid');
@@ -938,8 +939,7 @@ class PlatformsImpl {
     if (!validPlatformPrice(price)) return this.refuse(p, 'market', 'price');
     const stack = p.bag.slots[index];
     if (!stack) return this.refuse(p, 'market', 'missing');
-    if ((stack.item === 'quench_sand' && stack.bound !== false) ||
-        (ITEMS[stack.item].set && ITEMS[stack.item].set !== 'scavenger')) return this.refuse(p, 'market', 'invalid');
+    if (platformStackRestriction(stack)) return this.refuse(p, 'market', 'invalid');
     if (!Number.isSafeInteger(count) || count < 1 || count > stack.count) return this.refuse(p, 'market', 'invalid');
     if (count < stack.count && (stackGemList(stack).length || stack.affixes?.length || stack.bonus?.length || stack.blessing || stack.awaken || stack.bound === false || (stack.enhance ?? 0) > 0 || stack.openedSockets))
       return this.refuse(p, 'market', 'invalid');
@@ -1330,6 +1330,7 @@ class PlatformsImpl {
     if (msg.rewardItemIndex !== undefined) {
       const stack = p.bag.slots[msg.rewardItemIndex];
       if (!stack) return this.refuse(p, 'bounty', 'missing');
+      if (platformStackRestriction(stack)) return this.refuse(p, 'bounty', 'invalid');
       rewardItem = clonePlatformStack(stack);
     }
     if (msg.kind === 'kill') {

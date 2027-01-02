@@ -2,7 +2,7 @@ import {
   ALLIANCE_APPLY_NOTE_MAX, ALLIANCE_CHAT_MAX, ALLIANCE_DIVIDEND_LEVEL, ALLIANCE_MOTTO_MAX, ALLIANCE_NAME_MAX, ALLIANCE_REST_LEVEL, ALLIANCE_TAG_MAX,
   BOUNTY_DESC_MAX, BOUNTY_TITLE_MAX, ITEM_IDS, ITEMS,
   MAIL_ITEM_FEE, MAIL_TEXT_MAX, MARKET_MAX_PRICE, PLATFORM_ERRORS,
-  enhanceName, isValidUsername, mailGoldFee, stackGemList, mailGoldNet, marketSellerIncome, marketTotalCost, normalizeUsername, systemBuybackPrice,
+  enhanceName, isValidUsername, mailGoldFee, platformStackRestriction, stackGemList, mailGoldNet, marketSellerIncome, marketTotalCost, normalizeUsername, systemBuybackPrice,
 } from '@mmo/shared';
 import type {
   AllianceJoinMode, AllianceRole, AllianceState, AllianceWarView, Bag, BagStack, BountyKind, BountyState,
@@ -708,7 +708,7 @@ export class PlatformPanel {
     }
     const bag = this.getBag();
     const owned = (bag?.slots ?? []).map((stack, index) => ({ stack, index }))
-      .filter((entry): entry is { stack: BagStack; index: number } => !!entry.stack);
+      .filter((entry): entry is { stack: BagStack; index: number } => !!entry.stack && !platformStackRestriction(entry.stack));
     if (this.bountyDraft.rewardItemIndex && !owned.some(entry => String(entry.index) === this.bountyDraft.rewardItemIndex)) {
       this.bountyDraft.rewardItemIndex = '';
     }
@@ -1330,9 +1330,10 @@ export class PlatformPanel {
     const slots = bag?.slots ?? [];
     if (this.sellDraft.slot !== null && !slots[this.sellDraft.slot]) this.sellDraft.slot = null;
     const owned = slots.map((stack, index) => ({ stack, index }))
-      .filter((entry): entry is { stack: BagStack; index: number } => !!entry.stack);
+      .filter((entry): entry is { stack: BagStack; index: number } => !!entry.stack && !platformStackRestriction(entry.stack));
+    if (this.sellDraft.slot !== null && !owned.some(entry => entry.index === this.sellDraft.slot)) this.sellDraft.slot = null;
     const form = node('div', 'platform-form');
-    form.append(node('p', 'platform-note', '从行囊选择要出售的物品，上架免费，物品先由平台托管 48 小时；成交后货款通过邮箱结算，可随时下架取回。'));
+    form.append(node('p', 'platform-note', '从行囊选择要出售的物品，上架免费，物品先由平台托管 48 小时；成交后货款通过邮箱结算，可随时下架取回。军装与未解绑淬灵砂不可上架。'));
     if (!owned.length) {
       form.append(this.empty('行囊里没有可以上架的东西。'));
     } else {
@@ -2166,11 +2167,12 @@ export class PlatformPanel {
     const slots = bag?.slots ?? [];
     this.mailDraft.itemIndexes = this.mailDraft.itemIndexes.filter(index => !!slots[index]);
     const owned = slots.map((stack, index) => ({ stack, index }))
-      .filter((entry): entry is { stack: BagStack; index: number } => !!entry.stack);
+      .filter((entry): entry is { stack: BagStack; index: number } => !!entry.stack && !platformStackRestriction(entry.stack));
+    this.mailDraft.itemIndexes = this.mailDraft.itemIndexes.filter(index => owned.some(entry => entry.index === index));
     const itemLabel = node('div', 'platform-field', '');
     itemLabel.append(document.createTextNode(`附带物品（${this.mailDraft.itemIndexes.length}/3 组，整格寄出）`));
     if (!owned.length) {
-      itemLabel.append(node('p', 'platform-muted', '背包里没有可寄出的物品。'));
+      itemLabel.append(node('p', 'platform-muted', '背包里没有可寄出的物品（军装与未解绑淬灵砂不可邮寄）。'));
     } else {
       const grid = node('div', 'platform-bag-grid');
       for (const { stack, index } of owned) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BAG_SIZE, ITEMS } from '../src/items';
 import { decodeClientMsg } from '../src/protocol';
 import { CHESTS, chestRewards } from '../src/interactions';
-import { enhanceChance, enhanceCost, enhanceEffectiveChance, enhanceProtectFee, prepareEnhance } from '../src/enhance';
+import { enhanceCap, enhanceChance, enhanceCost, enhanceEffectiveChance, enhanceProtectFee, prepareEnhance, prepareEnhanceInherit } from '../src/enhance';
 import type { Bag } from '../src/bag';
 
 describe('营地交互规则', () => {
@@ -107,5 +107,41 @@ describe('铁匠强化', () => {
     expect(result.gold).toBe(base + Math.ceil(base * .5));
     expect(result.bag.gold).toBe(100000 - result.gold);
     expect(result.bag.slots[0]?.blessing).toBe(1);
+  });
+});
+
+describe('强化继承', () => {
+  it('同部位 +0 新装备继承旧强化一半（向下取整），旧装备强化与祝福清零', () => {
+    const before: Bag = { gold: 5000, slots: [
+      { item: 'blade_5', count: 1, enhance: 9, blessing: 3 },
+      { item: 'blade_5', count: 1 },
+    ] };
+    const result = prepareEnhanceInherit(before, 0, 1, 'blade_5', 'blade_5');
+    expect(typeof result).not.toBe('string');
+    if (typeof result === 'string') return;
+    expect(result.moved).toBe(4);
+    expect(result.cost).toBe(100 * 5 * 4);
+    expect(result.bag.gold).toBe(3000);
+    expect(result.bag.slots[0]).toEqual({ item: 'blade_5', count: 1 });
+    expect(result.bag.slots[1]).toEqual({ item: 'blade_5', count: 1, enhance: 4 });
+    expect(before.slots[0]).toMatchObject({ enhance: 9, blessing: 3 });
+  });
+
+  it('目标受品质上限截断，并拒绝非同部位、非 +0、金币不足或 +1 旧件', () => {
+    expect(enhanceCap('blade_1')).toBe(5);
+    expect(enhanceCap('dragon_blade')).toBe(12);
+    const same: Bag = { gold: 100000, slots: [
+      { item: 'dragon_blade', count: 1, enhance: 12 },
+      { item: 'blade_1', count: 1 },
+    ] };
+    const truncated = prepareEnhanceInherit(same, 0, 1, 'dragon_blade', 'blade_1');
+    expect(typeof truncated).not.toBe('string');
+    if (typeof truncated === 'string') return;
+    expect(truncated.moved).toBe(5);
+    expect(prepareEnhanceInherit({ ...same, slots: [same.slots[0]!, { ...same.slots[1]!, enhance: 1 }] }, 0, 1, 'dragon_blade', 'blade_1')).toBe('item');
+    expect(prepareEnhanceInherit({ ...same, slots: [same.slots[0]!, { item: 'blade_1', count: 1, enhance: 0 }] }, 0, 1, 'dragon_blade', 'blade_1')).not.toBe('invalid');
+    expect(prepareEnhanceInherit({ gold: 0, slots: [{ item: 'blade_5', count: 1, enhance: 9 }, { item: 'blade_5', count: 1 }] }, 0, 1, 'blade_5', 'blade_5')).toBe('gold');
+    expect(prepareEnhanceInherit({ gold: 1000, slots: [{ item: 'blade_5', count: 1, enhance: 1 }, { item: 'blade_5', count: 1 }] }, 0, 1, 'blade_5', 'blade_5')).toBe('item');
+    expect(prepareEnhanceInherit({ gold: 1000, slots: [{ item: 'blade_5', count: 1, enhance: 4 }, { item: 'shield_2', count: 1 }] }, 0, 1, 'blade_5', 'shield_2')).toBe('item');
   });
 });

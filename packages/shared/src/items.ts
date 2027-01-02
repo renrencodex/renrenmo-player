@@ -251,7 +251,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   add('iron_ore', '铁矿石', { ...mineral, description: '野外采矿获得。每 3 个可在本村铁匠处冶炼为 1 个锻铁锭。' });
   add('forge_ingot', '锻铁锭', { ...mineral, quality: 'fine', description: '用于主手武器保成强化和升级矿镐。' });
   add('raw_gem', '宝石原石', { ...mineral, quality: 'rare', description: '采矿时偶尔获得，可在本村铁匠处切割。' });
-  add('quench_sand', '淬灵砂', { stackSize: 99, quality: 'fine', description: '洗练或注入随机特殊属性所需材料；默认绑定，可在特定 NPC 处用解绑凭证解绑。' });
+  add('quench_sand', '淬灵砂', { stackSize: 99, quality: 'fine', discardable: false, description: '洗练或注入随机特殊属性所需材料；默认绑定，可在商人处用解绑凭证解绑后交易。' });
   add('unbind_voucher', '解绑凭证', { stackSize: 10, quality: 'rare', description: '在高阶玩法中获得，用于解绑整叠淬灵砂。' });
   add('dragon_soul_crystal', '龙魂结晶', { stackSize: 20, quality: 'rare', description: '巨龙与高阶玩法产出的传奇觉醒材料。' });
   for (const color of GEM_COLORS) for (const tier of [1, 2, 3] as const) {
@@ -1090,10 +1090,10 @@ export function attackDamage(weapon: ItemId | null, enhance = 0, classId: Charac
   const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
   return Math.round((PLAYER_ATTACK_DAMAGE + weaponDamage) * CLASS_INFO[classId].attack);
 }
-export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}, gem?: GemId | GemMap, awaken: AwakenMap = {}) {
+export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId?: CharacterClass, level = 1, armorBonus = 0, bonus: BonusMap = {}, gem?: GemId | GemMap, awaken: AwakenMap = {}, pvp = false) {
   const weapon = gear.mainHand ?? null;
   const role = classId ?? 'adventurer';
-  const bonusStats = bonusSummary(bonus, gear, classId, awaken);
+  const bonusStats = bonusSummary(bonus, gear, classId, awaken, pvp);
   const aw = awakeningSummary(gear, awaken, classId);
   const gemStats = gemCombatStats(gem);
   const nativeOf = (id: ItemId) => !classId || isNativeClassItem(classId, id);

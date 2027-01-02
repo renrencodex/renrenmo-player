@@ -332,7 +332,7 @@ export class CharacterStore {
       const version = readers.version;
       let res;
       try {
-        res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_bonus, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit, talent_spec, talent_investment, talent_revision, skill_ranks, skill_revision, weapon_gem, pickaxe FROM characters WHERE id = $1', [characterId]);
+        res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_bonus, equipment_enhance, equipment_blessing, equipment_sockets, equipment_gems, equipment_awaken, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit, talent_spec, talent_investment, talent_revision, skill_ranks, skill_revision, weapon_gem, pickaxe FROM characters WHERE id = $1', [characterId]);
       } finally {
         if (--readers.count === 0) this.reads.delete(characterId);
       }

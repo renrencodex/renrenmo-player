@@ -262,9 +262,6 @@ export class MilitaryPanel {
     const form = node('div', 'uniform-form');
     const requirements = node('div', 'uniform-requirements');
     requirements.append(node('span', allowed ? 'uniform-ready' : 'level-warning', rankRequirement(item, rank)));
-    if (this.slot === 'shoulders' || this.slot === 'belt') {
-      requirements.append(node('span', 'uniform-independent', '不计套装件数'));
-    }
     form.append(requirements);
     const parts = node('div', 'uniform-parts');
     for (const slot of ARMOR_SLOTS) {
@@ -362,14 +359,14 @@ export class MilitaryPanel {
     else form.append(node('div', 'military-note', '先卸下原件再选择升阶或改制。升阶只补差价，制作不扣军功。'));
     columns.append(model, form);
     const effects = node('div', 'uniform-effects');
-    effects.append(node('div', 'military-note', '套装只计算头、胸、手、腿、足，护肩和腰带不计套装件数。'));
+    effects.append(node('div', 'military-note', '军装七件（含护肩、腰带）全部计入，按 2/4/6 件门槛结算。'));
     for (const effect of set.effects) {
       const line = node('div', '');
       line.append(node('b', '', effect.pieces + ' 件 · ' + effect.name + '　'), effect.text);
       effects.append(line);
     }
     this.content.append(heading, columns, effects, node('p', 'military-note',
-      '同职业混穿时，二、四、五件效果分别按第 2、4、5 高档位计算。15 级起野怪掉落军用钢锭。' +
+      '同职业混穿时，二、四、六件效果分别按第 2、4、6 高档位计算。15 级起野怪掉落军用钢锭。' +
       '原四、五、六阶职业散件可分别免费改制为列兵、尉官、校官军装。'));
   }
 

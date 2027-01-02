@@ -33,7 +33,7 @@ import {
   socketProblem,
   gemSocketCount,
   stackGemList, isAwakenable, awakeningDescription, AWAKENING_MAX_LEVEL, AWAKENING_COSTS,
-  BONUS_AFFIX_DEFS, bonusValue, bonusReforgeCost,
+  BONUS_AFFIX_DEFS, bonusValue, bonusReforgeCost, bonusCountRange, SKILLS,
   sameAffixes, sameBonusList, sameGemList, isItemId, isGem,
   VILLAGE_NAMES,
 } from '@mmo/shared';
@@ -69,7 +69,7 @@ function bonusAffixText(affix: BonusAffix): string {
   const value = bonusValue(affix);
   const detail = def.unit === 'percent' ? `+${Number((value * 100).toFixed(1))}%`
     : def.unit === 'meters' ? `+${Number(value.toFixed(2))} 米` : `+${value}`;
-  const extra = affix.attribute ? `（${ATTR_NAMES[affix.attribute] ?? affix.attribute}）` : affix.skill ? `（${affix.skill}）` : '';
+  const extra = affix.attribute ? `（${ATTR_NAMES[affix.attribute] ?? affix.attribute}）` : affix.skill ? `（${SKILLS[affix.skill]?.name ?? affix.skill}）` : '';
   return `${def.name}${extra} ${detail} · ${RM_TIER[affix.tier] ?? affix.tier}档`;
 }
 
@@ -1122,7 +1122,7 @@ export class BagPanel {
       title.append(need);
       const setInfo = setInfoFor(id, view.equipment);
       if (setInfo) {
-        if (def.slot === 'shoulders' || def.slot === 'belt') title.append(uiText('detail-note', '不计套装件数'));
+        if (def.slot === 'shoulders' || def.slot === 'belt') title.append(uiText('detail-note', '计入七件军装套装'));
         const active = setInfo.bonuses.filter(bonus => bonus.active)
           .map(bonus => `${bonus.pieces} 件 ${bonus.name}`).join('、');
         title.append(uiText('detail-set',
@@ -1350,15 +1350,17 @@ export class BagPanel {
     if (this.bonusLockKey !== key) { this.bonusLockKey = key; this.bonusLocks.clear(); }
     const section = block('rune-sockets bonus-panel');
     section.append(uiText('rune-sockets-title', '随机特殊属性'));
+    const maxLocks = Math.max(0, Math.min(stack.bonus.length, bonusCountRange(id)[1] - 1));
     stack.bonus.forEach((affix, i) => {
       const row = block('rune-row');
       row.append(uiText('rune-name', bonusAffixText(affix)));
-      const lock = button('armory-action', this.bonusLocks.has(i) ? '已锁定' : '锁定', () => {
+      const locked = this.bonusLocks.has(i);
+      const lock = button('armory-action', locked ? '已锁定' : '锁定', () => {
         if (this.bonusLocks.has(i)) this.bonusLocks.delete(i); else this.bonusLocks.add(i);
         this.render();
       });
-      lock.disabled = !this.alive || this.busy;
-      lock.setAttribute('aria-pressed', String(this.bonusLocks.has(i)));
+      lock.disabled = !this.alive || this.busy || (!locked && this.bonusLocks.size >= maxLocks);
+      lock.setAttribute('aria-pressed', String(locked));
       row.append(lock);
       section.append(row);
     });

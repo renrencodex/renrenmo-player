@@ -87,7 +87,7 @@ export class MilitaryGlow {
 
   get set(): string { return this.choice.set; }
   get pieces(): number { return this.choice.pieces; }
-  get layerCount(): number { return this.choice.glow.layers + (this.pieces >= 5 ? 1 : 0); }
+  get layerCount(): number { return this.choice.glow.layers + (this.pieces >= 6 ? 1 : 0); }
 
   setReduced(reduced: boolean): void {
     this.reduced = reduced;
@@ -118,7 +118,7 @@ export class MilitaryGlow {
 
   private buildParticles(): void {
     if (this.particles.length) return;
-    const count = this.pieces >= 5 ? this.choice.glow.particles : this.pieces >= 4 ? Math.floor(this.choice.glow.particles / 2) : 0;
+    const count = this.pieces >= 6 ? this.choice.glow.particles : this.pieces >= 4 ? Math.floor(this.choice.glow.particles / 2) : 0;
     for (let i = 0; i < count; i++) {
       const sprite = new THREE.Sprite(spriteMaterial(this.choice.set, this.choice.glow.color));
       sprite.scale.setScalar((this.choice.tier === 7 ? .068 : .1) + (i % 3) * .021);
@@ -160,7 +160,7 @@ export class MilitaryGlow {
   sample(time: number): void {
     this.elapsed = time;
     if (!this.foreground) return;
-    const base = this.choice.glow.intensity * (this.pieces >= 5 ? 1.5 : this.pieces >= 4 ? 1.2 : 1);
+    const base = this.choice.glow.intensity * (this.pieces >= 6 ? 1.5 : this.pieces >= 4 ? 1.2 : 1);
     const pulse = Math.sin(this.elapsed * 2.2) * .04;
     const intensity = Math.max(0.01, base + pulse) * .12;
     for (const edge of this.edgeMaterials) {

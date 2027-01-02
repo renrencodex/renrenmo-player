@@ -165,7 +165,7 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
       const parts = content.locator('.uniform-parts button');
       expect(await parts.count()).toBe(7);
       expect(await content.locator('.uniform-independent').count()).toBe(0);
-      expect(await content.innerText()).toContain('护肩和腰带不计套装件数');
+      expect(await content.innerText()).toContain('军装七件（含护肩、腰带）全部计入');
       expect(await parts.evaluateAll((buttons: HTMLElement[]) => buttons.every(button =>
         button.clientWidth >= 24 && button.scrollWidth <= button.clientWidth + 1)), `${width}×${height}`).toBe(true);
       const piece = content.locator('.uniform-piece'), totals = content.locator('.uniform-totals');
@@ -293,7 +293,8 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
         await parts.nth(i)[activate]();
         expect(await piece.textContent()).toContain('列兵秘法' + label);
         expect(await piece.textContent()).toContain('智慧 +1');
-        expect(await content.locator('.uniform-independent').textContent()).toBe('不计套装件数');
+        expect(await content.locator('.uniform-independent').count()).toBe(0);
+        expect(await piece.textContent()).toContain('1 孔');
         await source.selectOption('');
         if (height < 500) {
           expect(await content.evaluate((el: HTMLElement) => {

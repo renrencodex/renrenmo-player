@@ -453,6 +453,18 @@ export class WorldInteractions {
     return null;
   }
 
+  /** 不携带交互对象编号的铁匠请求（强化继承）按最近可用的本方铁匠复核。 */
+  forgeNearbyProblem(p: Player, now: number): EnhanceProblem | null {
+    let problem: EnhanceProblem | null = null;
+    for (const object of this.objects.values()) {
+      if (object.kind !== 'forge') continue;
+      const candidate = this.forgeProblem(p, object.id, now);
+      if (!candidate) return null;
+      if (!problem || candidate !== 'invalid') problem = candidate;
+    }
+    return problem ?? 'invalid';
+  }
+
   tick(now: number): void {
     const core = this.sharedMines.get(CORE_VEIN_ID);
     if (core?.phase === 'cooldown' && core.until > now && core.until - now <= CORE_WARNING_MS &&

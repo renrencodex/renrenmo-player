@@ -177,7 +177,7 @@ import {
   villagePosition,
   villagePositions,
 } from '@mmo/shared';
-import { AWAKENING_COSTS, AWAKENING_MAX_LEVEL, bonusInjectCost, bonusReforgeCost, bonusSkillModifiers, bonusSummary, isAwakenable, rollInjectedBonus, rollReforgeBonus, sanitizeAwakening } from '@mmo/shared';
+import { AWAKENING_COSTS, AWAKENING_MAX_LEVEL, BONUS_MECHANIC_RULES, bonusInjectCost, bonusMechanicCooldown, bonusReforgeCost, bonusSkillModifiers, bonusSummary, isAwakenable, rollInjectedBonus, rollReforgeBonus, sanitizeAwakening } from '@mmo/shared';
 import { addRune, mergeRunes, payRuneCraft, readRunePouch, rollBonusList, RUNE_MERGE_GOLD, runeCraftProblem, runeOpenCost, runeOpenProblem, runeSockets, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import {
   ACHIEVEMENTS, DAILY_CHEST_REWARDS, DAILY_GOALS, DAILY_STREAK_MILESTONES, IMPRINT_MILESTONES,
@@ -1049,6 +1049,7 @@ export class World {
         moonReviveReadyAt: 0, sundrakeUntil: 0, sundrakeReadyAt: 0,
       },
       stats: combatStats(equipment, equipmentAffixes, equipmentEnhance, classId, level, armorBonus, equipmentBonus, equipmentGems, equipmentAwaken),
+      pvpStats: combatStats(equipment, equipmentAffixes, equipmentEnhance, classId, level, armorBonus, equipmentBonus, equipmentGems, equipmentAwaken, true),
       // 药水也一样，刚上线先走一轮冷却，不能靠重新登录连着喝。
       nextPotionAt: now + POTION_COOLDOWN_MS,
     };
@@ -1288,6 +1289,7 @@ export class World {
     if (!removed) return false;
     this.syncSocketMirror(p);
     p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken);
+    p.pvpStats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken, true);
     this.refreshAttributes(p);
     this.syncSetRuntime(p, now);
     if (this.aoi.cellOf(p.id) !== undefined)
@@ -1953,10 +1955,16 @@ export class World {
     const p = this.players.get(id);
     if (!p) return false;
     if (p.dead || p.disconnectedUntil !== null || p.lootWrites) return false;
+    if (this.keyboardSteps.has(p) || this.duels.opponentId(id) || this.relics.channeling(p) || p.returnCast) return false;
+    if (this.interactions.forgeNearbyProblem(p, this.clock)) return false;
+    if (!isNativeClassItem(p.classId, fromItem) || !isNativeClassItem(p.classId, toItem)) return false;
     const result = prepareEnhanceInherit(p.bag, fromIndex, toIndex, fromItem, toItem);
     if (typeof result === 'string') return false;
     p.bag = result.bag;
     this.growth.gold(p, 'enhance', -result.cost);
+    this.cancelCast(p.id, this.clock);
+    this.relics.cancel(p);
+    this.cancelReload(p);
     this.commitInventory(p);
     return true;
   }
@@ -2096,8 +2104,8 @@ export class World {
       pouch = next;
     }
     const nextBag = copyBag(p.bag);
-    for (const gem of stackGemList(stack)) if (putInBag(nextBag, gem, 1) !== 1) return false;
     nextBag.slots[index] = null;
+    for (const gem of stackGemList(stack)) if (putInBag(nextBag, gem, 1) !== 1) return false;
     const tier = Math.max(1, def.tier);
     const sand = def.quality === 'common' ? ((this.bonusRandom ?? Math.random)() < .3 ? 1 : 0)
       : def.quality === 'fine' ? 1 : def.quality === 'rare' ? 2 : 4;
@@ -3048,14 +3056,15 @@ export class World {
     return false;
   }
 
-  /** 技能实级 + 天赋专精 + 3/5 级质变后的定义。 */
-  private skillEff(p: Player, skill: SkillId) {
+  /** 技能实级 + 天赋专精 + 3/5 级质变后的定义；PvP 时随机词条的冷却与特化数值折半。 */
+  private skillEff(p: Player, skill: SkillId, pvp = false) {
     const mastery = skillMastery(p.classId, p.talents.investment, skill);
-    const bonus = p.stats.bonus;
-    const spec = bonusSkillModifiers(p.publishedBonus, p.publishedEquipment, p.classId, skill);
+    const stats = pvp ? p.pvpStats : p.stats;
+    const bonus = stats.bonus;
+    const spec = bonusSkillModifiers(p.publishedBonus, p.publishedEquipment, p.classId, skill, 4, pvp);
     const result = effectiveSkill(skill, skillRankOf(p.skillRanks, skill), mastery.power, mastery.cooldown,
-      ((bonus?.cooldownReduction ?? 0) + (p.stats.cooldownReduction ?? 0) + spec.cooldown));
-    const skillReduction = p.stats.skillCostReduction ?? 0;
+      ((bonus?.cooldownReduction ?? 0) + (stats.cooldownReduction ?? 0) + spec.cooldown));
+    const skillReduction = stats.skillCostReduction ?? 0;
     const reduce = (cost: number | undefined) => cost === undefined ? undefined : Math.max(0, Math.round(cost * (1 - skillReduction)));
     return { ...result, power: result.power * (1 + spec.damage + spec.effect),
       manaCost: reduce(result.manaCost), focusCost: reduce(result.focusCost),
@@ -3106,26 +3115,26 @@ export class World {
     if (next === p.holy) return;
     p.holy = next; this.sendHoly(p);
   }
-  private refundSkillResource(p: Player, kind: 'rage' | 'holy' | 'mana' | 'focus', spent: number): void {
-    const refund = p.stats.bonus?.skillResourceRefund ?? 0;
+  private refundSkillResource(p: Player, kind: 'rage' | 'holy' | 'mana' | 'focus', spent: number, pvp = false): void {
+    const refund = (pvp ? p.pvpStats.bonus?.skillResourceRefund : p.stats.bonus?.skillResourceRefund) ?? 0;
     if (!(refund > 0 && spent > 0)) return;
     const now = this.clock;
-    if (now < (p.bonusRefundReadyAt ?? 0) || this.critRandom() >= .12) return;
-    p.bonusRefundReadyAt = now + 8_000;
+    if (now < (p.bonusRefundReadyAt ?? 0) || this.critRandom() >= BONUS_MECHANIC_RULES.skillResourceRefund.trigger) return;
+    p.bonusRefundReadyAt = now + bonusMechanicCooldown(BONUS_MECHANIC_RULES.skillResourceRefund.cooldownMs, pvp);
     const amount = Math.min(spent, Math.floor(refund));
     if (kind === 'rage') this.addRage(p, amount);
     else if (kind === 'holy') this.addHoly(p, amount);
     else if (kind === 'focus') setFocus(p, p.focus + amount);
     else { p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana + amount); this.sendMana(p); }
   }
-  private spendResource(p: Player, greedy: number | undefined, holy: number | undefined): boolean {
+  private spendResource(p: Player, greedy: number | undefined, holy: number | undefined, pvp = false): boolean {
     if (p.classId === 'adventurer' && greedy) {
       if (p.rage < greedy) return false;
-      p.rage -= greedy; this.sendRage(p); this.refundSkillResource(p, 'rage', greedy); return true;
+      p.rage -= greedy; this.sendRage(p); this.refundSkillResource(p, 'rage', greedy, pvp); return true;
     }
     if (p.classId === 'knight' && holy) {
       if (p.holy < holy) return false;
-      p.holy -= holy; this.sendHoly(p); this.refundSkillResource(p, 'holy', holy); return true;
+      p.holy -= holy; this.sendHoly(p); this.refundSkillResource(p, 'holy', holy, pvp); return true;
     }
     return true;
   }
@@ -3236,9 +3245,9 @@ export class World {
       if (!targets.length) return reject('target');
       p.ultimateCharge = 0;
       this.interactions.cancel(p); this.relics.cancel(p); this.cancelReload(p);
-      const base = levelDamage(p.stats.damage, p.level) * 3.8;
       for (const target of targets) {
         if (target.dead || !this.mageTarget(p, target.id, now)) continue;
+        const base = levelDamage((target.kind === 'player' ? p.pvpStats : p.stats).damage, p.level) * 3.8;
         const multiplier = target.hp <= target.maxHp * .3 ? 1.4 : 1;
         this.dealDamage(p, target, Math.max(1, Math.round(base * multiplier)), now, undefined,
           { technique: skill }, 'melee');
@@ -3265,9 +3274,9 @@ export class World {
       if (!targets.length) return reject('target');
       p.ultimateCharge = 0;
       this.interactions.cancel(p); this.relics.cancel(p); this.cancelReload(p);
-      const base = levelDamage(p.stats.damage, p.level) * 4.2;
       for (const target of targets) {
         if (target.dead || !this.mageTarget(p, target.id, now)) continue;
+        const base = levelDamage((target.kind === 'player' ? p.pvpStats : p.stats).damage, p.level) * 4.2;
         const dealt = this.dealDamage(p, target, Math.max(1, Math.round(base)), now, undefined,
           { technique: skill }, 'ground');
         if (dealt !== false && !target.dead && target.kind === 'monster' && target.monsterKind !== 'ancientDragon') {
@@ -3441,11 +3450,13 @@ export class World {
         !this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) return reject('target');
     }
     if (definition.cost && !takeFromBag(p.bag, 'battle_sigil', definition.cost)) return reject('missingItem');
-    if (!this.spendResource(p, definition.rageCost, definition.holyCost)) return reject(this.canAffordSkill(p, definition) ?? 'weapon');
+    const pvpTarget = target?.kind === 'player';
+    const pvpDefinition = pvpTarget ? this.skillEff(p, skill, true) : definition;
+    if (!this.spendResource(p, pvpDefinition.rageCost, pvpDefinition.holyCost, pvpTarget)) return reject(this.canAffordSkill(p, pvpDefinition) ?? 'weapon');
     this.interactions.cancel(p);
     this.relics.cancel(p);
     this.cancelReload(p);
-    p.skillCooldowns[skill] = now + definition.cooldownMs;
+    p.skillCooldowns[skill] = now + pvpDefinition.cooldownMs;
     if (skill === 'chargedStrike') p.chargedStrikeUntil = now + definition.durationMs;
     else if (skill === 'guard') p.guardUntil = now + definition.durationMs;
     else if (skill === 'battleFury') p.battleFuryUntil = now + definition.durationMs;
@@ -3457,7 +3468,8 @@ export class World {
       this.startCombatMotion(p, destination!, 'dodge', now);
     } else if (target) {
       p.repelUntil = now + SKILLS.repel.durationMs;
-      this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * REPEL_DAMAGE_MULTIPLIER * definition.power)), now, undefined, { repel: true });
+      const repelStats = target.kind === 'player' ? p.pvpStats : p.stats;
+      this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(repelStats.damage, p.level) * REPEL_DAMAGE_MULTIPLIER * pvpDefinition.power)), now, undefined, { repel: true });
       if (this.attackTarget(p, target.id, now) && !target.dead && !(target.kind === 'monster' && target.monsterKind === 'ancientDragon') && !((target.kind === 'player' ? target.dodgeUntil ?? 0 : 0) > now)) {
         const point = this.skillDestination(target, { x: target.x - p.x, z: target.z - p.z }, REPEL_DISTANCE, true);
         this.startCombatMotion(target, point, 'repel', now);
@@ -3539,6 +3551,7 @@ export class World {
     let center: Point = { x: p.x, z: p.z }, target: Character | undefined;
     let aimDirection: Point | undefined;
     let enemies: Character[] = [];
+    let pvpArea = false;
     if (skill === 'backstep') {
       if (!direction || !Number.isFinite(direction.x + direction.z) || Math.hypot(direction.x, direction.z) < .5) return reject('blocked');
       center = this.skillDestination(p, { x: -direction.x, z: -direction.z }, (4 + (def.radiusBonus ?? 0)) * (p.relicId ? RELIC.speed : 1), false);
@@ -3570,7 +3583,9 @@ export class World {
       center = { x: target.x, z: target.z };
     } else if (skill === 'whirlwind' || skill === 'holyShock' || skill === 'earthShatter' || skill === 'consecration') {
       const radius = TECHNIQUES[skill as Technique].radius + def.radiusBonus;
-      if (!this.nearbyTargets(p, p, radius, now).length) return reject('target');
+      const areaTargets = this.nearbyTargets(p, p, radius, now);
+      if (!areaTargets.length) return reject('target');
+      pvpArea = areaTargets.some(entry => entry.kind === 'player');
     } else if (skill === 'volleyShot' || skill === 'piercingShot') {
       if (direction && Number.isFinite(direction.x + direction.z) && Math.hypot(direction.x, direction.z) >= .5) {
         const length = Math.hypot(direction.x, direction.z);
@@ -3584,7 +3599,9 @@ export class World {
       }
       if (!aimDirection) return reject('target');
       center = this.skillDestination(p, aimDirection, TECHNIQUES[skill].radius, false);
-      if (!this.techniqueShapeTargets(p, skill, aimDirection, now).length) return reject('target');
+      const shapeTargets = this.techniqueShapeTargets(p, skill, aimDirection, now);
+      if (!shapeTargets.length) return reject('target');
+      pvpArea = shapeTargets.some(entry => entry.kind === 'player');
     } else if (skill === 'shieldBash' || p.classId === 'archer' || skill === 'axeThrow' || skill === 'judgment' || skill === 'hammerOfLight' || skill === 'explosiveShot') {
       target = this.mageTarget(p, p.targetId, now);
       if (!target) return reject('target');
@@ -3595,11 +3612,13 @@ export class World {
       center = { x: target.x, z: target.z };
     }
     if (def.cost && !takeFromBag(p.bag, 'battle_sigil', def.cost)) return reject('missingItem');
-    if (!this.spendResource(p, def.rageCost, def.holyCost)) return reject(this.canAffordSkill(p, def) ?? 'weapon');
+    const pvpCast = target?.kind === 'player' || pvpArea;
+    const pvpDef = pvpCast ? this.skillEff(p, skill, true) : def;
+    if (!this.spendResource(p, def.rageCost, def.holyCost, pvpCast)) return reject(this.canAffordSkill(p, def) ?? 'weapon');
     this.interactions.cancel(p);
     this.relics.cancel(p);
     this.cancelReload(p);
-    p.skillCooldowns[skill] = now + def.cooldownMs;
+    p.skillCooldowns[skill] = now + pvpDef.cooldownMs;
     // 所有校验结束后再扣费，多段、群攻只结算一次。过期与否按出手时刻判定。
     let sparkBonus = 0;
     if (shoot) {
@@ -3610,7 +3629,7 @@ export class World {
       }
       this.spendRound(p, now);
     }
-    if (def.focusCost) { setFocus(p, p.focus - def.focusCost); this.refundSkillResource(p, 'focus', def.focusCost); }
+    if (def.focusCost) { setFocus(p, p.focus - def.focusCost); this.refundSkillResource(p, 'focus', def.focusCost, pvpCast); }
     state.globalUntil = now + 400;
     if (skill === 'backstep') {
       p.frostUntil = undefined;
@@ -3641,8 +3660,9 @@ export class World {
       this.startCombatMotion(p, center, 'charge', now);
     } else if (skill === 'counter') {
       const empowered = p.counterEmpoweredUntil > now;
-      const multiplier = (empowered ? COUNTER_EMPOWERED_MULTIPLIER : COUNTER_DAMAGE_MULTIPLIER) * def.power;
-      this.dealDamage(p, target!, Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * multiplier)), now, undefined,
+      const multiplier = (empowered ? COUNTER_EMPOWERED_MULTIPLIER : COUNTER_DAMAGE_MULTIPLIER) * pvpDef.power;
+      const counterStats = target!.kind === 'player' ? p.pvpStats : p.stats;
+      this.dealDamage(p, target!, Math.max(1, Math.round(levelDamage(counterStats.damage, p.level) * multiplier)), now, undefined,
         { counter: true, ...(empowered ? { counterEmpowered: true } : {}) }, 'melee');
       if (empowered && !target!.dead && target!.kind === 'monster' && !target!.elite && target !== this.boss && !target!.relicGuard) {
         target!.stunnedUntil = now + COUNTER_STUN_MS;
@@ -3721,10 +3741,13 @@ export class World {
     this.interactions.cancel(p);
     this.relics.cancel(p);
     this.cancelReload(p);
-    p.skillCooldowns[skill] = now + def.cooldownMs;
+    const pvp = target.kind === 'player';
+    const rendStats = pvp ? p.pvpStats : p.stats;
+    const rendDef = pvp ? this.skillEff(p, skill, true) : def;
+    p.skillCooldowns[skill] = now + rendDef.cooldownMs;
     state.globalUntil = now + 400;
-    const hitDamage = Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * REND_INITIAL_MULTIPLIER * def.power));
-    const tickDamage = Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * REND_TICK_MULTIPLIER * def.power));
+    const hitDamage = Math.max(1, Math.round(levelDamage(rendStats.damage, p.level) * REND_INITIAL_MULTIPLIER * rendDef.power));
+    const tickDamage = Math.max(1, Math.round(levelDamage(rendStats.damage, p.level) * REND_TICK_MULTIPLIER * rendDef.power));
     const dealt = this.dealDamage(p, target, hitDamage, now, undefined, { technique: 'rend', bleed: true }, 'melee');
     if (dealt !== false && !target.dead) {
       target.bleed = { from: p.id, until: now + def.durationMs, nextAt: now + REND_TICK_MS, damage: tickDamage };
@@ -3804,15 +3827,18 @@ export class World {
     const radius = target.kind === 'monster' ? target.combatRadius : .45;
     if (Math.hypot(target.x - p.x, target.z - p.z) > attackDistance(p) + radius) return reject('range');
     if (!this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) return reject('obstructed');
-    if (!this.spendResource(p, def.rageCost, def.holyCost)) return reject(this.canAffordSkill(p, def) ?? 'weapon');
+    const pvp = target.kind === 'player';
+    const executeDef = pvp ? this.skillEff(p, skill, true) : def;
+    if (!this.spendResource(p, executeDef.rageCost, executeDef.holyCost, pvp)) return reject(this.canAffordSkill(p, executeDef) ?? 'weapon');
     this.interactions.cancel(p);
     this.relics.cancel(p);
     this.cancelReload(p);
     const lowHp = target.hp <= target.maxHp * (skillRankOf(p.skillRanks, skill) >= 3 ? .4 : .35);
-    const multiplier = 2 * def.power * (lowHp ? 1.6 : 1);
-    const dealt = this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * multiplier)), now,
+    const multiplier = 2 * executeDef.power * (lowHp ? 1.6 : 1);
+    const executeStats = pvp ? p.pvpStats : p.stats;
+    const dealt = this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(executeStats.damage, p.level) * multiplier)), now,
       undefined, { technique: skill }, 'melee');
-    p.skillCooldowns[skill] = now + def.cooldownMs;
+    p.skillCooldowns[skill] = now + executeDef.cooldownMs;
     state.globalUntil = now + 400;
     if (dealt !== false && target.dead) {
       this.addRage(p, 20);
@@ -3955,7 +3981,8 @@ export class World {
     const radius = target.kind === 'monster' ? target.combatRadius : .45;
     if (Math.hypot(target.x - p.x, target.z - p.z) > CHARGE_HIT_RANGE + radius ||
       !this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) return;
-    this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * CHARGE_DAMAGE_MULTIPLIER * this.skillEff(p, 'charge').power)), now,
+    const chargeStats = target.kind === 'player' ? p.pvpStats : p.stats;
+    this.dealDamage(p, target, Math.max(1, Math.round(levelDamage(chargeStats.damage, p.level) * CHARGE_DAMAGE_MULTIPLIER * this.skillEff(p, 'charge', target.kind === 'player').power)), now,
       undefined, { charge: true }, 'melee');
     if (!target.dead && target.kind === 'monster' && !target.elite && target !== this.boss && !target.relicGuard) {
       target.stunnedUntil = now + CHARGE_STUN_MS;
@@ -4014,8 +4041,11 @@ export class World {
     try {
       for (const t of targets.slice(0, limit)) {
         if (p.dead || !this.mageTarget(p, t.id, now)) continue;
-        const crit = this.critRandom() < p.stats.critRate;
-        let damage = techniqueDamage(p, t, skill, now, this.effectsFor(p), seq.sparkBonus, seq.synergyMultiplier, seq.power ?? 1);
+        const pvp = t.kind === 'player';
+        const hitStats = pvp ? p.pvpStats : p.stats;
+        const crit = this.critRandom() < hitStats.critRate;
+        const hitPower = pvp && skill !== 'ultRanger' ? this.skillEff(p, skill, true).power : seq.power ?? 1;
+        let damage = techniqueDamage(p, t, skill, now, this.effectsFor(p), seq.sparkBonus, seq.synergyMultiplier, hitPower);
         if (skill === 'judgment' && ((t.stunnedUntil ?? 0) > now || (t.kind === 'monster' && t.tauntBy === p.id && (t.tauntUntil ?? 0) > now))) {
           damage = Math.round(damage * 1.3);
         }
@@ -4023,7 +4053,7 @@ export class World {
         const bleedBonus = (skill === 'shieldBash' || skill === 'whirlwind') && p.classId === 'adventurer' && (t.bleed?.until ?? 0) > now;
         const controlledBonus = p.classId === 'archer' && ((t.stunnedUntil ?? 0) > now || (t.frostUntil ?? 0) > now);
         const haste = p.classId === 'archer' && (p.profession.hasteUntil ?? 0) > now;
-        const landed = this.dealDamage(p, t, Math.round(damage * (crit ? p.stats.critDamage : 1)), now, undefined,
+        const landed = this.dealDamage(p, t, Math.round(damage * (crit ? hitStats.critDamage : 1)), now, undefined,
           { technique: skill, ...(crit ? { crit: true } : {}),
             ...(pistol ? { pistolShot: seq.remaining === def.count && t.id === seq.target ? 'primary' : 'extra' } : {}),
             ...(skill === 'flurry' && !pistol ? { flurryIndex: def.count - seq.remaining } : {}),
@@ -4048,7 +4078,7 @@ export class World {
           }
           if (skill === 'explosiveShot') {
             t.burn = { fromId: p.id, until: now + SKILLS.explosiveShot.durationMs, nextAt: now + 1000,
-              damage: Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * .3)) };
+              damage: Math.max(1, Math.round(levelDamage(hitStats.damage, p.level) * .3)) };
             this.broadcastEffects(t, now);
           }
         }
@@ -4214,9 +4244,10 @@ export class World {
 
   private releaseMageSpell(p: Player, skill: MageSpell, now: number, center: Point, targets: Character[],
     manaCost = this.skillEff(p, skill).manaCost ?? 0): void {
-    const def = this.skillEff(p, skill);
+    const pvpCast = targets.some(target => target.kind === 'player');
+    const def = this.skillEff(p, skill, pvpCast);
     p.mana -= manaCost;
-    this.refundSkillResource(p, 'mana', manaCost);
+    this.refundSkillResource(p, 'mana', manaCost, pvpCast);
     p.skillCooldowns[skill] = now + def.cooldownMs;
     p.spellReadyAt = now + MAGE.globalCooldownMs;
     p.nextAttackAt = Math.max(p.nextAttackAt, now + p.stats.interval);
@@ -4250,11 +4281,12 @@ export class World {
           if (!this.mageTarget(p, target.id, now)) continue;
           const duel = target.kind === 'player' ? this.duels.pair(p.id, target.id, now) : undefined;
           const pvp = target.kind === 'player';
+          const hitStats = pvp ? p.pvpStats : p.stats;
           const effects = talentEffects(p.classId, p.talents);
           const multiplier = skill === 'fireBolt' ? MAGE.fireDamage : skill === 'frostBolt' ? MAGE.frostDamage
             : skill === 'starfall' ? 2.1 : skill === 'frostStorm' ? 1.55 : skill === 'flameStorm' ? 1.25
             : skill === 'frostNova' ? .8 : MAGE.burstDamage;
-          let amount = levelDamage(p.stats.damage, p.level) * multiplier * def.power * arcaneSurge * (pvp ? skill === 'starfall' || skill === 'frostStorm' || skill === 'flameStorm' || skill === 'frostNova' ? .75 : MAGE.pvpDamage : 1);
+          let amount = levelDamage(hitStats.damage, p.level) * multiplier * def.power * arcaneSurge * (pvp ? skill === 'starfall' || skill === 'frostStorm' || skill === 'flameStorm' || skill === 'frostNova' ? .75 : MAGE.pvpDamage : 1);
           const frost = p.profession.frostHit;
           const frostFire = skill === 'fireBolt' && frost?.target === target.id && frost.until > now;
           if (frostFire) amount *= 1.2;
@@ -4262,7 +4294,7 @@ export class World {
           amount *= 1 + this.spellPower(p, skill, now, pvp, Boolean(duel));
           if (p.arcaneEmpowerUntil > now) amount *= 1.2;
           const critical = this.critRandom() < this.spellCritChance(p, now, pvp, Boolean(duel));
-          if (critical) amount *= this.spellCritDamage(p);
+          if (critical) amount *= this.spellCritDamage(p, pvp);
           const rounded = Math.max(1, Math.round(amount));
           const dealt = this.dealDamage(p, target, rounded, now, undefined,
             { spell: skill, ...(critical ? { crit: true as const } : {}),
@@ -4283,7 +4315,7 @@ export class World {
           }
           if (!target.dead && skill === 'flameStorm' && target.kind === 'monster') {
             target.burn = { fromId: p.id, until: now + def.durationMs, nextAt: now + 1000,
-              damage: Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * .1 * def.power)) };
+              damage: Math.max(1, Math.round(levelDamage(hitStats.damage, p.level) * .1 * def.power)) };
             this.broadcastEffects(target, now);
           }
         }
@@ -4459,6 +4491,7 @@ export class World {
     p.learnedSkills = new Set(learnedSkills(p.classId, p.level));
     this.refreshAttributes(p);
     p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, effects.armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken);
+    p.pvpStats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel, effects.armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken, true);
   }
 
   private talentBusy(p: Player, now: number, reject: (text: string) => void): boolean {
@@ -6395,24 +6428,27 @@ export class World {
 
   private spellCritChance(p: Player, now: number, pvpTarget: boolean, duel: boolean): number {
     const awakened = this.sundrakeActive(p, now) && !duel;
+    const stats = pvpTarget ? p.pvpStats : p.stats;
     return Math.min(AFFIX_CAPS.critRate,
-      p.stats.critRate + p.stats.mage.spellCritRate + (awakened ? (pvpTarget ? SET_SUNDRAKE_PVP_CRIT_RATE : SET_SUNDRAKE_CRIT_RATE) : 0));
+      stats.critRate + stats.mage.spellCritRate + (awakened ? (pvpTarget ? SET_SUNDRAKE_PVP_CRIT_RATE : SET_SUNDRAKE_CRIT_RATE) : 0));
   }
 
-  private spellCritDamage(p: Player): number {
-    return Math.min(AFFIX_CAPS.critDamage, p.stats.critDamage + p.stats.mage.spellCritDamage);
+  private spellCritDamage(p: Player, pvpTarget = false): number {
+    const stats = pvpTarget ? p.pvpStats : p.stats;
+    return Math.min(AFFIX_CAPS.critDamage, stats.critDamage + stats.mage.spellCritDamage);
   }
 
   /** 法术增伤按加算汇总，再统一乘到主伤害上。 */
   private spellPower(p: Player, skill: MageSpell, now: number, pvpTarget: boolean, duel: boolean): number {
-    let power = p.stats.mage.spellPower;
+    const stats = pvpTarget ? p.pvpStats : p.stats;
+    let power = stats.mage.spellPower;
     if (this.setActive(p, 'sundrake', 4) && p.hp > 0 && p.hp / p.maxHp < SET_SUNDRAKE_LOW_HP_THRESHOLD) {
       power += SET_SUNDRAKE_LOW_HP_BONUS;
     }
     if (this.sundrakeActive(p, now) && !duel) {
       power += pvpTarget ? SET_SUNDRAKE_PVP_SPELL_POWER : SET_SUNDRAKE_SPELL_POWER;
     }
-    if (skill === 'arcaneBurst') power += p.stats.mage.burstPower;
+    if (skill === 'arcaneBurst') power += stats.mage.burstPower;
     const staff = staffSpec(p.publishedEquipment);
     if (staff && now - p.staffStillSince >= staff.stillMs) {
       power += staff.stillSpellPower * (pvpTarget ? .6 : 1);
@@ -6472,7 +6508,7 @@ export class World {
     this.sendSetState(p, now);
   }
 
-  /** 曜龙 5 件：受伤后仍存活且低于 35% 生命时进入觉醒；切磋不触发。 */
+  /** 曜龙 6 件：受伤后仍存活且低于 35% 生命时进入觉醒；切磋不触发。 */
   private updateSundrake(p: Player, now: number): void {
     if (!this.setActive(p, 'sundrake', 6) || p.dead) return;
     if (p.setRuntime.sundrakeUntil > now) return;
@@ -6547,6 +6583,7 @@ export class World {
     // 第三方出手先结束切磋，再施加本次破甲；结束时清理旧破甲不能吞掉外来攻击的效果。
     this.duels.beforeDamage(p, target, now);
     const pvpTarget = target.kind === 'player';
+    const attackStats = pvpTarget ? p.pvpStats : p.stats;
     const dragonBlood = this.dragonBloodActive(p, now);
     p.nextAttackAt = now + p.stats.interval *
       (p.battleFuryUntil > now ? BATTLE_FURY_INTERVAL_MULTIPLIER : 1) *
@@ -6567,7 +6604,7 @@ export class World {
         return;
       }
     }
-    let damage = levelDamage(p.stats.damage, p.level);
+    let damage = levelDamage(attackStats.damage, p.level);
     // 重击先消耗并广播状态，再发送 hit；必须把本次强化带到命中，不能让客户端猜。
     const skillFx: NonNullable<Extract<ServerMsg, { t: 'hit' }>['skillFx']> = {};
     if (p.battleFuryUntil > now) {
@@ -6598,9 +6635,9 @@ export class World {
     if (staff && p.moving) damage = Math.max(1, Math.round(damage * MOVING_STAFF_DAMAGE_MULTIPLIER));
     if (bow || pistol) damage = Math.max(1, Math.round(damage * rangerMultiplier(p, target, now, this.effectsFor(p))));
     // 暴击在所有加成之后结算，所以蓄力重击、战意爆发和破甲都能被暴击放大。
-    const crit = this.critRandom() < p.stats.critRate;
+    const crit = this.critRandom() < attackStats.critRate;
     if (crit) {
-      damage = Math.max(1, Math.round(damage * p.stats.critDamage));
+      damage = Math.max(1, Math.round(damage * attackStats.critDamage));
       skillFx.crit = true;
     }
     if (pistol) this.spendRound(p, now);
@@ -6610,15 +6647,17 @@ export class World {
       ...(bow ? { bow: true as const } : staff ? { staff: true as const } : {}),
     } : undefined, skillFx, (pistol || staff || bow) ? 'ranged' : 'melee');
     if (landed === false) return;
-    const splash = p.stats.bonus?.hitSplash ?? 0;
-    if (splash > 0 && target.kind === 'monster' && now >= (p.bonusSplashReadyAt ?? 0) && this.critRandom() < .08) {
-      p.bonusSplashReadyAt = now + 5_000;
-      const amount = Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * splash));
-      for (const m of this.monsters) {
-        if (m === target || m.dead || !m.inWorld) continue;
-        if (Math.hypot(m.x - target.x, m.z - target.z) > 3) continue;
-        this.dealDamage(p, m, amount, now, undefined, {}, 'melee');
-      }
+    const pvpSplash = pvpTarget ? p.pvpStats.bonus?.hitSplash ?? 0 : p.stats.bonus?.hitSplash ?? 0;
+    if (pvpSplash > 0 && now >= (p.bonusSplashReadyAt ?? 0) && this.critRandom() < BONUS_MECHANIC_RULES.hitSplash.trigger) {
+      p.bonusSplashReadyAt = now + bonusMechanicCooldown(BONUS_MECHANIC_RULES.hitSplash.cooldownMs, pvpTarget);
+      const splashStats = pvpTarget ? p.pvpStats : p.stats;
+      const amount = Math.max(1, Math.round(levelDamage(splashStats.damage, p.level) * pvpSplash));
+      const extra = pvpTarget
+        ? this.nearbyTargets(p, { x: target.x, z: target.z }, BONUS_MECHANIC_RULES.hitSplash.radius, now)
+          .filter(other => other.id !== target.id)
+        : this.monsters.filter(m => m !== target && !m.dead && m.inWorld &&
+          Math.hypot(m.x - target.x, m.z - target.z) <= BONUS_MECHANIC_RULES.hitSplash.radius);
+      for (const other of extra) this.dealDamage(p, other, amount, now, undefined, {}, 'melee');
     }
     if (p.classId === 'adventurer') this.addRage(p, RAGE_GAIN_ATTACK + (p.bloodlustUntil > now ? 4 : 0));
     else if (p.classId === 'knight') this.addHoly(p, HOLY_GAIN_ATTACK);
@@ -6973,9 +7012,10 @@ export class World {
     }
   }
 
-  private controlMs(target: Character, ms: number): number {
+  private controlMs(target: Character, ms: number, pvp = false): number {
     if (target.kind !== 'player') return ms;
-    const resist = target.stats.bonus?.controlResistance ?? 0;
+    const stats = pvp ? target.pvpStats : target.stats;
+    const resist = stats.bonus?.controlResistance ?? 0;
     return Math.max(0, Math.round(ms * (1 - resist)));
   }
 
@@ -6995,6 +7035,9 @@ export class World {
     // 失效的友方攻击不能在取消单挑后继续结算。
     if (!duel && attacker.kind === 'player' && target.kind === 'player' && attacker.faction === target.faction &&
       !this.platforms.atWar(attacker.characterId, target.characterId, now)) return false;
+    const pvp = attacker.kind === 'player' && target.kind === 'player';
+    const attackerStats = attacker.kind === 'player' ? (pvp ? attacker.pvpStats : attacker.stats) : undefined;
+    const targetPlayerStats = target.kind === 'player' ? (pvp ? target.pvpStats : target.stats) : undefined;
     if (attacker.kind === 'player') this.setCombatStance(attacker, now + REGEN_DELAY_MS);
     if (attacker.kind === 'player' && attacker.profession.blessing && attacker.profession.blessing.until > now) {
       amount = Math.max(1, Math.round(amount * attacker.profession.blessing.damage));
@@ -7023,8 +7066,8 @@ export class World {
     if (target.kind === 'monster' && (target.brokenArmorUntil ?? 0) > now) amount = Math.round(amount * ARMOR_BREAK_MONSTER_MULTIPLIER);
     // 怪物抗性与易伤、正面/背后、破绽和技能减伤。
     if (target.kind === 'monster') {
-      if (attacker.kind === 'player' && target.hp > 0 && target.hp <= target.maxHp * .35 && (attacker.stats.executeDamage ?? 0) > 0)
-        amount = Math.max(1, Math.round(amount * (1 + attacker.stats.executeDamage)));
+      if (attacker.kind === 'player' && target.hp > 0 && target.hp <= target.maxHp * .35 && (attackerStats?.executeDamage ?? 0) > 0)
+        amount = Math.max(1, Math.round(amount * (1 + attackerStats!.executeDamage!)));
       if (attacker.kind === 'player' && target.monsterKind !== 'ancientDragon') {
         let tag: DamageTag = 'melee';
         if (skillFx.bleed || skillFx.monsterDot) tag = 'dot';
@@ -7045,21 +7088,19 @@ export class World {
     if (target.kind === 'player') {
       if ((target.curseUntil ?? 0) > now) amount = Math.max(1, Math.round(amount * 1.1));
       if ((target.vulnerableUntil ?? 0) > now) amount = Math.max(1, Math.round(amount * 1.2));
-      const lowGuard = target.stats.bonus?.lowHealthReduction ?? 0;
+      const lowGuard = targetPlayerStats?.bonus?.lowHealthReduction ?? 0;
       if (lowGuard > 0 && target.hp > 0 && target.hp <= target.maxHp * .4) {
-        const factor = attacker.kind === 'player' ? .5 : 1;
-        amount = Math.max(1, Math.round(amount * (1 - lowGuard * factor)));
+        amount = Math.max(1, Math.round(amount * (1 - lowGuard)));
       }
-      const runeGuard = target.stats.damageReduction ?? 0;
+      const runeGuard = targetPlayerStats?.damageReduction ?? 0;
       if (runeGuard > 0) {
         const factor = attacker.kind === 'player' ? .5 : 1;
         amount = Math.max(1, Math.round(amount * (1 - runeGuard * factor)));
       }
       if (attacker.kind === 'player') {
-        const execute = attacker.stats.executeDamage ?? 0;
+        const execute = attackerStats?.executeDamage ?? 0;
         if (execute > 0 && target.hp > 0 && target.hp <= target.maxHp * .35) {
-          const factor = 1;
-          amount = Math.max(1, Math.round(amount * (1 + execute * factor)));
+          amount = Math.max(1, Math.round(amount * (1 + execute)));
         }
       }
     }
@@ -7114,17 +7155,16 @@ export class World {
       if (attacker === this.boss && this.setActive(target,'dragonvow',2)) amount = Math.round(amount * .92);
       const aura = (target.classId === 'knight' && target.level >= 20) ||
         this.allies(target).some(m => m.classId === 'knight' && m.level >= 20);
-      amount = armoredDamage(amount, target.stats.armor * (shouted ? BATTLE_SHOUT_ARMOR_MULTIPLIER : 1) * (aura ? 1.08 : 1) * ((target.brokenArmorUntil ?? 0) > now ? ARMOR_BREAK_MULTIPLIER : 1) * (1 - (attacker.kind === 'player' ? (attacker.stats.pierce ?? 0) : 0)));
+      amount = armoredDamage(amount, targetPlayerStats!.armor * (shouted ? BATTLE_SHOUT_ARMOR_MULTIPLIER : 1) * (aura ? 1.08 : 1) * ((target.brokenArmorUntil ?? 0) > now ? ARMOR_BREAK_MULTIPLIER : 1) * (1 - (attacker.kind === 'player' ? (attackerStats?.pierce ?? 0) : 0)));
       amount = this.protect(target, this.absorbSetShield(target, amount, now), attacker.kind === 'player', now);
     }
     if (target.kind === 'player') {
-      const shieldBonus = target.stats.bonus?.hitShield ?? 0;
-      if (shieldBonus > 0 && now >= (target.bonusShieldReadyAt ?? 0) && this.critRandom() < .10) {
-        const pvpFactor = attacker.kind === 'player' ? .5 : 1;
-        const value = Math.round(target.maxHp * shieldBonus * pvpFactor);
+      const shieldBonus = targetPlayerStats?.bonus?.hitShield ?? 0;
+      if (shieldBonus > 0 && now >= (target.bonusShieldReadyAt ?? 0) && this.critRandom() < BONUS_MECHANIC_RULES.hitShield.trigger) {
+        const value = Math.round(target.maxHp * shieldBonus);
         target.shieldAmount = Math.max(target.shieldAmount, 0) + value;
-        target.shieldUntil = now + 5_000;
-        target.bonusShieldReadyAt = now + 12_000;
+        target.shieldUntil = now + BONUS_MECHANIC_RULES.hitShield.durationMs;
+        target.bonusShieldReadyAt = now + bonusMechanicCooldown(BONUS_MECHANIC_RULES.hitShield.cooldownMs, attacker.kind === 'player');
         this.broadcastEffects(target, now);
       }
     }
@@ -7926,6 +7966,7 @@ export class World {
       p.maxHp = Math.round(playerMaxHp(p.level, p.classId, p.activePoints) * life);
       p.learnedSkills = new Set(learnedSkills(p.classId, p.level));
       p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken);
+      p.pvpStats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.publishedBonus, p.publishedGems, p.publishedAwaken, true);
       if (!p.dead) p.hp = Math.min(p.maxHp, p.hp + p.maxHp - oldMax);
       const activeSlots = new Set(p.quests.active.map((entry) => entry.slot));
       const refreshed: number[] = [];
@@ -8118,8 +8159,9 @@ export class World {
       if (weapon) {
         this.growth.produced(mage, m.elite ? 'elite' : 'monster', weapon);
         const point = this.scatterPoint(m, angle - Math.PI / 4);
+        const bonus = this.bonusRandom ? rollBonusList(weapon, this.bonusRandom) : undefined;
         this.spawnDrop(weapon, 1, point.x, point.z, now, undefined, false, undefined,
-          { characterId: mage.characterId, until: now + 10_000 });
+          { characterId: mage.characterId, until: now + 10_000 }, 0, bonus);
       }
     }
   }
@@ -8235,6 +8277,7 @@ export class World {
         p.publishedBonus = { ...p.equipmentBonus };
         p.publishedEnhance = { ...p.equipmentEnhance };
         p.stats = combatStats(p.equipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.equipmentBonus, p.equipmentGems, p.equipmentAwaken);
+        p.pvpStats = combatStats(p.equipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level, talentEffects(p.classId, p.talents).armorPct, p.equipmentBonus, p.equipmentGems, p.equipmentAwaken, true);
         this.syncSetRuntime(p, this.clock);
         this.messages.broadcastNear(p.id, { t: 'equipment', id: p.id, equipment: { ...p.equipment },
           ...(Object.keys(p.equipmentEnhance).length ? { equipmentEnhance: { ...p.equipmentEnhance } } : {}) });

@@ -132,6 +132,7 @@ describe('骑士动态联动 · 圣光祝福与圣光破绽', () => {
 
     const normal = setup('knight', { mainHand: 'knight_blade_1', offHand: 'shield_1' });
     normal.p.stats.armor = 0;
+    normal.p.pvpStats.armor = 0;
     normal.p.hp = normal.p.maxHp;
     const normalHp = normal.p.hp;
     normal.internals.dealDamage(normal.target, normal.p, 50, 100, undefined, {}, 'melee');
@@ -139,6 +140,7 @@ describe('骑士动态联动 · 圣光祝福与圣光破绽', () => {
 
     const protectedKnight = setup('knight', { mainHand: 'knight_blade_1', offHand: 'shield_1' });
     protectedKnight.p.stats.armor = 0;
+    protectedKnight.p.pvpStats.armor = 0;
     expect(protectedKnight.world.useSkill(protectedKnight.id, 'blessing', 0)).toBe(true);
     expect(protectedKnight.p.profession.blessing).toBeDefined();
     protectedKnight.p.hp = protectedKnight.p.maxHp;

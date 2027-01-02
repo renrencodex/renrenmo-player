@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { CharacterStore } from '../src/characters';
+import { writeLootTransfer } from '../src/pvpLoot';
 import type { LootTransfer } from '../src/pvpLoot';
 
 const state = { x: 1, z: 2, hp: 70, mana: 31.5, items: { gold: 1 }, weapon: null, talent_spec: null, talent_investment: {}, talent_revision: 0 };
@@ -223,5 +224,28 @@ describe('背包事务有界并行', () => {
     expect((await first)?.x).toBe(2);
     expect((await other)?.x).toBe(1);
     expect(reads).toEqual([0, 2, 1]);
+  });
+});
+
+describe('装备新字段随物品事务落库', () => {
+  it('技能事务的装备新字段参数不会与附加参数错位', async () => {
+    let captured: { sql: string; params: unknown[] } | undefined;
+    const db = { async query(sql: string, params: unknown[]) {
+      captured = { sql, params };
+      return { rows: [{ settled_at: 123 }] };
+    } };
+    const state = { x: 1, z: 2, hp: 3, mana: 4, items: {}, weapon: null,
+      equipment: { mainHand: 'dragon_blade' as const },
+      equipmentBlessing: { mainHand: 2 }, equipmentSockets: { mainHand: 1 },
+      equipmentGems: { mainHand: ['gem_red_1', 'gem_blue_2'] as const }, equipmentAwaken: { mainHand: 3 } };
+    await writeLootTransfer(db, '00000000-0000-4000-8000-000000000001', 1, state,
+      { kind: 'skills', classId: 'mage', revision: 0, ranks: { fireBolt: 2 } });
+    expect(captured!.sql).toContain('equipment_blessing = $48');
+    expect(captured!.sql).toContain('equipment_sockets = $49');
+    expect(captured!.sql).toContain('equipment_gems = $50');
+    expect(captured!.sql).toContain('equipment_awaken = $51');
+    expect(captured!.params).toHaveLength(51);
+    expect(captured!.params[47]).toBe(JSON.stringify({ mainHand: 2 }));
+    expect(captured!.params[50]).toBe(JSON.stringify({ mainHand: 3 }));
   });
 });

@@ -574,4 +574,31 @@ describe('玩家邮箱', () => {
     expect(migrated.p.bag.gold).toBe(5000 + 250);
     expect(migrated.p.bag.slots.some(s => s?.item === 'iron_ore' && s.count === 3)).toBe(true);
   });
+
+  it('军装与未解绑淬灵砂不能通过市场、邮件或悬赏转交，解绑后才可交易', () => {
+    const { world, spawn } = setup(15, 5000);
+    const sender = spawn('绑定测试', 601);
+    const mil = putInBag(sender.p.bag, 'mil_adventurer_1_head', 1);
+    expect(mil).toBe(1);
+    const sand = putInBag(sender.p.bag, 'quench_sand', 2);
+    expect(sand).toBe(2);
+    const regular = putInBag(sender.p.bag, 'knight_blade_2', 1);
+    expect(regular).toBe(1);
+    const slotOf = (item: string) => sender.p.bag.slots.findIndex(stack => stack?.item === item);
+
+    expect(world.platformAction(sender.id, { t: 'market', op: 'list', index: slotOf('mil_adventurer_1_head'), count: 1, price: 100 })).toBe(false);
+    expect(world.platformAction(sender.id, { t: 'mail', op: 'send', toName: '绑定收件', text: '', gold: 0, itemIndexes: [slotOf('mil_adventurer_1_head')] })).toBe(false);
+    expect(world.platformAction(sender.id, { t: 'bounty', op: 'create', kind: 'kill', title: '测试悬赏', description: '', targetName: '绑定收件', rewardGold: 0, rewardItemIndex: slotOf('mil_adventurer_1_head') })).toBe(false);
+    // 未解绑淬灵砂同样不可转移；普通装备可以正常上架。
+    expect(world.platformAction(sender.id, { t: 'market', op: 'list', index: slotOf('quench_sand'), count: 1, price: 10 })).toBe(false);
+    expect(world.platformAction(sender.id, { t: 'mail', op: 'send', toName: '绑定收件', text: '', gold: 0, itemIndexes: [slotOf('quench_sand')] })).toBe(false);
+    expect(world.platformAction(sender.id, { t: 'market', op: 'list', index: slotOf('knight_blade_2'), count: 1, price: 100 })).toBe(true);
+
+    sender.p.bag.slots[slotOf('quench_sand')]!.bound = false;
+    expect(world.platformAction(sender.id, { t: 'mail', op: 'send', toName: '绑定收件', text: '', gold: 0, itemIndexes: [slotOf('quench_sand')] })).toBe(true);
+    expect(putInBag(sender.p.bag, 'quench_sand', 1)).toBe(1);
+    const unboundIndex = slotOf('quench_sand');
+    sender.p.bag.slots[unboundIndex]!.bound = false;
+    expect(world.platformAction(sender.id, { t: 'market', op: 'list', index: unboundIndex, count: 1, price: 10 })).toBe(true);
+  });
 });

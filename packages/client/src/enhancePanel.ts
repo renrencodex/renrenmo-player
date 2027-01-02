@@ -554,7 +554,7 @@ export class EnhancePanel {
           card.append(button('armory-action primary', '保存', () => this.chooseRune(pick)));
           list.append(card);
         });
-        this.runeOfferBox.append(uiText('forge-section-title', '本次刻出的候选 · 三选一'), list,
+        this.runeOfferBox.append(uiText('forge-section-title', '旧版候选（兼容）'), list,
           uiText('forge-list-note', '保存一枚后其余作废；重新刻会作废当前候选，材料不退。'));
       } else {
         this.runeOfferBox.replaceChildren();
@@ -584,8 +584,8 @@ export class EnhancePanel {
       }
     }
     const message = this.runeMessage?.text
-      ?? (this.runePending ? '正在等待铁匠刻出候选，请勿重复操作。'
-        : this.offer ? '选一枚保存进符文袋，或重新刻一次。' : '选择一个配方开始刻符文。');
+      ?? (this.runePending ? '正在等待铁匠制作符文，请勿重复操作。'
+        : this.offer ? '旧版候选可保存一枚进符文袋。' : '选择配方与符文种类开始指定制作。');
     if (this.runeStatus.textContent !== message) this.runeStatus.textContent = message;
     this.runeStatus.dataset.tone = this.runeMessage?.tone ?? (this.runePending ? 'pending' : 'muted');
   }
@@ -768,7 +768,7 @@ export class EnhancePanel {
     if (!def.weapon) this.mode = 'gold';
     const material = this.mode === 'ingot';
     if (material) this.protect = false;
-    this.method.hidden = atMax;
+    this.method.hidden = atMax || equipped;
     for (const [key, tab] of this.methodButtons) tab.setAttribute('aria-pressed', String(key === this.mode));
     this.protectButton.hidden = material || atMax;
     this.protectButton.setAttribute('aria-pressed', String(this.protect));

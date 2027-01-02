@@ -284,7 +284,7 @@ describe('法师的权威战斗与资源', () => {
     const s = setup(30);
     s.p.equipment = { mainHand: 'mage_staff_7' };
     s.p.publishedEquipment = { ...s.p.equipment };
-    s.p.stats = combatStats(s.p.equipment);
+    s.p.stats = combatStats(s.p.equipment); s.p.pvpStats = combatStats(s.p.equipment, {}, {}, undefined, 1, 0, {}, undefined, undefined, true);
     const rounds = s.p.firearm.rounds;
     s.world['playerMissAttack'](s.p, 0);
     s.world['playerMissAttack'](s.p, 1);
@@ -298,7 +298,7 @@ describe('法师的权威战斗与资源', () => {
     const s = setup(30);
     Object.assign(s.p.equipment, { mainHand: 'mage_staff_7' });
     Object.assign(s.p.publishedEquipment, { mainHand: 'mage_staff_7' });
-    s.p.stats = combatStats(s.p.equipment);
+    s.p.stats = combatStats(s.p.equipment); s.p.pvpStats = combatStats(s.p.equipment, {}, {}, undefined, 1, 0, {}, undefined, undefined, true);
     s.p.firearm.rounds = 0;
     s.world.setTarget(s.id, s.monster, 1, false, true);
     s.m.hp = s.m.maxHp;
@@ -314,7 +314,7 @@ describe('法师的权威战斗与资源', () => {
       const t = setup(30);
       Object.assign(t.p.equipment, { mainHand: 'mage_staff_7' });
       Object.assign(t.p.publishedEquipment, { mainHand: 'mage_staff_7' });
-      t.p.stats = combatStats(t.p.equipment);
+      t.p.stats = combatStats(t.p.equipment); t.p.pvpStats = combatStats(t.p.equipment, {}, {}, undefined, 1, 0, {}, undefined, undefined, true);
       t.p.staffStillSince = still ? -10_000 : 0;
       t.world.setTarget(t.id, t.monster, 1, false, true);
       t.world.useSkill(t.id, 'fireBolt', 0);

@@ -128,7 +128,8 @@ export function techniqueDamage(p: Player, target: Character, skill: Technique, 
   if (skill === 'holyShock' && (target.stunnedUntil ?? 0) > now) multiplier *= KNIGHT_HOLY_SHOCK_STUN_MULTIPLIER;
   if (skill === 'flurry' && hasSetEffect(sets, 'shadow', 6)) multiplier *= 1.15;
   if (target.kind === 'player' && def.targets > 1) multiplier *= .75;
-  return Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * multiplier));
+  const stats = target.kind === 'player' ? p.pvpStats : p.stats;
+  return Math.max(1, Math.round(levelDamage(stats.damage, p.level) * multiplier));
 }
 
 export function attackDistance(p: Player) {

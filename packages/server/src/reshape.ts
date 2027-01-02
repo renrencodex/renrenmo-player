@@ -3,7 +3,7 @@ import {
   cloneSlots, levelForXp, maxMana, packGemFields, putInBag, readAffixes, readBag, readEquipment, readGemList, stackGemList, playerMaxHp, isItemId, sanitizeEnhance,
   autoAttributesForLevel, talentEffects, EMPTY_TALENT_STATE, equipmentAttributes, sumAttributes, readMana,
 } from '@mmo/shared';
-import type { Affix, BagStack, CharacterClass, Equipment, EnhanceMap, GemMap, ItemId, ReshapeLine, ArmorSlot } from '@mmo/shared';
+import type { Affix, BagStack, CharacterClass, Equipment, EnhanceMap, GemMap, ItemId, ReshapeLine, ArmorSlot, BonusMap, BlessingMap, SocketMap, AwakenMap } from '@mmo/shared';
 import type { Queryable, SavedCharacter } from './characters';
 
 const main = { adventurer: 'blade', knight: 'knight_blade', mage: 'mage_staff', archer: 'bow' } as const;
@@ -46,6 +46,8 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
   let returned = 0;
   const equipment: Equipment = {}, enhance: EnhanceMap = {};
   const equipmentGems: GemMap = {};
+  const equipmentBonus: BonusMap = {}, equipmentBlessing: BlessingMap = {};
+  const equipmentSockets: SocketMap = {}, equipmentAwaken: AwakenMap = {};
   const changes: ReshapeLine[] = [];
   const xpLevel = levelForXp(saved.xp ?? 0);
   // 036 的拆件可能在首次定职前就进入待领区。保留顺序，预览不能改写原凭据。
@@ -87,6 +89,42 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
       delete stack.affixes;
     }
   }
+  const carried = (slot: (typeof EQUIP_SLOTS)[number], item: ItemId, includeAffixes: boolean) => {
+    const raw = saved.equipmentGems?.[slot] ?? (slot === 'mainHand' && saved.weaponGem ? [saved.weaponGem] : []);
+    const gems = readGemList(raw, item);
+    return {
+      affixes: includeAffixes ? saved.equipmentAffixes?.[slot] : undefined,
+      gemList: gems, returnedGems: raw.slice(gems.length),
+      bonus: saved.equipmentBonus?.[slot]?.map(entry => ({ ...entry })) ?? [],
+      blessing: saved.equipmentBlessing?.[slot] ?? 0,
+      sockets: saved.equipmentSockets?.[slot] ?? 0,
+      awaken: saved.equipmentAwaken?.[slot] ?? 0,
+    };
+  };
+  const putCarried = (slot: (typeof EQUIP_SLOTS)[number], item: ItemId, level: number, includeAffixes = false) => {
+    const carriedValues = carried(slot, item, includeAffixes);
+    if (putInBag(bag, item, 1, carriedValues.affixes, level, carriedValues.gemList,
+      carriedValues.bonus.length ? carriedValues.bonus : undefined, carriedValues.blessing,
+      carriedValues.sockets, carriedValues.awaken)) return true;
+    parcel.push({
+      item, count: 1, enhance: level, affixes: carriedValues.affixes,
+      ...packGemFields(carriedValues.gemList),
+      ...(carriedValues.bonus.length ? { bonus: carriedValues.bonus } : {}),
+      ...(carriedValues.blessing ? { blessing: carriedValues.blessing } : {}),
+      ...(carriedValues.sockets ? { openedSockets: carriedValues.sockets } : {}),
+      ...(carriedValues.awaken ? { awaken: carriedValues.awaken } : {}),
+    });
+    return false;
+  };
+  const keepCarriedMaps = (slot: (typeof EQUIP_SLOTS)[number], item: ItemId, carriedValues: ReturnType<typeof carried>) => {
+    if (carriedValues.bonus.length) equipmentBonus[slot] = carriedValues.bonus;
+    if (carriedValues.blessing) equipmentBlessing[slot] = carriedValues.blessing;
+    if (carriedValues.sockets) equipmentSockets[slot] = carriedValues.sockets;
+    if (carriedValues.awaken) equipmentAwaken[slot] = carriedValues.awaken;
+    if (carriedValues.gemList.length) equipmentGems[slot] = carriedValues.gemList;
+    for (const extra of carriedValues.returnedGems) parcel.push({ item: extra, count: 1 });
+    void item;
+  };
   for (const slot of EQUIP_SLOTS) {
     const item = old[slot];
     if (!item) continue;
@@ -94,20 +132,31 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
     const replacementItem = replacement(item, role);
     if (ITEMS[replacementItem].set && !canEquip(role, xpLevel, replacementItem, rank)) {
       const affixes = saved.equipmentAffixes?.[slot];
-      if (!putInBag(bag, replacementItem, 1, affixes, level))
-        parcel.push({ item: replacementItem, count: 1, enhance: level, affixes });
+      const carriedValues = carried(slot, replacementItem, true);
+      const placed = putInBag(bag, replacementItem, 1, affixes, level, carriedValues.gemList,
+        carriedValues.bonus.length ? carriedValues.bonus : undefined, carriedValues.blessing,
+        carriedValues.sockets, carriedValues.awaken);
+      if (!placed) parcel.push({
+        item: replacementItem, count: 1, enhance: level, affixes,
+        ...packGemFields(carriedValues.gemList),
+        ...(carriedValues.bonus.length ? { bonus: carriedValues.bonus } : {}),
+        ...(carriedValues.blessing ? { blessing: carriedValues.blessing } : {}),
+        ...(carriedValues.sockets ? { openedSockets: carriedValues.sockets } : {}),
+        ...(carriedValues.awaken ? { awaken: carriedValues.awaken } : {}),
+      });
+      for (const extra of carriedValues.returnedGems) parcel.push({ item: extra, count: 1 });
       changes.push({ item, next: replacementItem, source: '穿戴', level });
       continue;
     }
     const next = convert(item, level, saved.equipmentAffixes?.[slot], '穿戴');
     if (ITEMS[next].slot === slot) {
+      const carriedValues = carried(slot, next, false);
       equipment[slot] = next;
       if (level) enhance[slot] = level;
-      const gems = readGemList(saved.equipmentGems?.[slot] ?? (slot === 'mainHand' && saved.weaponGem ? [saved.weaponGem] : []), next);
-      if (gems.length) equipmentGems[slot] = gems;
-      const raw = saved.equipmentGems?.[slot] ?? (slot === 'mainHand' && saved.weaponGem ? [saved.weaponGem] : []);
-      for (const extra of raw.slice(gems.length)) parcel.push({ item: extra, count: 1 });
-    } else if (!putInBag(bag, next, 1, undefined, level)) parcel.push({item: next, count: 1, enhance: level});
+      keepCarriedMaps(slot, next, carriedValues);
+    } else {
+      putCarried(slot, next, level);
+    }
   }
   const gem = equipmentGems.mainHand?.[0];
   const weaponGem = gem;
@@ -124,7 +173,7 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
   // 改职业沿用原血量比例；保留职业时退装只截断上限。死亡与首次进场的标记不变。
   const hp = saved.hp && Math.max(1, Math.min(nextMax, role === previous ? saved.hp : Math.round(saved.hp * nextMax / oldMax)));
   const mana = role === previous ? readMana(saved.mana, role, xpLevel, after) : maxMana(role, xpLevel, after);
-  return { equipment, enhance, weaponGem, equipmentGems, runes, bag, bank, hp, mana, parcel, preview: { changes, returned, waiting: parcel.length } };
+  return { equipment, enhance, weaponGem, equipmentGems, equipmentBonus, equipmentBlessing, equipmentSockets, equipmentAwaken, runes, bag, bank, hp, mana, parcel, preview: { changes, returned, waiting: parcel.length } };
 }
 
 // 先锁定预览对应的行版本。备份、确认、发放全部在同一 SQL 语句内完成，重发不重复转换。
@@ -137,14 +186,16 @@ export async function confirmReshape(db: Queryable, id: number, saved: SavedChar
     INSERT INTO profession_history(character_id, original, chosen)
     SELECT id, to_jsonb(before_change), $3 FROM before_change RETURNING character_id
   ) UPDATE characters SET profession_pending=false, class_id=$3, mana=$4, focus=100, hp=$5,
-    equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, equipment_bonus='{}'::jsonb, equipment_blessing='{}'::jsonb, equipment_sockets='{}'::jsonb, equipment_gems=$15::jsonb, equipment_awaken='{}'::jsonb, weapon=$8,
+    equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, equipment_bonus=$16::jsonb, equipment_blessing=$17::jsonb, equipment_sockets=$18::jsonb, equipment_gems=$15::jsonb, equipment_awaken=$19::jsonb, weapon=$8,
     bag_slots=$9::jsonb, items=$10::jsonb, warehouse_slots=$11::jsonb, runes=$12::jsonb,
     profession_parcel=$13::jsonb, weapon_gem=$14, skill_ranks='{}'::jsonb, skill_revision=skill_revision+1,
     talent_spec=NULL, talent_investment='{}'::jsonb, talent_revision=talent_revision+1,
     updated_at=now() WHERE id IN (SELECT character_id FROM history) RETURNING id`,
     [id, saved.reshapeVersion, role, r.mana, r.hp, JSON.stringify(r.equipment), JSON.stringify(r.enhance),
       r.equipment.mainHand ?? null, JSON.stringify(r.bag.slots), JSON.stringify(bagTotals(r.bag)), JSON.stringify(r.bank),
-      JSON.stringify(r.runes), JSON.stringify(r.parcel), r.weaponGem ?? null, JSON.stringify(r.equipmentGems)]);
+      JSON.stringify(r.runes), JSON.stringify(r.parcel), r.weaponGem ?? null, JSON.stringify(r.equipmentGems),
+      JSON.stringify(r.equipmentBonus), JSON.stringify(r.equipmentBlessing), JSON.stringify(r.equipmentSockets),
+      JSON.stringify(r.equipmentAwaken)]);
   if (!rows.length) throw new Error('角色已发生变化，请重新登录');
 }
 
@@ -165,7 +216,8 @@ export async function claimParcel(db: Queryable, id: number, saved: SavedCharact
     }
     if (isItemId(s.item) && ITEMS[s.item].mining && s.count === 1) return !putInBag(bag, s.item, 1);
     return !isItemId(s.item) || !ITEMS[s.item].slot || s.count !== 1 ||
-      !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance), stackGemList(s), s.bonus, s.blessing ?? 0, s.openedSockets ?? 0);
+      !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance), stackGemList(s), s.bonus,
+        s.blessing ?? 0, s.openedSockets ?? 0, s.awaken ?? 0, s.bound === false ? false : undefined);
   });
   if (rest.length === parcel.items.length) return;
   const items = bagTotals(bag);

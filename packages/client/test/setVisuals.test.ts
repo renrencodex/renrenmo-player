@@ -32,10 +32,10 @@ describe('客户端套装发光分级', () => {
     expect(bestSetGlow(mixed)).toMatchObject({ set: 'mil_adventurer_7', pieces: 2, glow: { color: 0xffb725 } });
   });
 
-  it('五件套的发光信息包含额外层所需的地面环与粒子', () => {
-    const full = bestSetGlow(gear('mil_adventurer_7', 5));
+  it('六件套的发光信息包含额外层所需的地面环与粒子', () => {
+    const full = bestSetGlow(gear('mil_adventurer_7', 6));
     expect(full?.glow.rings).toBe(2);
     expect(full?.glow.particles).toBe(20);
-    expect(full?.glow.intensity).toBeGreaterThan(bestSetGlow(gear('mil_adventurer_6', 5))!.glow.intensity);
+    expect(full?.glow.intensity).toBeGreaterThan(bestSetGlow(gear('mil_adventurer_6', 6))!.glow.intensity);
   });
 });

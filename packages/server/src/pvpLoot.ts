@@ -182,7 +182,7 @@ export async function writeLootTransfer(
     talent_revision = talent_revision + 1,`
     : skills ? `skill_ranks = $47::jsonb, skill_revision = skill_revision + 1,` : '';
   const gear = readEquipment(state.equipment, state.weapon);
-  const blessingParam = 41 + buildingParams.length + blueprintParams.length;
+  const blessingParam = 41 + (talents ? 4 : skills ? 7 : 0) + buildingParams.length + blueprintParams.length;
   const socketParam = blessingParam + 1;
   const gemParam = socketParam + 1;
   const awakenParam = gemParam + 1;

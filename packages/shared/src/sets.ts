@@ -4,7 +4,7 @@ import type { CharacterClass } from './classes';
 import { PICKUP_RADIUS } from './constants';
 import type { ArmorSlot, EquipSlot, Equipment, ItemId } from './items';
 
-/** 只有这五个部位激活套装效果和光效。军装和职业散件另有同款护肩、腰带。 */
+/** 拾荒者套装仍只统计头、胸、手、腿、足五个部位；军装七件全部计件。 */
 export const SET_PIECE_SLOTS = ['head', 'chest', 'hands', 'legs', 'feet'] as const satisfies readonly EquipSlot[];
 export type SetPieceSlot = (typeof SET_PIECE_SLOTS)[number];
 /** 军装七件全部计入套装件数（含护肩和腰带）；拾荒者仍只有五件。 */
@@ -81,7 +81,7 @@ export interface SetEffectDef {
 export interface SetGlowDef {
   /** 基础自发光强度；Ⅰ 阶不发光。 */
   readonly intensity: number;
-  /** 发光层数：基础层之外，5 件套再额外加一层。 */
+  /** 发光层数：基础层之外，6 件套再额外加一层。 */
   readonly layers: number;
   readonly color: number;
   readonly particles: number;
@@ -305,7 +305,7 @@ export function setCounts(gear: Equipment): Record<SetId, number> {
 export type MilitaryThreshold = 2 | 4 | 6;
 export type SetEffects = Partial<Record<MilitaryThreshold, EquipmentSetDef>>;
 
-/** 每个阈值单独选同职业第 N 高的军装。不能把五件效果倒推成同档二件、四件。 */
+/** 每个阈值单独选同职业第 N 高的军装，不能把六件效果倒推成同档二件、四件。 */
 export function setEffects(gear: Equipment): SetEffects {
   const byClass = new Map<CharacterClass, EquipmentSetDef[]>();
   for (const slot of MILITARY_SET_SLOTS) {

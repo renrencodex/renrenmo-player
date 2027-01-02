@@ -137,8 +137,8 @@ describe.skipIf(!chromiumPath)('仓库和铁匠的鼠标与触屏操作', () => 
       const tooltip = page.locator('.item-tooltip:visible');
       await tooltip.waitFor();
       expect(await tooltip.textContent()).toContain('暴击率+2%');
-      expect(await tooltip.textContent()).toContain('5% → 7%');
-      await page.locator('.forge-search').fill('不存在');
+      expect(await tooltip.locator('.equip-compare-change-list li').first().getAttribute('title')).toBe('暴击率：5% → 7%');
+      await page.locator('.forge-panel .forge-search').fill('不存在');
       expect(await page.locator('.forge-recipe').count()).toBe(0);
       expect(await page.locator('.forge-actions .forge-submit').isDisabled()).toBe(true);
       await page.locator('.forge-pages button').nth(2).click();

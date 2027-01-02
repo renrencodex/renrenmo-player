@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultAppearance, emptyMap, merchantPosition } from '@mmo/shared';
+import { defaultAppearance, emptyMap, levelDamage, MAX_TOTAL_XP, merchantPosition } from '@mmo/shared';
 import type { BonusAffix, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
 import type { Connection } from '../src/world';
@@ -115,5 +115,49 @@ describe('装备随机特殊属性的世界链路', () => {
     const afterDismantle = world.getPlayer(id)!;
     expect(afterDismantle.slots.some((stack) => stack?.item === 'knight_blade_2')).toBe(false);
     expect(afterDismantle.slots.some((stack) => stack?.item === 'quench_sand' && stack.count > 0)).toBe(true);
+  });
+
+  it('PvP 中随机词条战斗数值减半、探索类归零并作用到实际攻击', () => {
+    const aConn = new FakeConn(), bConn = new FakeConn();
+    const world = new World(emptyMap(256), () => .99, undefined, undefined, undefined, undefined, () => .99);
+    const profile = (faction: 'stonewatch' | 'tidebound', extra: Record<string, unknown> = {}) => ({
+      characterId: faction === 'stonewatch' ? 11 : 12, faction, appearance: defaultAppearance('male'),
+      classId: 'adventurer' as const, xp: MAX_TOTAL_XP, ...extra,
+    });
+    const aId = world.join('甲', aConn, 0, { x: 40.5, z: 40.5 }, undefined, undefined, null,
+      profile('stonewatch', { equipment: { mainHand: 'dragon_blade' },
+        equipmentBonus: { mainHand: [{ family: 'weaponDamagePct', tier: 4 }, { family: 'pickupRadius', tier: 4 }] } }));
+    const bId = world.join('乙', bConn, 0, { x: 41.5, z: 40.5 }, undefined, undefined, null, profile('tidebound'));
+    const a = world['players'].get(aId)!, b = world['players'].get(bId)!;
+    expect(a.stats.bonus?.pickupRadius).toBeGreaterThan(0);
+    expect(a.pvpStats.bonus?.pickupRadius).toBe(0);
+    expect(a.pvpStats.damage).toBeLessThan(a.stats.damage);
+    expect(b.pvpStats.lifesteal).toBe(b.stats.lifesteal);
+    expect(b.pvpStats.thorns).toBe(b.stats.thorns);
+
+    world.setTarget(aId, bId, 1, false, true);
+    world.attackInput(aId, true, 0);
+    const hit = bConn.messages.find((m): m is Extract<ServerMsg, { t: 'hit' }> => m.t === 'hit' && m.from === aId);
+    expect(hit?.damage).toBe(levelDamage(a.pvpStats.damage, a.level));
+    expect(hit!.damage).toBeLessThan(levelDamage(a.stats.damage, a.level));
+  });
+
+  it('PvP 中受击护盾与命中溅射的机制冷却延长到 1.5 倍', () => {
+    const aConn = new FakeConn(), bConn = new FakeConn();
+    const world = new World(emptyMap(256), () => .99, undefined, undefined, undefined, undefined, () => 0);
+    const aId = world.join('甲', aConn, 0, { x: 40.5, z: 40.5 }, undefined, undefined, null,
+      { characterId: 21, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'adventurer', xp: MAX_TOTAL_XP,
+        equipment: { mainHand: 'dragon_blade' },
+        equipmentBonus: { mainHand: [{ family: 'hitSplash', tier: 4 }, { family: 'weaponDamagePct', tier: 1 }] } });
+    const bId = world.join('乙', bConn, 0, { x: 41.5, z: 40.5 }, undefined, undefined, null,
+      { characterId: 22, faction: 'tidebound', appearance: defaultAppearance('male'), classId: 'knight', xp: MAX_TOTAL_XP,
+        equipment: { chest: 'dragon_plate' },
+        equipmentBonus: { chest: [{ family: 'hitShield', tier: 4 }] } });
+    const a = world['players'].get(aId)!, b = world['players'].get(bId)!;
+    expect(b.pvpStats.bonus?.hitShield).toBeCloseTo((b.stats.bonus?.hitShield ?? 0) / 2);
+    world.setTarget(aId, bId, 1, false, true);
+    world.attackInput(aId, true, 0);
+    expect(b.bonusShieldReadyAt).toBe(18_000);
+    expect(a.bonusSplashReadyAt).toBe(7_500);
   });
 });

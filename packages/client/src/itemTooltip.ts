@@ -20,6 +20,7 @@ import {
   sameAffixes, sameGemList, gemSocketCount, isAwakenable, awakeningDescription,
   SLOT_NAMES,
   threatRuneBonus,
+  SKILLS,
 } from '@mmo/shared';
 import type { Affix, AffixMap, AttributePoints, AwakenMap, BonusAffix, BonusMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, GemId, GemMap, ItemId, Quality } from '@mmo/shared';
 import { ATTRIBUTE_LABELS, itemAttributes, itemIcon, uiText, weaponRangeLabel } from './ui';
@@ -238,7 +239,7 @@ export function buildItemTooltip(
     const value = bonusAffixValue(affix);
     const text = def.unit === 'percent' ? `+${number(value * 100, 1)}%`
       : def.unit === 'meters' ? `+${number(value, 2)} 米` : `+${value}`;
-    const detail = affix.attribute ? `（${ATTRIBUTE_LABELS[affix.attribute]}）` : affix.skill ? `（${affix.skill}）` : '';
+    const detail = affix.attribute ? `（${ATTRIBUTE_LABELS[affix.attribute]}）` : affix.skill ? `（${SKILLS[affix.skill]?.name ?? affix.skill}）` : '';
     stats.push({ label: '特殊属性', value: `${def.name}${detail} ${text}` });
   }
   const enchantment = weaponEnchantment(item);

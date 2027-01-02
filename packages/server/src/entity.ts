@@ -52,21 +52,21 @@ interface EntityBase extends Mover {
 }
 
 export interface SetRuntime {
-  /** 破军者 5 件碎甲连锁的冷却。 */
+  /** 破军者 6 件碎甲连锁的冷却。 */
   breakerSpreadReadyAt: number;
   /** 守誓者 4 件护盾值与到期时间。 */
   oathShield: number;
   oathShieldUntil: number;
   nextOathShieldAt: number;
-  /** 守誓者 5 件免死的减伤窗口与冷却。 */
+  /** 守誓者 6 件免死的减伤窗口与冷却。 */
   lastStandUntil: number;
   lastStandReadyAt: number;
-  /** 龙裔 5 件龙血觉醒的持续与冷却。 */
+  /** 龙裔 6 件龙血觉醒的持续与冷却。 */
   dragonBloodUntil: number;
   dragonBloodReadyAt: number;
-  /** 月幕 5 件回生的冷却。 */
+  /** 月幕 6 件回生的冷却。 */
   moonReviveReadyAt: number;
-  /** 曜龙 5 件觉醒的持续与冷却。 */
+  /** 曜龙 6 件觉醒的持续与冷却。 */
   sundrakeUntil: number;
   sundrakeReadyAt: number;
 }
@@ -278,6 +278,8 @@ export interface Player extends EntityBase {
   /** 站定起点；移动、寻路、翻滚、震退和换武器时重置。 */
   staffStillSince: number;
   stats: ReturnType<typeof combatStats>;
+  /** PvP 场景下的战斗属性：随机词条数值折半、探索类归零，其他系统保持原值。 */
+  pvpStats: ReturnType<typeof combatStats>;
   /** 下一次能喝药水的时间。 */
   nextPotionAt: number;
   /** 行军口粮和抗灼只在本次在线期间持续，退出后不保留计时。 */

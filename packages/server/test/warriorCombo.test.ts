@@ -39,6 +39,7 @@ describe('战士动态联动 · 钢铁防线', () => {
   it('战吼同时提高护甲并降低受到的伤害，8 秒后由服务器过期', () => {
     const normal = setup();
     normal.p.stats.armor = 100;
+    normal.p.pvpStats.armor = 100;
     normal.p.hp = normal.p.maxHp;
     const baseline = normal.p.hp;
     normal.damage(500, 0, normal.enemy, normal.p);
@@ -47,6 +48,7 @@ describe('战士动态联动 · 钢铁防线', () => {
 
     const shouted = setup();
     shouted.p.stats.armor = 100;
+    shouted.p.pvpStats.armor = 100;
     expect(shouted.world.useSkill(shouted.id, 'battleShout', 0)).toBe(true);
     expect(shouted.p.battleShoutUntil).toBe(SKILLS.battleShout.durationMs);
     expect(activeEffects(shouted.p, 0)).toEqual(

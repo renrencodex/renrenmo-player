@@ -281,6 +281,23 @@ describe('CharacterStore', () => {
     expect(await store.load(1)).toMatchObject({ hp, mana, x: 6, z: 7 });
   });
 
+  it('读档保留已穿戴的祝福、开孔、多宝石与传奇觉醒', async () => {
+    const row = { ...state(5, 6, 100), equipment: { mainHand: 'dragon_blade' as const },
+      equipment_blessing: { mainHand: 3 }, equipment_sockets: { mainHand: 1 },
+      equipment_gems: { mainHand: ['gem_red_1', 'gem_blue_2'] }, equipment_awaken: { mainHand: 2 },
+      talent_spec: null, talent_investment: {}, talent_revision: 0 };
+    const queries: string[] = [];
+    const store = new CharacterStore({ async query(sql) { queries.push(sql); return { rows: [row] }; } });
+    expect(await store.load(1)).toMatchObject({
+      equipment: { mainHand: 'dragon_blade' }, equipmentBlessing: { mainHand: 3 },
+      equipmentSockets: { mainHand: 1 }, equipmentGems: { mainHand: ['gem_red_1', 'gem_blue_2'] },
+      equipmentAwaken: { mainHand: 2 },
+    });
+    for (const field of ['equipment_blessing', 'equipment_sockets', 'equipment_gems', 'equipment_awaken']) {
+      expect(queries[0]).toContain(field);
+    }
+  });
+
   it('未写回的状态仍从数据库取得已确认的阵营与造型，保留旧版发型', async () => {
     const appearance = { model: 'female', body: 'superhero', hair: 'retired-hairstyle' };
     const row = { ...state(5, 6, 100), faction: 'stonewatch', appearance, talent_spec: null, talent_investment: {}, talent_revision: 0 };

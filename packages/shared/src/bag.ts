@@ -336,7 +336,7 @@ export function sortBag(bag: Bag): void {
   const stacks: BagStack[] = [];
   for (const stack of bag.slots) {
     if (!stack) continue;
-    if (stack.gem || stack.gems?.length || stack.affixes?.length || stack.bonus?.length || stack.enhance || stack.blessing || stack.openedSockets || stack.awaken) {
+    if (stack.gem || stack.gems?.length || stack.affixes?.length || stack.bonus?.length || stack.enhance || stack.blessing || stack.openedSockets || stack.awaken || stack.bound === false) {
       stacks.push({
         ...stack,
         ...(stack.gems ? { gems: [...stack.gems] } : {}),

@@ -1,7 +1,7 @@
 /**
- * 符文：装备词条的唯一来源。铁匠按配方收一次材料刻出三个候选符文，
- * 玩家三选一存进符文袋（不占背包格子），再随时免费镶嵌到装备上或拆下来。
- * 这里只有纯规则，存档读写、服务器校验和客户端预检共用同一份。
+ * 符文：装备词条的唯一来源。铁匠按配方收一次材料指定制作一枚符文，直接进入符文袋
+ * （不占背包格子），再随时免费镶嵌到装备上或拆下来。这里只有纯规则，
+ * 存档读写、服务器校验和客户端预检共用同一份；旧三选一函数仅保留兼容。
  */
 import { AFFIX_KINDS, RUNE_KIND_NAMES, MAX_AFFIXES, affixValue } from './affixes';
 import type { Affix, AffixKind } from './affixes';
@@ -238,19 +238,19 @@ export const RUNE_RECIPES: readonly RuneRecipe[] = [
     id: 'rune_rough', name: '粗刻符文', level: 5, gold: 150,
     materials: [{ item: 'whetstone', count: 3 }, { item: 'chain', count: 2 }],
     tierChances: [0.7, 0.3, 0],
-    description: '刻出三个候选，档位在Ⅰ到Ⅱ之间；三选一存入符文袋。',
+    description: '指定制作Ⅰ档符文，消耗 150 金币与磨刀石 ×3、铁链 ×2。',
   },
   {
     id: 'rune_fine', name: '精雕符文', level: 15, gold: 320,
     materials: [{ item: 'refined_iron', count: 2 }, { item: 'guard_bone', count: 2 }, { item: 'rift_crystal', count: 1 }],
     tierChances: [0, 0.65, 0.35],
-    description: '刻出三个候选，档位在Ⅱ到Ⅲ之间；三选一存入符文袋。',
+    description: '指定制作Ⅱ档符文，消耗 320 金币、精铁矿 ×2、守军骨片 ×2、裂隙结晶 ×1。',
   },
   {
     id: 'rune_dragon', name: '龙纹符文', level: 25, gold: 600,
     materials: [{ item: 'rift_crystal', count: 3 }, { item: 'dragon_ember', count: 2 }],
     tierChances: [0, 0, 1],
-    description: '刻出三个候选，全部是Ⅲ档；三选一存入符文袋。',
+    description: '指定制作Ⅲ档符文，消耗 600 金币、裂隙结晶 ×3、龙心余烬 ×2。',
   },
 ];
 

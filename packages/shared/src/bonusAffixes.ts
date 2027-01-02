@@ -2,8 +2,8 @@
  * 装备随机特殊属性（第二套词条层）的纯规则。
  *
  * 与符文（affixes.ts / runes.ts）不同：随机特殊属性是装备本身携带的先天/洗练结果，
- * 不占符文孔、不能拆下，洗练时按整件重随并可选锁定。这里只放不依赖服务端的定义、
- * 随机生成、读写清洗和费用公式；掉落接入、存档字段与铁匠面板在后续阶段接入。
+ * 不占符文孔、不能拆下，洗练时按整件重随并可选锁定。这里放不依赖服务端的定义、
+ * 随机生成、读写清洗、费用与 PvP 折算规则；掉落、存档与铁匠事务在服务端接入。
  */
 import type { AttributeKey } from './attributes';
 import type { CharacterClass } from './classes';
@@ -118,6 +118,27 @@ export const BONUS_MECHANIC_RULES = {
   lowHealthReduction: { threshold: .40 },
   campPulse: { intervalMs: 5_000 },
 } as const;
+
+/** PvP 中随机词条数值按一半生效，机制内置冷却延长到 1.5 倍；已单独减半的吸血/反甲不在此重复处理。 */
+export const BONUS_PVP_VALUE_FACTOR = 0.5;
+export const BONUS_PVP_COOLDOWN_FACTOR = 1.5;
+/** 探索类词条只在探索与休整中生效，不参与 PvP 战斗属性。 */
+export const BONUS_EXPLORATION_IDS: readonly BonusAffixId[] = [
+  'pickupRadius', 'restEfficiency', 'gatherEfficiency', 'goldMaterialGain', 'experienceGain', 'rareDropGain', 'campPulse',
+];
+const BONUS_EXPLORATION_SET = new Set<string>(BONUS_EXPLORATION_IDS);
+export function isExplorationBonus(family: BonusAffixId): boolean {
+  return BONUS_EXPLORATION_SET.has(family);
+}
+/** PvP 场景下某条词条数值的倍率；探索类归零，其余减半，非 PvP 保持原值。 */
+export function bonusPvpFactor(family: BonusAffixId, pvp: boolean): number {
+  if (!pvp) return 1;
+  return isExplorationBonus(family) ? 0 : BONUS_PVP_VALUE_FACTOR;
+}
+/** 机制词条在 PvP 中的内置冷却；非 PvP 按原值。 */
+export function bonusMechanicCooldown(ms: number, pvp: boolean): number {
+  return pvp ? Math.round(ms * BONUS_PVP_COOLDOWN_FACTOR) : ms;
+}
 
 /** 与 attributes.ts 的顺序保持一致；这里不运行时导入以避免 items ↔ bonusAffixes 循环。 */
 const ATTRIBUTE_KEYS: readonly AttributeKey[] = ['strength', 'dexterity', 'intelligence'];
@@ -407,7 +428,7 @@ export interface BonusSummary {
 }
 
 /** 汇总已穿戴装备的随机特殊属性；跨职业装备不生效，数值按词条层硬上限夹取。 */
-export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: CharacterClass, awaken?: AwakenMap): BonusSummary {
+export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: CharacterClass, awaken?: AwakenMap, pvp = false): BonusSummary {
   const summary: BonusSummary = {
     lifePct: 0, armorPct: 0, weaponDamagePct: 0, spellDamagePct: 0,
     critRate: 0, critDamage: 0, cooldownReduction: 0, resourceRegen: 0,
@@ -422,6 +443,7 @@ export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: Charact
     if (!item) continue;
     if (classId && !isNativeClassItem(classId, item)) continue;
     for (const affix of bonus[slot] ?? []) {
+      if (pvp && isExplorationBonus(affix.family)) continue;
       const value = bonusValue(affix);
       switch (affix.family) {
         case 'attribute':
@@ -445,6 +467,17 @@ export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: Charact
   for (const key of Object.keys(summary.attributes) as (keyof AttributePoints)[]) {
     summary.attributes[key] = Math.min(BONUS_NUMERIC_CAPS.attribute, summary.attributes[key]);
   }
+  if (pvp) {
+    // 先按原规则封顶，再把随机词条的整份数值折半；觉醒是独立系统，不随随机词条一起折半。
+    for (const key of Object.keys(BONUS_AFFIX_DEFS) as BonusAffixId[]) {
+      if (key === 'attribute' || key === 'skillDamage' || key === 'skillCooldown' || key === 'skillEffect') continue;
+      if (isExplorationBonus(key)) continue;
+      (summary as unknown as Record<string, number>)[key]! *= BONUS_PVP_VALUE_FACTOR;
+    }
+    for (const key of ['skillDamage', 'skillCooldown', 'skillEffect'] as const) summary[key] *= BONUS_PVP_VALUE_FACTOR;
+    for (const key of Object.keys(summary.attributes) as (keyof AttributePoints)[]) summary.attributes[key] *= BONUS_PVP_VALUE_FACTOR;
+    for (const key of BONUS_EXPLORATION_IDS) (summary as unknown as Record<string, number>)[key] = 0;
+  }
   if (awaken) {
     const aw = awakeningSummary(gear, awaken, classId);
     for (const key of Object.keys(BONUS_AFFIX_DEFS) as BonusAffixId[]) {
@@ -460,7 +493,7 @@ export function bonusSummary(bonus: BonusMap, gear: Equipment, classId?: Charact
 }
 
 /** 指定技能的特化加成（只统计当前职业可用的已穿戴装备）。 */
-export function bonusSkillModifiers(bonus: BonusMap, gear: Equipment, classId: CharacterClass | undefined, skill: SkillId, maxTier: BonusTier = 4) {
+export function bonusSkillModifiers(bonus: BonusMap, gear: Equipment, classId: CharacterClass | undefined, skill: SkillId, maxTier: BonusTier = 4, pvp = false) {
   let damage = 0, cooldown = 0, effect = 0;
   for (const slot of EQUIP_SLOTS) {
     const item = gear[slot];
@@ -474,5 +507,6 @@ export function bonusSkillModifiers(bonus: BonusMap, gear: Equipment, classId: C
       else if (affix.family === 'skillEffect') effect += value;
     }
   }
-  return { damage: Math.min(.15, damage), cooldown: Math.min(.12, cooldown), effect: Math.min(.15, effect) };
+  const factor = pvp ? BONUS_PVP_VALUE_FACTOR : 1;
+  return { damage: Math.min(.15, damage) * factor, cooldown: Math.min(.12, cooldown) * factor, effect: Math.min(.15, effect) * factor };
 }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BONUS_AFFIX_DEFS, BONUS_AFFIX_IDS, BONUS_MECHANIC_CAPS, BONUS_MECHANIC_IDS, BONUS_NUMERIC_CAPS,
-  BONUS_NUMERIC_IDS, BONUS_SKILL_IDS, BONUS_TIER_CHANCES, bonusCountRange, bonusEffectiveTier,
-  bonusInjectCost, bonusReforgeCost, bonusTierMax, bonusValue, equipFromBag, readBag, readBonusList,
+  BONUS_AFFIX_DEFS, BONUS_AFFIX_IDS, BONUS_EXPLORATION_IDS, BONUS_MECHANIC_CAPS, BONUS_MECHANIC_IDS, BONUS_NUMERIC_CAPS,
+  BONUS_NUMERIC_IDS, BONUS_SKILL_IDS, BONUS_TIER_CHANCES, attackDamage, bonusCountRange, bonusEffectiveTier,
+  bonusInjectCost, bonusMechanicCooldown, bonusPvpFactor, bonusReforgeCost, bonusSkillModifiers, bonusSummary,
+  bonusTierMax, bonusValue, combatStats, equipFromBag, readBag, readBonusList,
   readBonusMap, rollBonusList, rollInjectedBonus, rollReforgeBonus, sameBonusList, sortBag,
   takeStackFromBag, unequipToBag, warehouseTransfer,
 } from '../src';
@@ -280,5 +281,53 @@ describe('随机词条随装备搬运', () => {
       mainHand: [{ family: 'lifePct', tier: 1 }],
       chest: [{ family: 'armorPct', tier: 1 }],
     }, gear)).toEqual({ mainHand: [{ family: 'lifePct', tier: 1 }] });
+  });
+});
+
+
+describe('PvP 折算', () => {
+  it('PvP 中随机词条数值先封顶再折半，探索类归零，机制冷却延长到 1.5 倍', () => {
+    const gear: Equipment = { mainHand: 'knight_blade_2' };
+    const bonus: BonusMap = { mainHand: [
+      { family: 'lifePct', tier: 2 },
+      { family: 'hitShield', tier: 2 },
+      { family: 'pickupRadius', tier: 2 },
+      { family: 'weaponDamagePct', tier: 2 },
+      { family: 'skillDamage', tier: 2, skill: 'shieldBash' },
+    ] };
+    const normal = bonusSummary(bonus, gear, 'knight');
+    const pvp = bonusSummary(bonus, gear, 'knight', undefined, true);
+    expect(normal.lifePct).toBeCloseTo(.03);
+    expect(pvp.lifePct).toBeCloseTo(.015);
+    expect(normal.hitShield).toBeCloseTo(.03);
+    expect(pvp.hitShield).toBeCloseTo(.015);
+    expect(normal.pickupRadius).toBeCloseTo(.4);
+    expect(pvp.pickupRadius).toBe(0);
+    expect(bonusSkillModifiers(bonus, gear, 'knight', 'shieldBash').damage).toBeCloseTo(.07);
+    expect(bonusSkillModifiers(bonus, gear, 'knight', 'shieldBash', 4, true).damage).toBeCloseTo(.035);
+    for (const id of BONUS_EXPLORATION_IDS) expect(bonusPvpFactor(id, true)).toBe(0);
+    expect(bonusPvpFactor('lifePct', true)).toBe(.5);
+    expect(bonusMechanicCooldown(12_000, false)).toBe(12_000);
+    expect(bonusMechanicCooldown(12_000, true)).toBe(18_000);
+    expect(bonusMechanicCooldown(5_000, true)).toBe(7_500);
+    expect(bonusMechanicCooldown(8_000, true)).toBe(12_000);
+
+    // 觉醒结算不受随机词条 PvP 折半影响。
+    expect(bonusSummary({}, { chest: 'dragon_plate' }, 'knight', { chest: 3 }, true).lifePct).toBeCloseTo(.03);
+  });
+
+  it('combatStats 的 PvP 快照只折半随机词条贡献，不改动基础攻击与其他系统', () => {
+    const gear: Equipment = { mainHand: 'knight_blade_2' };
+    const bonus: BonusMap = { mainHand: [
+      { family: 'weaponDamagePct', tier: 2 },
+      { family: 'critRate', tier: 2 },
+    ] };
+    const normal = combatStats(gear, {}, {}, 'knight', 1, 0, bonus);
+    const pvp = combatStats(gear, {}, {}, 'knight', 1, 0, bonus, undefined, undefined, true);
+    expect(normal.damage).toBe(Math.round(attackDamage('knight_blade_2', 0, 'knight') * 1.03));
+    expect(pvp.damage).toBe(Math.round(attackDamage('knight_blade_2', 0, 'knight') * 1.015));
+    expect(pvp.damage).toBeLessThan(normal.damage);
+    expect(normal.critRate).toBeCloseTo(.05 + .02);
+    expect(pvp.critRate).toBeCloseTo(.05 + .01);
   });
 });

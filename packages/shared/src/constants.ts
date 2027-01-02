@@ -130,12 +130,12 @@ export const PVP_DISCONNECT_MS = 15000;
 export const REGEN_DELAY_MS = 6000;
 
 // ---- 军装效果，沿用原四至六阶的技能参数 ----
-/** 破军者 5 件：碎甲连锁。 */
+/** 破军者 6 件：碎甲连锁。 */
 export const SET_BREAKER_SPREAD_COOLDOWN_MS = 6_000;
 export const SET_BREAKER_SPREAD_CHANCE = 0.25;
 export const SET_BREAKER_SPREAD_RADIUS = 4;
 export const SET_BREAKER_SPREAD_MS = 3_000;
-/** 守誓者 4 件护盾与 5 件免死。 */
+/** 守誓者 4 件护盾与 6 件免死。 */
 export const SET_OATH_SHIELD_INTERVAL_MS = 12_000;
 export const SET_OATH_SHIELD_MS = 10_000;
 export const SET_OATH_SHIELD_FRACTION = 0.06;
@@ -143,14 +143,14 @@ export const SET_LAST_STAND_COOLDOWN_MS = 90_000;
 export const SET_LAST_STAND_HEAL_FRACTION = 0.15;
 export const SET_LAST_STAND_DURATION_MS = 2_000;
 export const SET_LAST_STAND_DAMAGE_MULTIPLIER = 0.7;
-/** 龙裔 5 件：龙血觉醒。 */
+/** 龙裔 6 件：龙血觉醒。 */
 export const SET_DRAGON_BLOOD_THRESHOLD = 0.35;
 export const SET_DRAGON_BLOOD_MS = 6_000;
 export const SET_DRAGON_BLOOD_COOLDOWN_MS = 60_000;
 export const SET_DRAGON_BLOOD_LIFESTEAL = 0.08;
 export const SET_DRAGON_BLOOD_THORNS_MULTIPLIER = 2;
 export const SET_DRAGON_BLOOD_INTERVAL_MULTIPLIER = 0.9;
-/** 裂界 5 件：爆破命中多人后的回响。 */
+/** 裂界 6 件：爆破命中多人后的回响。 */
 export const SET_RIFT_ECHO_MIN_TARGETS = 2;
 export const SET_RIFT_ECHO_DAMAGE_MULTIPLIER = 0.25;
 export const SET_RIFT_ECHO_PVP_DAMAGE_MULTIPLIER = 0.2;
@@ -160,11 +160,11 @@ export const SET_RIFT_TARGET_BONUS = 1;
 /** 月幕 4 件：奥术护盾强化。 */
 export const SET_MOON_SHIELD_BONUS = 0.08;
 export const SET_MOON_SHIELD_DURATION_MS = 1_000;
-/** 月幕 5 件：法力免死。 */
+/** 月幕 6 件：法力免死。 */
 export const SET_MOON_REVIVE_MANA = 30;
 export const SET_MOON_REVIVE_HEAL_FRACTION = 0.2;
 export const SET_MOON_REVIVE_COOLDOWN_MS = 90_000;
-/** 曜龙 4/5 件：低血法术增伤与觉醒。 */
+/** 曜龙 4/6 件：低血法术增伤与觉醒。 */
 export const SET_SUNDRAKE_LOW_HP_THRESHOLD = 0.5;
 export const SET_SUNDRAKE_LOW_HP_BONUS = 0.08;
 export const SET_SUNDRAKE_THRESHOLD = 0.35;

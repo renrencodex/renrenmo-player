@@ -690,6 +690,15 @@ export function readPlatformStack(raw: unknown): BagStack | null {
   return readBag({}, [stack], 1).slots[0] ?? null;
 }
 
+/** 玩家之间转移（交易行、邮件、悬赏奖励）的绑定限制；军装和未解绑淬灵砂不可转移。 */
+export function platformStackRestriction(stack: Pick<BagStack, 'item' | 'bound'>): 'bound' | 'military' | null {
+  const def = ITEMS[stack.item];
+  if (def.set && def.set !== 'scavenger') return 'military';
+  if (stack.item === 'quench_sand' && stack.bound !== false) return 'bound';
+  if (stack.bound === true) return 'bound';
+  return null;
+}
+
 export function clonePlatformStack(stack: BagStack): BagStack {
   return {
     item: stack.item,

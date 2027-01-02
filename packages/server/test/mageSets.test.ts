@@ -76,6 +76,7 @@ describe('法师套装的服务端结算', () => {
   it('流萤散件法术暴击不再追加回响', () => {
     const s = setup(mageGear('firefly'));
     s.player.stats.critRate = 1;
+    s.player.pvpStats.critRate = 1;
     expect(s.world.useSkill(s.player.id, 'fireBolt', 1_000)).toBe(true);
     const echoes = s.messages.filter(message => message.t === 'hit' && message.skillFx?.set === 'spellEcho');
     expect(echoes).toHaveLength(0);

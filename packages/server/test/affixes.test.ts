@@ -340,6 +340,30 @@ describe('铁匠符文', () => {
     expect(w.getPlayer(id)!.items.gold).toBe(1000);
   });
 
+  it('强化继承只在铁匠旁生效，同部位转移一半并清零旧装备与祝福', () => {
+    const w = runeWorld();
+    const c = conn();
+    const id = apprentice(w, c, [
+      { item: 'blade_5', count: 1, enhance: 7, blessing: 4 },
+      { item: 'blade_5', count: 1 },
+    ]);
+    w.tick(6000);
+    expect(w.enhanceInherit(id, 0, 1, 'blade_5', 'blade_5')).toBe(true);
+    const player = w['players'].get(id)!;
+    expect(player.bag.gold).toBe(500);
+    expect(player.bag.slots[0]).toEqual({ item: 'blade_5', count: 1 });
+    expect(player.bag.slots[1]).toEqual({ item: 'blade_5', count: 1, enhance: 3 });
+
+    const farConn = conn();
+    const far = w.join('远处继承者', farConn, 6000, { x: 120, z: 120 }, undefined, { gold: 2000 }, null,
+      profile(3, totalXpForLevel(30), { slots: [
+        { item: 'blade_5', count: 1, enhance: 6 },
+        { item: 'blade_5', count: 1 },
+      ] }));
+    expect(w.enhanceInherit(far, 0, 1, 'blade_5', 'blade_5')).toBe(false);
+    expect(w['players'].get(far)!.bag.slots[0]).toMatchObject({ enhance: 6 });
+  });
+
   it('材料、等级、距离或候选编号不对都拒绝，原背包不变', () => {
     const w = runeWorld();
     const c = conn();
